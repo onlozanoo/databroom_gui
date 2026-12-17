@@ -19,11 +19,11 @@ The planning documents (roadmap, design guide) live outside this repo in `../Bas
 src/databroom_gui/
 ├── cli.py                    # `databroom-gui` entry point (uvicorn, opens the browser)
 ├── api/app.py                # create_app(): JSON API under /api, compiled React app elsewhere
-├── api/routes/               # health, operations, projects, fs (folder browser)
+├── api/routes/               # health, operations, projects, datasets, fs (folder and file browser)
 ├── api/security.py           # loopback-only host check + client header on writes
-├── projects/                 # manifest.py (project.broom.json v1), session.py, recent.py
+├── projects/                 # manifest.py (project.broom.json v1), session.py, datasets.py, recent.py
 ├── services/core_adapter.py  # the only module that imports `databroom`
-├── services/filesystem.py    # folder listing for the in-app folder browser
+├── services/filesystem.py    # folder / data-file listing for the in-app browser
 └── static/                   # compiled frontend (generated, git-ignored, shipped in the wheel)
 
 frontend/src/
@@ -32,7 +32,8 @@ frontend/src/
 ├── projects/   # project actions + dialogs (new, open, save as, rename, unsaved changes), FolderBrowser
 ├── ui/         # shared Dialog (Radix), buttons and form styles
 ├── shell/      # Application Shell: TopBar, SidePanel (fixed workspace panel), StatusBar, SettingsMenu
-├── modules/    # internal module registry; data-cleaning/ (placeholder: lists Core operations)
+├── workspace/  # Datasets section of the side panel, import and remove dialogs
+├── modules/    # internal module registry; data-cleaning/ (table, operation forms, steps)
 ├── api/        # fetch client, response types, TanStack Query hooks
 ├── theme/      # DESIGN_GUIDE tokens (tokens.css), light / dark / system theme
 └── i18n/       # es / en (react-i18next); a test enforces identical keys
@@ -54,7 +55,7 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
 ```
 
 - The manifest holds references and metadata, never data: `sources` (path, `storage`: `linked` by default or
-  `copied` into `datasets/`, file type, read options, fingerprint), `datasets` (each with a linear list of
+  `copied` into `datasets/` with a project-relative path, file type, read options), `datasets` (each with a linear list of
   `steps` `{id, enabled, function, args, kwargs}`, validated with Core's pipeline v2 step format), `pipelines`
   (Core pipeline v2 files), `scripts`, `snapshots`, `settings`, `ui`. Unknown keys are preserved.
 - Writes are atomic (temporary file + replace). Changes are kept in memory until **Save** (Ctrl+S);
@@ -64,6 +65,22 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   stops) and becomes a project with **Save as project**.
 - Recent projects live in the user config dir (`%APPDATA%\databroom\recent.json`, `~/Library/Application
   Support/databroom`, `~/.config/databroom`), never inside a project.
+
+### Datasets
+
+- **Import** (in-app file browser): CSV, TXT, TSV, Excel, JSON and Parquet. Pickle files are not offered (loading
+  them can run code). The file is read by Core first (engine chosen by Core from the file size); only then is it
+  linked, or copied into `datasets/` when asked. Options: CSV separator (default from the extension: `.csv`
+  comma, `.tsv` tab, `.txt` detected), Excel sheet (default: first).
+- **Table (v0.1):** the first 500 rows of the current state with an explicit "Preview: 500 of N rows" label;
+  column type and missing values are computed on the full data. The virtualized table comes in v0.2.
+- **Steps:** v0.1 offers four Core operations with hand-made forms: standardize column names
+  (`clean_columns` with `snake_case`), rename column (`rename_columns`), drop columns
+  (`select_columns`, `mode="drop"`), remove empty rows (`remove_empty_rows`). The backend accepts any registered
+  operation; a step is recorded only when Core runs it without error.
+- **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
+  by reading its source and running its enabled steps in order; a moved source (`source_missing`) or a step
+  that no longer applies (`replay_failed`) is reported in the table area.
 
 Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM_GUI_PROJECTS_DIR`
 (default `Documents/Databroom`).
@@ -78,7 +95,11 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `POST /api/projects` · `/api/projects/open` · `/api/projects/quick-session` | create / open / start (body may include `discard`) |
 | `PATCH /api/project` · `POST /api/project/save` · `/save-as` · `/close` | rename, save, save quick session as project, close |
 | `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
-| `GET /api/fs/folders?path=` | subfolders (projects flagged), roots, shortcuts |
+| `GET /api/fs/folders?path=&files=true` | subfolders (projects flagged), importable data files with `files=true`, roots, shortcuts |
+| `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet}` to the open project |
+| `GET /api/datasets/{id}/preview?limit=500` | first rows, full shape, column name / dtype / missing, engine |
+| `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs}` and record it |
+| `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `GET /api/docs` | OpenAPI UI |
 
 Errors are `{"detail": {"code", "message", "path"}}`; the frontend translates `code` (`errors.<code>`).
@@ -87,7 +108,7 @@ Errors are `{"detail": {"code", "message", "path"}}`; the frontend translates `c
 
 The server binds to `127.0.0.1`, accepts only loopback `Host` headers (blocks DNS rebinding) and requires
 the `X-Databroom-Client: 1` header on writes (other origins cannot send it without a CORS preflight, and no
-origin is allowed). The folder browser lists directories only, never file contents.
+origin is allowed). The browser lists folder names and data-file names and sizes; it never returns file contents.
 
 ## Development
 
