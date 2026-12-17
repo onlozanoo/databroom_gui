@@ -55,7 +55,7 @@ interface FakeState {
   /** Undone steps per dataset id. */
   redo: Record<string, ProjectState["manifest"]["datasets"][0]["steps"]>;
   nextStep: number;
-  /** Pipeline files written so far (full paths). */
+  /** Pipeline and data files written so far (full paths). */
   written: string[];
 }
 
@@ -99,7 +99,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       }
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
-      const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo)?$/);
+      const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export)?$/);
       if (datasetRoute && manifest && datasetRoute[1] !== "import") {
         const id = decodeURIComponent(datasetRoute[1]);
         const dataset = manifest.datasets.find((item) => item.id === id);
@@ -173,6 +173,26 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           }
           state.project = { ...state.project!, dirty: true, redo: redoCounts() };
           return json(state.project);
+        }
+        if (route === "POST /export") {
+          // Core writes <folder>\<name>.<format>; a source file is protected, an existing file needs overwrite
+          const extension = { csv: ".csv", xlsx: ".xlsx", json: ".json", parquet: ".parquet" }[body.format as string];
+          if (!extension) return fail("invalid_format", 422);
+          const target = `${body.folder}\\${body.name}${extension}`;
+          if (Object.values(manifest.sources).some((source) => source.path === target)) {
+            return json({ detail: { code: "protected_file", message: "protected", path: target } }, 409);
+          }
+          if (state.written.includes(target) && !body.overwrite) {
+            return json({ detail: { code: "file_exists", message: "exists", path: target } }, 409);
+          }
+          if (!state.written.includes(target)) state.written.push(target);
+          const preview = state.previews[id];
+          const steps = dataset.steps.length;
+          const at = body.at ?? null;
+          const viewing = at !== null && at < steps;
+          const rows = preview.total_rows + (viewing ? (steps - at) * 1000 : 0);
+          return json({ dataset_id: id, written: target, format: body.format, rows, columns: preview.columns.length,
+            at: viewing ? at : null, steps });
         }
         if (route === "DELETE ") {
           manifest.datasets = manifest.datasets.filter((item) => item.id !== id);

@@ -1,4 +1,4 @@
-import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { getJson, sendJson } from "./client";
@@ -193,3 +193,37 @@ export function useRemoveDataset() {
     },
   };
 }
+
+/** Formats Core can write (``file_io.write_file``), in menu order. */
+export const EXPORT_FORMATS = ["csv", "xlsx", "json", "parquet"] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
+export interface ExportVariables {
+  datasetId: string;
+  folder: string;
+  name: string;
+  format: ExportFormat;
+  /** Export the state after this many steps (an earlier state being viewed); null = the current state. */
+  at: number | null;
+  overwrite?: boolean;
+}
+
+export interface ExportResult {
+  dataset_id: string;
+  written: string;
+  format: ExportFormat;
+  rows: number;
+  columns: number;
+  at: number | null;
+  steps: number;
+}
+
+/** Writes the dataset's data to a file with Core. The project does not change (the file is not added to it). */
+export const useExportDataset = () =>
+  useMutation({
+    mutationFn: ({ datasetId, at, ...body }: ExportVariables) =>
+      sendJson<ExportResult>("POST", `/datasets/${encodeURIComponent(datasetId)}/export`, {
+        ...body,
+        ...(at === null ? {} : { at }),
+      }),
+  });

@@ -5,6 +5,7 @@ import { useImportDataset, useRemoveDataset } from "../api/datasets";
 import type { DataFileEntry } from "../api/types";
 import { errorText } from "../i18n/errors";
 import { FolderBrowser } from "../projects/FolderBrowser";
+import { ExportDataDialog } from "./ExportDataDialog";
 import { ApplyPipelineDialog, SavePipelineDialog } from "./PipelineDialogs";
 import buttons from "../ui/buttons.module.css";
 import { Dialog } from "../ui/Dialog";
@@ -24,7 +25,7 @@ function stem(name: string): string {
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
-/** Workspace dialogs (import, remove), rendered once by the shell. */
+/** Workspace dialogs (import, remove, pipelines, export), rendered once by the shell. */
 export function WorkspaceDialogs() {
   const { dialog, show } = useWorkspaceDialogs();
   const close = () => show(null);
@@ -34,6 +35,7 @@ export function WorkspaceDialogs() {
   if (dialog?.kind === "applyPipeline") {
     return <ApplyPipelineDialog datasetId={dialog.datasetId} pipeline={dialog.pipeline} onClose={close} />;
   }
+  if (dialog?.kind === "exportData") return <ExportDataDialog datasetId={dialog.datasetId} at={dialog.at} onClose={close} />;
   return null;
 }
 

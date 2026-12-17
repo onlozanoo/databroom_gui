@@ -8,6 +8,8 @@ export type WorkspaceDialog =
   | { kind: "savePipeline"; datasetId: string }
   /** Apply a project pipeline (``pipeline``) or, without it, a pipeline file chosen in the dialog. */
   | { kind: "applyPipeline"; datasetId: string; pipeline?: PipelineEntry }
+  /** Export the dataset's data: its current state (``at`` null) or the state after ``at`` steps. */
+  | { kind: "exportData"; datasetId: string; at: number | null }
   | null;
 
 interface WorkspaceDialogsState {
@@ -19,6 +21,9 @@ interface WorkspaceDialogsState {
   /** Folder last used to export or import a pipeline file (this app session only). */
   pipelineFolder: string | null;
   setPipelineFolder: (path: string) => void;
+  /** Folder last used to export data (this app session only). */
+  exportFolder: string | null;
+  setExportFolder: (path: string) => void;
 }
 
 export const useWorkspaceDialogs = create<WorkspaceDialogsState>((set) => ({
@@ -28,4 +33,6 @@ export const useWorkspaceDialogs = create<WorkspaceDialogsState>((set) => ({
   setImportFolder: (importFolder) => set({ importFolder }),
   pipelineFolder: null,
   setPipelineFolder: (pipelineFolder) => set({ pipelineFolder }),
+  exportFolder: null,
+  setExportFolder: (exportFolder) => set({ exportFolder }),
 }));

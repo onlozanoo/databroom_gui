@@ -169,6 +169,13 @@ export function DataCleaningModule() {
               <DropdownMenu.Content className={styles.menu} align="end" sideOffset={4}>
                 <DropdownMenu.Item
                   className={styles.menuItem}
+                  disabled={!ready}
+                  onSelect={() => show({ kind: "exportData", datasetId: dataset.id, at: viewed })}
+                >
+                  {t("modules.dataCleaning.exportData")}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={styles.menuItem}
                   disabled={viewing || !dataset.steps.some((step) => step.enabled)}
                   onSelect={() => show({ kind: "savePipeline", datasetId: dataset.id })}
                 >

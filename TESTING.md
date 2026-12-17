@@ -129,9 +129,13 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     en él en el panel, o **Importar → Pipeline…** y elige el `.json` exportado): sus pasos se añaden y la tabla
     cambia. Un pipeline con un paso que no aplica (p. ej. renombrar una columna inexistente) muestra
     *No se añadió ningún paso. Step k (…)* y el dataset queda igual.
-13. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
+13. Exportar datos: **Exportar → Datos…**, elige carpeta, nombre y formato (CSV, Excel, JSON o Parquet) y pulsa
+    **Exportar**: indica filas y columnas escritas y la ruta. Repite con el mismo nombre: pide confirmación para
+    reemplazar. Intenta exportar con el nombre y la carpeta del archivo de origen: no se permite. Haz clic en un
+    paso anterior y exporta: el diálogo dice qué paso se exporta. El proyecto no queda *Sin guardar*.
+14. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
     reconstruye leyendo su origen y reaplicando sus pasos.
-14. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
+15. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.

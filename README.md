@@ -106,6 +106,14 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   data with Core `run_steps`. All or nothing: when a step fails, the error names it (*Step k (function): …*),
   no step is recorded and the dataset state is rebuilt from its recorded steps. Saving and applying are
   disabled while an earlier step is being viewed. Removing a project pipeline is not offered yet.
+- **Exporting data:** **Exportar → Datos…** writes the dataset with all its rows to a folder chosen in the
+  in-app browser, as CSV, Excel (`.xlsx`), JSON (records) or Parquet, with Core `file_io.write_file` (the format
+  comes from the extension). While an earlier step is being viewed, that state is exported and the dialog says
+  which one. The file is not added to the project and the project is not marked unsaved. An existing file is
+  replaced only after confirming; a source file of the project or its manifest is never replaced
+  (`protected_file`). Data is written to a temporary file in the same folder first, so a failed export
+  (`export_failed`) leaves any previous file untouched. Excel is the slowest writer (about 16 s for 48 614 rows
+  × 24 columns, openpyxl); the others take well under a second for that size.
 - **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
   by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source (`source_missing`) or a step
   that no longer applies (`replay_failed`) is reported in the table area.
@@ -129,6 +137,7 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `GET /api/datasets/{id}/rows?offset=&limit=&at=` | a window of rows (`limit` ≤ 1000) of the current state (or of `at`), with the row count |
 | `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate` |
 | `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs}` and record it |
+| `POST /api/datasets/{id}/export` | write `{folder, name, format: csv\|xlsx\|json\|parquet, at?, overwrite?}` with Core to `<folder>/<name>.<ext>` (current state, or the state after `at` steps); not added to the project; `file_exists` (409) unless `overwrite`, `protected_file` (409), `export_failed` (422); returns `written`, `rows`, `columns`, `at`, `steps` |
 | `POST /api/pipelines` | save `{dataset_id, name, folder?, overwrite?}` as `<name>.json`: in the project's `pipelines/` (no `folder`) or exported; `file_exists` (409) unless `overwrite`; the response adds `written` (path) |
 | `POST /api/pipelines/apply` | append `{dataset_id, pipeline_id \| path}` to the dataset, run on the full data, all or nothing (`pipeline_failed`, `invalid_pipeline`, `no_steps`) |
 | `POST /api/datasets/{id}/undo` · `/redo` | remove the last step (kept to be redone) · run the last undone step again; the project state carries `redo: {dataset_id: count}` |
