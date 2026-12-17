@@ -12,6 +12,7 @@ MAX_PREVIEW_ROWS = 5000
 MAX_WINDOW_ROWS = 1000  # rows per request of the virtualized table
 PREVIEW_STEP_SAMPLE = 1000  # leading rows a step preview runs on
 PREVIEW_STEP_SHOWN = 100  # rows of the preview result sent to the modal
+IMPORT_PREVIEW_ROWS = 50  # first rows read from a file before importing it
 
 
 def _session(request: Request) -> ProjectSession:
@@ -24,6 +25,14 @@ class ImportBody(BaseModel):
     name: Optional[str] = None
     sep: Optional[str] = None
     sheet: Optional[str] = None
+    encoding: Optional[str] = None
+
+
+class ImportPreviewBody(BaseModel):
+    path: str
+    sep: Optional[str] = None
+    sheet: Optional[str] = None
+    encoding: Optional[str] = None
 
 
 class StepBody(BaseModel):
@@ -47,7 +56,14 @@ class SelectBody(BaseModel):
 @router.post("/datasets/import")
 def import_dataset(body: ImportBody, request: Request) -> Dict[str, Any]:
     """Add a data file to the open project (linked, or copied into datasets/)."""
-    return _session(request).import_dataset(body.path, body.copy_file, body.name, body.sep, body.sheet)
+    return _session(request).import_dataset(body.path, body.copy_file, body.name, body.sep, body.sheet,
+                                            body.encoding)
+
+
+@router.post("/datasets/import-preview")
+def import_preview(body: ImportPreviewBody, request: Request) -> Dict[str, Any]:
+    """The first IMPORT_PREVIEW_ROWS rows of a file read with the given options (nothing is added)."""
+    return _session(request).preview_import(body.path, body.sep, body.sheet, body.encoding, IMPORT_PREVIEW_ROWS)
 
 
 @router.get("/datasets/{dataset_id}/preview")

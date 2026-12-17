@@ -21,7 +21,8 @@ from databroom_gui.projects import manifest as mf
 from databroom_gui.projects.errors import ProjectError
 
 MAX_DATASET_NAME = 100
-SEPARATORS = (",", ";", "\t", "|")
+SEPARATORS = (",", ";", "\t", "|")  # offered in the import dialog; any other single symbol can be typed
+ENCODINGS = ("utf-8", "latin-1", "cp1252")
 
 
 def find(manifest: Dict[str, Any], dataset_id: str) -> Dict[str, Any]:
@@ -58,13 +59,27 @@ def unique_alias(manifest: Dict[str, Any], name: str) -> str:
     return alias
 
 
-def read_options(file_type: str, sep: Optional[str], sheet: Optional[str]) -> Dict[str, Any]:
+def check_separator(sep: str) -> str:
+    """A separator is one character: tab or a visible symbol (not a letter, digit, quote or space)."""
+    if sep in SEPARATORS:
+        return sep
+    if len(sep) != 1 or sep.isalnum() or sep in "\"'\r\n " or not sep.isprintable():
+        raise ProjectError("invalid_options", "The separator must be a single symbol, for example ~ or ^")
+    return sep
+
+
+def read_options(file_type: str, sep: Optional[str], sheet: Optional[str],
+                 encoding: Optional[str] = None) -> Dict[str, Any]:
     """Validated Core read options for the import dialog's choices (empty means Core's default)."""
     options: Dict[str, Any] = {}
     if sep:
-        if file_type != "csv" or sep not in SEPARATORS:
-            raise ProjectError("invalid_options", "Unsupported separator")
-        options["sep"] = sep
+        if file_type != "csv":
+            raise ProjectError("invalid_options", "A separator can only be chosen for delimited text files")
+        options["sep"] = check_separator(sep)
+    if encoding:
+        if file_type != "csv" or encoding not in ENCODINGS:
+            raise ProjectError("invalid_options", "Unsupported encoding")
+        options["encoding"] = encoding
     if sheet is not None and sheet.strip():
         if file_type != "excel":
             raise ProjectError("invalid_options", "A sheet can only be chosen for Excel files")

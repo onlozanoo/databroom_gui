@@ -189,19 +189,38 @@ class ProjectSession:
     def _engine(self) -> str:
         return str((self.manifest or {}).get("settings", {}).get("engine") or "auto")
 
+    @staticmethod
+    def _importable(path: str) -> Tuple[Path, str]:
+        """The resolved file and its Core file type (not found / unsupported raise ProjectError)."""
+        file = Path(path or "").expanduser()
+        if not file.is_file():
+            raise ProjectError("not_found", "The file does not exist", str(file), 404)
+        file = file.resolve()
+        file_type = core_adapter.file_type_of(str(file))
+        if file_type is None:
+            raise ProjectError("unsupported_file", "This file type cannot be imported", str(file))
+        return file, file_type
+
+    def preview_import(self, path: str, sep: Optional[str] = None, sheet: Optional[str] = None,
+                       encoding: Optional[str] = None, limit: int = 50) -> Dict[str, Any]:
+        """The first ``limit`` rows of a file read with the given options; nothing is added or kept."""
+        file, file_type = self._importable(path)
+        options = ds.read_options(file_type, sep, sheet, encoding)
+        try:
+            data = core_adapter.preview_file(str(file), file_type, options, limit)
+        except CoreOperationError as exc:
+            raise ProjectError(exc.code, exc.message, str(file), 422) from exc
+        data["path"] = str(file)
+        return data
+
     def import_dataset(self, path: str, copy: bool = False, name: Optional[str] = None,
-                       sep: Optional[str] = None, sheet: Optional[str] = None) -> Dict[str, Any]:
+                       sep: Optional[str] = None, sheet: Optional[str] = None,
+                       encoding: Optional[str] = None) -> Dict[str, Any]:
         """Add a file as a new dataset (linked by default) and make it the active one."""
         with self._lock:
             manifest = self._require()
-            file = Path(path or "").expanduser()
-            if not file.is_file():
-                raise ProjectError("not_found", "The file does not exist", str(file), 404)
-            file = file.resolve()
-            file_type = core_adapter.file_type_of(str(file))
-            if file_type is None:
-                raise ProjectError("unsupported_file", "This file type cannot be imported", str(file))
-            options = ds.read_options(file_type, sep, sheet)
+            file, file_type = self._importable(path)
+            options = ds.read_options(file_type, sep, sheet, encoding)
             try:  # read first: a file Core cannot read is never copied nor added
                 frame = core_adapter.load(str(file), file_type, options, self._engine())
             except CoreOperationError as exc:

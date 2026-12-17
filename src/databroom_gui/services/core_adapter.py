@@ -291,3 +291,64 @@ def export(frame, path: str) -> Dict[str, Any]:
         raise CoreOperationError("export_failed", str(exc)) from exc
     rows, cols = eng.shape(df)
     return {"rows": rows, "columns": cols}
+
+
+# ---------------------------------------------------------------------------
+# Import preview: the first rows of a file before it becomes a dataset
+# ---------------------------------------------------------------------------
+
+def excel_sheets(path: str) -> List[str]:
+    """Sheet names of an Excel workbook, in order."""
+    import pandas as pd
+
+    try:
+        with pd.ExcelFile(path) as book:
+            return [str(name) for name in book.sheet_names]
+    except Exception as exc:  # not a workbook, locked file, missing reader
+        raise CoreOperationError("load_failed", str(exc)) from exc
+
+
+def preview_file(path: str, file_type: str, read_options: Dict[str, Any], limit: int) -> Dict[str, Any]:
+    """Read only the first ``limit`` rows of a file with Core (``Broom.from_file`` with ``nrows``).
+
+    pandas streams the first rows of CSV and Excel files and polars the first row group of Parquet; a
+    JSON array has to be read whole. Nothing is kept. For delimited text the separator Core will use is
+    returned, with the one detected from the first lines (``file_io.sniff_separator``) when none was
+    chosen; for Excel the sheet names.
+    """
+    import warnings
+
+    from databroom.core import engine as eng
+    from databroom.core import file_io
+    from databroom.core.broom import Broom
+
+    if file_type in _EXCLUDED_TYPES:
+        raise CoreOperationError("unsupported_file", f"{file_type} files cannot be imported")
+    info: Dict[str, Any] = {"file_type": file_type}
+    options = dict(read_options)
+    if file_type == "csv":
+        chosen = options.get("sep")
+        info["separator"] = chosen or file_io.default_separator(path) or ","
+        info["detected_separator"] = None if chosen else file_io.sniff_separator(path, default=info["separator"])
+        info["encoding"] = options.get("encoding")
+    if file_type == "excel":
+        info["sheets"] = excel_sheets(path)
+        info["sheet"] = options.get("sheet_name") or (info["sheets"][0] if info["sheets"] else None)
+    if file_type != "json":  # pandas cannot limit the rows of a JSON array
+        options["nrows"] = limit
+    engine = eng.POLARS if file_type == "parquet" else eng.PANDAS
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            frame = Broom.from_file(path, file_type=file_type, engine=engine, **options)
+    except Exception as exc:  # Core reports parser errors with many exception types
+        raise CoreOperationError("load_failed", str(exc)) from exc
+    df = eng.head(frame.get_df(), limit)
+    data = _json_rows(df)
+    info.update({
+        "columns": [str(name) for name in eng.columns(df)],
+        "rows": data,
+        "shown_rows": len(data),
+        "limit": limit,
+    })
+    return info
