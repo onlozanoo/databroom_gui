@@ -12,16 +12,17 @@ const THEMES: { value: ThemePreference; key: string }[] = [
   { value: "system", key: "settings.themeSystem" },
 ];
 
-export function SettingsMenu() {
+export function SettingsMenu({ label }: { label?: string }) {
   const { t, i18n } = useTranslation();
+  const text = label ?? t("topbar.settings");
   const preference = useTheme((state) => state.preference);
   const setPreference = useTheme((state) => state.setPreference);
 
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className={styles.trigger} aria-label={t("topbar.settings")}>
+      <DropdownMenu.Trigger className={styles.trigger} aria-label={text}>
         <Settings size={16} aria-hidden="true" />
-        <span>{t("topbar.settings")}</span>
+        <span>{text}</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={styles.content} align="end" sideOffset={6}>

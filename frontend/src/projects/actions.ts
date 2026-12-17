@@ -1,0 +1,98 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { useNavigate } from "react-router";
+import { create } from "zustand";
+
+import { projectKey, useOpenProject, useQuickSession, useSaveProject } from "../api/projects";
+import type { ProjectState } from "../api/types";
+import { DEFAULT_MODULE_ID, findModule } from "../modules/registry";
+
+/** Continuation after the unsaved-changes dialog: discard=true when the user discarded them. */
+export type Proceed = (discard: boolean) => void | Promise<void>;
+
+export type ProjectDialog =
+  | { kind: "new"; discard: boolean }
+  | { kind: "open"; discard: boolean }
+  | { kind: "saveAs" }
+  | { kind: "rename" }
+  | { kind: "unsaved"; proceed: Proceed };
+
+interface DialogStore {
+  dialog: ProjectDialog | null;
+  /** Error of an action that has no dialog of its own (quick session, opening a recent project). */
+  error: unknown;
+  show: (dialog: ProjectDialog | null) => void;
+  setError: (error: unknown) => void;
+}
+
+export const useProjectDialogs = create<DialogStore>((set) => ({
+  dialog: null,
+  error: null,
+  show: (dialog) => set({ dialog }),
+  setError: (error) => set({ error }),
+}));
+
+export function moduleRoute(state: ProjectState): string {
+  const module = findModule(state.manifest.ui?.active_module ?? undefined);
+  return `/m/${module?.id ?? DEFAULT_MODULE_ID}`;
+}
+
+/** Entry points for project actions, with the unsaved-changes guard. */
+export function useProjectActions() {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { show, setError } = useProjectDialogs();
+  const quick = useQuickSession();
+  const open = useOpenProject();
+  const save = useSaveProject();
+
+  const guarded = useCallback(
+    (proceed: Proceed) => {
+      setError(null);
+      const current = queryClient.getQueryData<ProjectState | null>(projectKey);
+      if (current?.dirty) show({ kind: "unsaved", proceed });
+      else void proceed(false);
+    },
+    [queryClient, show, setError],
+  );
+
+  const enter = useCallback((state: ProjectState) => navigate(moduleRoute(state)), [navigate]);
+
+  return {
+    newProject: () => guarded((discard) => show({ kind: "new", discard })),
+    openProject: () => guarded((discard) => show({ kind: "open", discard })),
+    quickSession: () =>
+      guarded(async (discard) => {
+        try {
+          enter(await quick.mutateAsync({ discard }));
+        } catch (error) {
+          setError(error);
+        }
+      }),
+    openRecent: (path: string) =>
+      guarded(async (discard) => {
+        try {
+          enter(await open.mutateAsync({ path, discard }));
+        } catch (error) {
+          setError(error);
+        }
+      }),
+    /** Save, or "save as project" for a quick session. */
+    save: async () => {
+      const current = queryClient.getQueryData<ProjectState | null>(projectKey);
+      if (!current) return;
+      if (current.temporary) {
+        show({ kind: "saveAs" });
+        return;
+      }
+      try {
+        await save.mutateAsync();
+      } catch (error) {
+        setError(error);
+      }
+    },
+    rename: () => show({ kind: "rename" }),
+    enter,
+    saving: save.isPending,
+  };
+}

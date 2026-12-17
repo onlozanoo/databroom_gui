@@ -10,6 +10,8 @@ export interface ModuleDefinition {
   id: string;
   /** i18n key of the module name */
   titleKey: string;
+  /** i18n key of a one-line description (Home > Modules) */
+  descriptionKey: string;
   icon: LucideIcon;
   /** Central area */
   Main: ComponentType;

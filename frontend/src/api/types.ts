@@ -30,3 +30,58 @@ export interface Operation {
   params: OperationParam[];
   example: Record<string, unknown> | null;
 }
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  datasets: number;
+  pipelines: number;
+  updated_at: string | null;
+}
+
+/** project.broom.json v1 (only the fields the UI reads are typed). */
+export interface ProjectManifest {
+  format: "databroom-project";
+  version: number;
+  id: string;
+  name: string;
+  datasets: { id: string; name?: string; source?: string | null; steps: unknown[] }[];
+  pipelines: { id: string; name?: string; path: string }[];
+  scripts: { id?: string; name?: string; path: string }[];
+  snapshots: { id?: string; name?: string; path: string }[];
+  ui: { active_dataset?: string | null; active_module?: string | null };
+  [key: string]: unknown;
+}
+
+export interface ProjectState {
+  path: string;
+  temporary: boolean;
+  dirty: boolean;
+  summary: ProjectSummary;
+  manifest: ProjectManifest;
+}
+
+export interface RecentProject {
+  path: string;
+  name: string;
+  datasets: number;
+  last_opened: string;
+  available: boolean;
+}
+
+export interface FolderEntry {
+  name: string;
+  path: string;
+  is_project: boolean;
+}
+
+export interface FolderListing {
+  path: string;
+  parent: string | null;
+  is_project: boolean;
+  entries: FolderEntry[];
+  truncated: boolean;
+  roots: string[];
+  shortcuts: { id: "home" | "documents" | "projects"; path: string }[];
+  default_projects_dir: string;
+}

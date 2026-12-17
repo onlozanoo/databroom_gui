@@ -21,3 +21,8 @@
   padding: var(--space-6);
   color: var(--error);
 }
+
+.loading {
+  padding: var(--space-6);
+  color: var(--muted);
+}

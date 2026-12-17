@@ -1,0 +1,160 @@
+import { ArrowUp, FileText, Folder, FolderCheck, HardDrive, House, Library } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { useFolders } from "../api/projects";
+import type { FolderEntry, FolderListing } from "../api/types";
+import { errorText } from "../i18n/errors";
+import buttons from "../ui/buttons.module.css";
+import forms from "../ui/forms.module.css";
+import styles from "./FolderBrowser.module.css";
+
+const SHORTCUTS = {
+  home: { key: "folders.shortcutHome", icon: House },
+  documents: { key: "folders.shortcutDocuments", icon: FileText },
+  projects: { key: "folders.shortcutProjects", icon: Library },
+} as const;
+
+interface FolderBrowserProps {
+  /** Folder shown; null = the server default (projects folder or home). */
+  path: string | null;
+  onNavigate: (path: string) => void;
+  /** "project": project folders are selectable; "folder": every click navigates. */
+  mode: "project" | "folder";
+  selected?: string | null;
+  onSelect?: (entry: FolderEntry | null) => void;
+  /** Double click / Enter on a project folder. */
+  onActivate?: (entry: FolderEntry) => void;
+  onListing?: (listing: FolderListing) => void;
+}
+
+export function FolderBrowser({ path, onNavigate, mode, selected, onSelect, onActivate, onListing }: FolderBrowserProps) {
+  const { t } = useTranslation();
+  const folders = useFolders(path);
+  const listing = folders.data;
+  const [typed, setTyped] = useState(path ?? "");
+
+  useEffect(() => {
+    if (listing) {
+      setTyped(listing.path);
+      onListing?.(listing);
+    }
+  }, [listing]);
+
+  const go = (target: string) => {
+    onSelect?.(null);
+    onNavigate(target);
+  };
+
+  const clickEntry = (entry: FolderEntry) => {
+    if (mode === "project" && entry.is_project) onSelect?.(entry);
+    else go(entry.path);
+  };
+
+  return (
+    <div className={styles.browser}>
+      <form
+        className={forms.row}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (typed.trim()) go(typed.trim());
+        }}
+      >
+        <button
+          type="button"
+          className={buttons.icon}
+          aria-label={t("folders.up")}
+          title={t("folders.up")}
+          disabled={!listing?.parent}
+          onClick={() => listing?.parent && go(listing.parent)}
+        >
+          <ArrowUp size={16} aria-hidden="true" />
+        </button>
+        <label className="visually-hidden" htmlFor="folder-path">
+          {t("folders.path")}
+        </label>
+        <input
+          id="folder-path"
+          className={`${forms.input} ${forms.grow} ${forms.path}`}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          spellCheck={false}
+        />
+        <button type="submit" className={buttons.button}>
+          {t("folders.go")}
+        </button>
+      </form>
+
+      <div className={styles.columns}>
+        <nav className={styles.places} aria-label={t("folders.shortcuts")}>
+          {listing?.shortcuts.map((shortcut) => {
+            const { key, icon: Icon } = SHORTCUTS[shortcut.id];
+            return (
+              <button key={shortcut.id} type="button" className={styles.place} onClick={() => go(shortcut.path)}>
+                <Icon size={14} aria-hidden="true" />
+                {t(key)}
+              </button>
+            );
+          })}
+          {listing && listing.roots.length > 1 && (
+            <>
+              <span className={styles.placesHeading}>{t("folders.drives")}</span>
+              {listing.roots.map((root) => (
+                <button key={root} type="button" className={styles.place} onClick={() => go(root)}>
+                  <HardDrive size={14} aria-hidden="true" />
+                  {root}
+                </button>
+              ))}
+            </>
+          )}
+        </nav>
+
+        <div className={styles.listArea}>
+          {folders.isPending && <p className={forms.hint}>{t("common.loading")}</p>}
+          {folders.isError && (
+            <p role="alert" className={forms.error}>
+              {errorText(t, folders.error)}
+            </p>
+          )}
+          {listing && (
+            <>
+              {listing.is_project && <p className={styles.notice}>{t("folders.currentIsProject")}</p>}
+              <ul className={styles.list} aria-label={t("folders.list", { path: listing.path })}>
+                {listing.entries.map((entry) => {
+                  const isSelected = selected === entry.path;
+                  return (
+                    <li key={entry.path}>
+                      <button
+                        type="button"
+                        className={isSelected ? `${styles.entry} ${styles.selected}` : styles.entry}
+                        aria-pressed={mode === "project" && entry.is_project ? isSelected : undefined}
+                        onClick={() => clickEntry(entry)}
+                        onDoubleClick={() => (entry.is_project && onActivate ? onActivate(entry) : go(entry.path))}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" && entry.is_project && onActivate && isSelected) {
+                            event.preventDefault();
+                            onActivate(entry);
+                          }
+                        }}
+                      >
+                        {entry.is_project ? (
+                          <FolderCheck size={16} aria-hidden="true" />
+                        ) : (
+                          <Folder size={16} aria-hidden="true" />
+                        )}
+                        <span className={styles.name}>{entry.name}</span>
+                        {entry.is_project && <span className={styles.badge}>{t("folders.projectBadge")}</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {listing.entries.length === 0 && <p className={forms.hint}>{t("folders.empty")}</p>}
+              {listing.truncated && <p className={forms.hint}>{t("folders.truncated")}</p>}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,17 +1,42 @@
+/** Error returned by the backend: ``code`` is stable and translated by the UI (errors.<code>). */
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code: string = "unknown",
+    readonly path: string | null = null,
   ) {
     super(message);
     this.name = "ApiError";
   }
 }
 
-export async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`/api${path}`, { headers: { Accept: "application/json" } });
+// Writes carry this header: the server rejects writes without it (see api/security.py)
+const CLIENT_HEADER = { "X-Databroom-Client": "1" };
+
+async function parse<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  const body = text ? JSON.parse(text) : null;
   if (!response.ok) {
+    const detail = body && typeof body === "object" ? body.detail : null;
+    if (detail && typeof detail === "object" && typeof detail.code === "string") {
+      throw new ApiError(detail.message ?? detail.code, response.status, detail.code, detail.path ?? null);
+    }
     throw new ApiError(`${response.status} ${response.statusText}`.trim(), response.status);
   }
-  return (await response.json()) as T;
+  return body as T;
+}
+
+export async function getJson<T>(path: string): Promise<T> {
+  const response = await fetch(`/api${path}`, { headers: { Accept: "application/json" } });
+  return parse<T>(response);
+}
+
+export async function sendJson<T>(method: "POST" | "PATCH", path: string, body: unknown = {}): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    method,
+    headers: { Accept: "application/json", "Content-Type": "application/json", ...CLIENT_HEADER },
+    body: JSON.stringify(body),
+  });
+  return parse<T>(response);
 }
