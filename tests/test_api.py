@@ -13,7 +13,7 @@ def client(tmp_path):
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "app.js").write_text("console.log('app')", encoding="utf-8")
     (tmp_path / "index.html").write_text("<!doctype html><div id='root'></div>", encoding="utf-8")
-    return TestClient(create_app(static_dir=tmp_path))
+    return TestClient(create_app(static_dir=tmp_path), base_url="http://127.0.0.1")
 
 
 def test_health_reports_versions(client):
@@ -57,6 +57,6 @@ def test_static_files_cannot_escape_the_static_dir(client, tmp_path):
 
 
 def test_missing_build_shows_instructions(tmp_path):
-    response = TestClient(create_app(static_dir=tmp_path / "empty")).get("/")
+    response = TestClient(create_app(static_dir=tmp_path / "empty"), base_url="http://127.0.0.1").get("/")
     assert response.status_code == 200
     assert "npm run build" in response.text

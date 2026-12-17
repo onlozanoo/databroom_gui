@@ -1,14 +1,18 @@
 """FastAPI application: JSON API under /api and the compiled React app everywhere else."""
 
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from databroom_gui import __version__
-from databroom_gui.api.routes import health, operations
+from databroom_gui.api.routes import fs, health, operations, projects
+from databroom_gui.api.security import LOOPBACK_HOSTS, LocalOnlyMiddleware
+from databroom_gui.projects.errors import ProjectError
+from databroom_gui.projects.session import ProjectSession
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -17,11 +21,25 @@ _NOT_BUILT = """<!doctype html><html><body style="font-family:sans-serif;padding
 <code>frontend/</code>, or use <code>npm run dev</code> during development.</p></body></html>"""
 
 
-def create_app(static_dir: Optional[Path] = None) -> FastAPI:
+def create_app(static_dir: Optional[Path] = None, allowed_hosts: Iterable[str] = LOOPBACK_HOSTS) -> FastAPI:
     static_dir = STATIC_DIR if static_dir is None else static_dir
-    app = FastAPI(title="Databroom GUI", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json")
-    app.include_router(health.router, prefix="/api")
-    app.include_router(operations.router, prefix="/api")
+    session = ProjectSession()
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        yield
+        session.close(discard=True)  # deletes the folder of an open quick session
+
+    app = FastAPI(title="Databroom GUI", version=__version__, docs_url="/api/docs",
+                  openapi_url="/api/openapi.json", lifespan=lifespan)
+    app.state.session = session
+    app.add_middleware(LocalOnlyMiddleware, allowed_hosts=allowed_hosts)
+    for module in (health, operations, projects, fs):
+        app.include_router(module.router, prefix="/api")
+
+    @app.exception_handler(ProjectError)
+    async def project_error(_: Request, exc: ProjectError):
+        return JSONResponse({"detail": exc.to_dict()}, status_code=exc.status_code)
 
     assets = static_dir / "assets"
     if assets.is_dir():

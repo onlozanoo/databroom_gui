@@ -32,3 +32,18 @@ def list_operations(lang: Optional[str] = None) -> List[Dict[str, Any]]:
         item["summary"] = i18n.t(spec.summary, lang) if spec.summary else ""
         operations.append(item)
     return operations
+
+
+def validate_steps(steps: List[Dict[str, Any]]) -> None:
+    """Check that history steps have the Core pipeline v2 step shape (raises ValueError).
+
+    Unknown operations are not rejected here: an incompatible step is kept and reported later.
+    """
+    from databroom.core import pipeline_io
+
+    document = {
+        "format": pipeline_io.FORMAT_NAME,
+        "version": pipeline_io.FORMAT_VERSION,
+        "steps": [{key: step.get(key) for key in ("function", "args", "kwargs")} for step in steps],
+    }
+    pipeline_io.migrate(document)

@@ -23,10 +23,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     import uvicorn
 
     from databroom_gui.api.app import create_app
+    from databroom_gui.api.security import LOOPBACK_HOSTS
 
     url = f"http://{args.host}:{args.port}/"
     if not args.no_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     print(f"Databroom GUI running at {url} (Ctrl+C to stop)")
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(create_app(allowed_hosts=(*LOOPBACK_HOSTS, args.host)), host=args.host, port=args.port, log_level="warning")
     return 0
