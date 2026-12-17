@@ -20,28 +20,46 @@ const panel = () => screen.getByRole("complementary", { name: "Espacio de trabaj
 const statusBar = () => screen.getByRole("contentinfo", { name: "Barra de estado" });
 
 describe("Data Cleaning", () => {
-  it("imports a file chosen in the file browser, with separator and copy options", async () => {
+  it("imports a file chosen in the file browser after previewing it with separator, encoding and copy", async () => {
     const api = installFakeApi({ project: makeProject("Ventas") });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
 
     await user.click(await within(await screen.findByRole("main")).findByRole("button", { name: "Importar datos" }));
-    const dialog = await screen.findByRole("dialog", { name: "Importar datos" });
+    let dialog = await screen.findByRole("dialog", { name: "Importar datos" });
     await user.click(await within(dialog).findByRole("button", { name: "Data" }));
     const file = await within(dialog).findByRole("button", { name: /ventas\.csv/ });
-    expect(within(dialog).getByRole("button", { name: "Importar" })).toBeDisabled();
-    expect(within(dialog).queryByLabelText("Hoja")).not.toBeInTheDocument();
-
+    expect(within(dialog).getByRole("button", { name: "Siguiente" })).toBeDisabled();
     await user.click(file);
     expect(file).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(dialog).getByRole("button", { name: "Siguiente" }));
+
+    dialog = await screen.findByRole("dialog", { name: "Importar ventas.csv" });
     expect(within(dialog).getByLabelText("Nombre del dataset")).toHaveAttribute("placeholder", "ventas");
-    await user.selectOptions(within(dialog).getByLabelText("Separador"), "Punto y coma (;)");
+    expect(within(dialog).queryByLabelText("Hoja")).not.toBeInTheDocument();
+    // read with Core's default (comma): one column, and the detected separator is suggested
+    expect(await within(dialog).findByText("Primeras 50 filas · 1 columna")).toBeInTheDocument();
+    expect(within(dialog).getByRole("columnheader", { name: "order_id;amount" })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("Parece separado por Punto y coma (;).");
+    await user.click(within(dialog).getByRole("button", { name: "Usar" }));
+    expect(within(dialog).getByLabelText("Separador")).toHaveValue(";");
+    expect(await within(dialog).findByRole("columnheader", { name: "amount" })).toBeInTheDocument();
+    expect(within(dialog).getByText("Primeras 50 filas · 2 columnas")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Parece separado/)).not.toBeInTheDocument();
+
+    await user.selectOptions(within(dialog).getByLabelText("Codificación"), "latin-1");
     await user.click(within(dialog).getByRole("checkbox", { name: /Copiar el archivo al proyecto/ }));
+    await vi.waitFor(() =>
+      expect(api.calls.at(-1)?.body).toEqual({ path: "C:\\Data\\ventas.csv", sep: ";", encoding: "latin-1" }),
+    );
+    expect(api.project?.manifest.datasets).toEqual([]); // previews add nothing
     await user.click(within(dialog).getByRole("button", { name: "Importar" }));
 
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const request = api.calls.find((call) => call.url === "/api/datasets/import");
-    expect(request?.body).toEqual({ path: "C:\\Data\\ventas.csv", copy: true, name: "ventas", sep: ";" });
+    expect(request?.body).toEqual({ path: "C:\\Data\\ventas.csv", copy: true, name: "ventas", sep: ";", encoding: "latin-1" });
+    const previews = api.calls.filter((call) => call.url === "/api/datasets/import-preview");
+    expect(previews.length).toBeLessThanOrEqual(3); // requested once the options settle
 
     expect(await screen.findByText("12.480 filas · 2 columnas")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "ventas" })).toBeInTheDocument();
@@ -51,16 +69,67 @@ describe("Data Cleaning", () => {
     expect(within(statusBar()).getByText("Filas: 12.480")).toBeInTheDocument();
   });
 
-  it("offers the sheet only for Excel files", async () => {
-    installFakeApi({ project: makeProject("Ventas") });
+  it("accepts a custom separator of one symbol only", async () => {
+    const api = installFakeApi({ project: makeProject("Ventas") });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
     await user.click(await within(await screen.findByRole("main")).findByRole("button", { name: "Importar datos" }));
-    const dialog = await screen.findByRole("dialog", { name: "Importar datos" });
+    let dialog = await screen.findByRole("dialog", { name: "Importar datos" });
     await user.click(await within(dialog).findByRole("button", { name: "Data" }));
-    await user.click(await within(dialog).findByRole("button", { name: /libro\.xlsx/ }));
-    expect(within(dialog).getByLabelText("Hoja")).toBeInTheDocument();
+    await user.dblClick(await within(dialog).findByRole("button", { name: /ventas\.csv/ }));
+    dialog = await screen.findByRole("dialog", { name: "Importar ventas.csv" });
+
+    await user.selectOptions(within(dialog).getByLabelText("Separador"), "Otro…");
+    const custom = within(dialog).getByLabelText("Separador personalizado");
+    await user.type(custom, "a");
+    expect(custom).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).getByRole("button", { name: "Importar" })).toBeDisabled();
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Escribe un separador válido.");
+    await user.clear(custom);
+    await user.type(custom, "~");
+    expect(custom).toHaveAttribute("aria-invalid", "false");
+    await vi.waitFor(() => expect(api.calls.at(-1)?.body).toEqual({ path: "C:\\Data\\ventas.csv", sep: "~" }));
+    await user.clear(custom);
+    await user.type(custom, "\\t");
+    await vi.waitFor(() => expect(api.calls.at(-1)?.body).toEqual({ path: "C:\\Data\\ventas.csv", sep: "\t" }));
+    expect(within(dialog).getByRole("button", { name: "Importar" })).toBeEnabled();
+  });
+
+  it("offers the sheets of an Excel file and goes back to the file browser", async () => {
+    const api = installFakeApi({ project: makeProject("Ventas") });
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await user.click(await within(await screen.findByRole("main")).findByRole("button", { name: "Importar datos" }));
+    let dialog = await screen.findByRole("dialog", { name: "Importar datos" });
+    await user.click(await within(dialog).findByRole("button", { name: "Data" }));
+    await user.dblClick(await within(dialog).findByRole("button", { name: /libro\.xlsx/ }));
+    dialog = await screen.findByRole("dialog", { name: "Importar libro.xlsx" });
     expect(within(dialog).queryByLabelText("Separador")).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("Codificación")).not.toBeInTheDocument();
+    expect(await within(dialog).findByText("El archivo completo: 2 filas · 2 columnas")).toBeInTheDocument();
+    const sheet = within(dialog).getByLabelText("Hoja");
+    expect(within(sheet).getAllByRole("option").map((option) => option.textContent)).toEqual(["Primera hoja", "Ventas", "Notas"]);
+    await user.selectOptions(sheet, "Notas");
+    expect(await within(dialog).findByRole("columnheader", { name: "nota" })).toBeInTheDocument();
+    expect(within(dialog).getByText("El archivo completo: 1 fila · 1 columna")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Atrás" }));
+    dialog = await screen.findByRole("dialog", { name: "Importar datos" });
+    expect(await within(dialog).findByRole("button", { name: /libro\.xlsx/ })).toHaveAttribute("aria-pressed", "true");
+    expect(api.calls.some((call) => call.url === "/api/datasets/import")).toBe(false);
+  });
+
+  it("shows why a file cannot be read in the preview", async () => {
+    const api = installFakeApi({ project: makeProject("Ventas") });
+    api.folders["C:\\Data"].files.push({ name: "malo.csv", path: "C:\\Data\\malo.csv", file_type: "csv", size: 10 });
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await user.click(await within(await screen.findByRole("main")).findByRole("button", { name: "Importar datos" }));
+    let dialog = await screen.findByRole("dialog", { name: "Importar datos" });
+    await user.click(await within(dialog).findByRole("button", { name: "Data" }));
+    await user.dblClick(await within(dialog).findByRole("button", { name: /malo\.csv/ }));
+    dialog = await screen.findByRole("dialog", { name: "Importar malo.csv" });
+    expect(await within(dialog).findByText("No se pudo leer el archivo: Error tokenizing data")).toBeInTheDocument();
   });
 
   it("shows column type, missing values and nulls in the table", async () => {

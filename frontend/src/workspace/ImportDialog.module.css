@@ -1,0 +1,138 @@
+/* Import dialog, second step (DESIGN_GUIDE section 7): read options on the left, preview on the right. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: var(--space-6);
+  min-height: 360px;
+}
+
+.options {
+  min-width: 0;
+}
+
+.short {
+  width: 80px;
+}
+
+.back {
+  margin-right: auto;
+}
+
+/* Reserved height: switching between result, loading and error does not resize the dialog */
+.preview {
+  min-width: 0;
+  min-height: 360px;
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.heading h3 {
+  margin: 0;
+  font: var(--text-label);
+  color: var(--ink);
+}
+
+.status,
+.summary,
+.empty {
+  margin: 0 0 var(--space-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.status,
+.empty {
+  color: var(--muted);
+}
+
+.summary {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.error,
+.notice {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-alt);
+  overflow-wrap: anywhere;
+}
+
+.error {
+  border-left: 3px solid var(--error);
+  color: var(--error);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-left: 3px solid var(--accent);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* An answer for older options stays visible, dimmed, while the new one loads */
+.stale {
+  opacity: 0.55;
+  transition: opacity 120ms ease;
+}
+
+.scroll {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-cell);
+  background: var(--surface);
+}
+
+.scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font: var(--text-mono);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.table th,
+.table td {
+  max-width: 220px;
+  padding: 2px var(--space-2);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-alt);
+  font: var(--text-label);
+}
+
+.null {
+  color: var(--muted);
+  font-style: italic;
+}
+
+@media (max-width: 720px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

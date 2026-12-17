@@ -70,8 +70,13 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
 
 - **Import** (in-app file browser): CSV, TXT, TSV, Excel, JSON and Parquet. Pickle files are not offered (loading
   them can run code). The file is read by Core first (engine chosen by Core from the file size); only then is it
-  linked, or copied into `datasets/` when asked. Options: CSV separator (default from the extension: `.csv`
-  comma, `.tsv` tab, `.txt` detected), Excel sheet (default: first).
+  linked, or copied into `datasets/` when asked. Two steps: choose the file, then set how it is read while a
+  preview shows its first 50 rows (Core `Broom.from_file` with `nrows`; a JSON array is read whole; nothing is
+  added). Options for delimited text: separator (default from the extension: `.csv` comma, `.tsv` tab, `.txt`
+  detected; comma, semicolon, tab, pipe or any other single symbol, `\t` for tab; when none is chosen the
+  separator detected in the first lines by Core `file_io.sniff_separator` is suggested) and encoding (automatic =
+  UTF-8 with Core's latin-1 fallback, or `utf-8`, `latin-1`, `cp1252`). Excel: sheet chosen from the workbook's
+  sheets (default: first). The options are stored in the manifest (`read_options`) and replayed on reopening.
 - **Table:** the whole current state, virtualized on rows and columns (`@tanstack/react-virtual`): only the
   visible cells are in the DOM and rows are fetched in windows of 200 (`/rows`) as you scroll. Column type and
   missing values (count and %) are computed on the full data.
@@ -132,7 +137,8 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `PATCH /api/project` · `POST /api/project/save` · `/save-as` · `/close` | rename, save, save quick session as project, close |
 | `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
 | `GET /api/fs/folders?path=&files=true&kind=` | subfolders (projects flagged), with `files=true` its importable data files (`kind=data`, default) or pipeline files (`kind=pipeline`, `*.json`), roots, shortcuts |
-| `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet}` to the open project |
+| `POST /api/datasets/import-preview` | the first 50 rows of a file `{path, sep?, sheet?, encoding?}` read by Core (nothing added): `columns`, `rows`, `shown_rows`, `limit`; delimited text adds `separator`, `detected_separator`, `encoding`; Excel adds `sheets`, `sheet` |
+| `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet, encoding}` to the open project |
 | `GET /api/datasets/{id}/preview?limit=200&at=` | first rows, full shape, column name / dtype / missing, engine; `at=k` = the state after the first k steps (read-only) |
 | `GET /api/datasets/{id}/rows?offset=&limit=&at=` | a window of rows (`limit` ≤ 1000) of the current state (or of `at`), with the row count |
 | `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate` |

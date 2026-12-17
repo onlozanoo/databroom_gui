@@ -122,12 +122,59 @@ export function useStepPreview(dataset: DatasetEntry, fn: string, kwargs: Record
   return { ...query, settling: wanted !== settled };
 }
 
-export interface ImportVariables {
+/** Read options chosen in the import dialog (omitted = Core's default). */
+export interface ImportOptions {
+  sep?: string;
+  sheet?: string;
+  encoding?: string;
+}
+
+export interface ImportVariables extends ImportOptions {
   path: string;
   copy: boolean;
   name?: string;
-  sep?: string;
-  sheet?: string;
+}
+
+/** Encodings offered for delimited text (Core reads UTF-8 and falls back to latin-1 by default). */
+export const ENCODINGS = ["utf-8", "latin-1", "cp1252"] as const;
+
+/** Parameters settle for this long before the import preview is requested again. */
+const IMPORT_PREVIEW_DELAY_MS = 250;
+
+export interface ImportPreview {
+  path: string;
+  file_type: string;
+  columns: string[];
+  rows: CellValue[][];
+  shown_rows: number;
+  limit: number;
+  /** Delimited text: the separator used, and the one detected in the first lines when none was chosen. */
+  separator?: string;
+  detected_separator?: string | null;
+  encoding?: string | null;
+  /** Excel: sheet names and the sheet shown. */
+  sheets?: string[];
+  sheet?: string | null;
+}
+
+/**
+ * The first rows of ``path`` read by Core with ``options`` (nothing is imported). Requested once the
+ * options settle; an answer for older options is never shown (its request is aborted) and the previous
+ * one stays visible, with ``isPlaceholderData`` set, while the next loads. ``options`` null = not valid yet.
+ */
+export function useImportPreview(path: string | null, options: ImportOptions | null) {
+  const wanted = path && options ? JSON.stringify({ path, ...options }) : null;
+  const settled = useSettled(wanted, IMPORT_PREVIEW_DELAY_MS);
+  const query = useQuery({
+    queryKey: [...datasetsKey, "import-preview", settled] as const,
+    queryFn: ({ signal }) => sendJson<ImportPreview>("POST", "/datasets/import-preview", JSON.parse(settled!), signal),
+    enabled: settled !== null && settled === wanted,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  return { ...query, settling: wanted !== settled };
 }
 
 export const useImportDataset = () =>

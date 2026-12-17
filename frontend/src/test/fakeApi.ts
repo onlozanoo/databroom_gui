@@ -100,7 +100,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export)?$/);
-      if (datasetRoute && manifest && datasetRoute[1] !== "import") {
+      if (datasetRoute && manifest && !["import", "import-preview"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
         const dataset = manifest.datasets.find((item) => item.id === id);
         if (!dataset) return fail("dataset_not_found", 404);
@@ -222,6 +222,26 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             return json({ ...found, files });
           }
           return json(params.get("files") === "true" ? found : { ...found, files: [] });
+        }
+        case "POST /api/datasets/import-preview": {
+          // ventas.csv is separated by ";" (Core uses "," for .csv unless told); libro.xlsx has two sheets
+          if (String(body.path).includes("malo")) {
+            return json({ detail: { code: "load_failed", message: "Error tokenizing data", path: body.path } }, 422);
+          }
+          if (String(body.path).endsWith(".xlsx")) {
+            const sheet = body.sheet ?? "Ventas";
+            const columns = sheet === "Ventas" ? ["order_id", "amount"] : ["nota"];
+            return json({ path: body.path, file_type: "excel", sheets: ["Ventas", "Notas"], sheet, columns,
+              rows: sheet === "Ventas" ? [[1, 10.5], [2, null]] : [["revisar"]], shown_rows: sheet === "Ventas" ? 2 : 1, limit: 50 });
+          }
+          const sep = body.sep ?? ",";
+          const split = sep === ";";
+          return json({
+            path: body.path, file_type: "csv", separator: sep, detected_separator: body.sep ? null : ";",
+            encoding: body.encoding ?? null, limit: 50, shown_rows: 50,
+            columns: split ? ["order_id", "amount"] : ["order_id;amount"],
+            rows: Array.from({ length: 50 }, (_, i) => (split ? [i + 1, (i + 1) * 10.5] : [`${i + 1};${(i + 1) * 10.5}`])),
+          });
         }
         case "POST /api/datasets/import": {
           const id = `ds_${manifest!.datasets.length + 1}`;

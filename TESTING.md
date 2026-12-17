@@ -104,8 +104,11 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
 6. **Sesión rápida** → **Guardar** → *Guardar sesión como proyecto*.
 7. Con cambios sin guardar, intenta abrir otro proyecto: debe aparecer el diálogo *Cambios sin guardar*.
 8. En Data Cleaning, **Importar datos** (o **+** junto a *Datasets*) → navega hasta un CSV, Excel, JSON o
-   Parquet → elige separador u hoja si hace falta → **Importar**. Marca *Copiar el archivo al proyecto* para
-   guardar una copia en `datasets/`; si no, el proyecto usa el archivo donde está.
+   Parquet → **Siguiente** (o doble clic). La vista previa muestra las primeras 50 filas. En un CSV separado
+   por `;` aparece *Parece separado por Punto y coma (;)* → **Usar**. Prueba *Otro…* con un símbolo como `~`
+   (una letra no se acepta), la codificación (`cp1252` para archivos de Excel en español) y, en un Excel, la
+   hoja. **Atrás** vuelve al explorador. **Importar**. Marca *Copiar el archivo al proyecto* para guardar una
+   copia en `datasets/`; si no, el proyecto usa el archivo donde está.
 9. La tabla muestra todo el dataset (*N filas · M columnas*): desplázate hasta el final y a la derecha; las
    filas se cargan por bloques al hacer scroll (gris mientras llegan). Cada encabezado indica el tipo y los
    nulos (número y %) calculados sobre todos los datos. La barra de estado muestra motor, filas y columnas.
