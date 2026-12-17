@@ -239,6 +239,14 @@ class ProjectSession:
             data["dataset_id"] = dataset_id
             return data
 
+    def rows(self, dataset_id: str, offset: int, limit: int) -> Dict[str, Any]:
+        """A window of rows of the dataset's current state (for the virtualized table)."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            data = core_adapter.rows(self._frame(dataset), offset, limit)
+            data["dataset_id"] = dataset_id
+            return data
+
     def apply_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any]) -> Dict[str, Any]:
         """Run one Core operation on the dataset and record it as a new step."""
         with self._lock:

@@ -110,22 +110,38 @@ def apply_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any]) ->
 
 def replay(path: str, file_type: str, read_options: Dict[str, Any], steps: List[Dict[str, Any]],
            engine: str = "auto"):
-    """Rebuild a dataset from its source by running its enabled steps in order."""
+    """Rebuild a dataset from its source by running its enabled steps in order (Core ``run_steps``)."""
+    from databroom.core.execution import StepExecutionError, run_steps
+
     frame = load(path, file_type, read_options, engine)
-    for index, step in enumerate(steps):
-        if not step.get("enabled", True):
-            continue
-        try:
-            apply_step(frame, step["function"], list(step.get("args") or []), dict(step.get("kwargs") or {}))
-        except CoreOperationError as exc:
-            raise CoreOperationError("replay_failed", f"Step {index + 1} ({step['function']}): {exc.message}") from exc
-    return frame
+    try:
+        return run_steps(frame, steps)
+    except StepExecutionError as exc:
+        raise CoreOperationError("replay_failed", str(exc)) from exc
+
+
+def _json_rows(df) -> List[List[Any]]:
+    """Rows of a (small) frame as JSON values: dates in ISO format, anything else as text."""
+    import json
+
+    from databroom.core import engine as eng
+
+    if eng.shape(df)[0] == 0:
+        return []
+    sample = eng.to_pandas(df)
+    return json.loads(sample.to_json(orient="values", date_format="iso", default_handler=str))
+
+
+def _window(df, offset: int, limit: int):
+    from databroom.core import engine as eng
+
+    if eng.is_polars(df):
+        return df.slice(offset, limit)
+    return df.iloc[offset:offset + limit]
 
 
 def preview(frame, limit: int) -> Dict[str, Any]:
     """Columns (name, dtype, missing), the first ``limit`` rows as JSON values, and the full shape."""
-    import json
-
     from databroom.core import engine as eng
 
     df = frame.get_df()
@@ -133,8 +149,7 @@ def preview(frame, limit: int) -> Dict[str, Any]:
     names = [str(name) for name in eng.columns(df)]
     missing = eng.missing_counts(df)
     dtypes = eng.column_dtypes(df)
-    sample = eng.to_pandas(eng.head(df, limit))
-    data = json.loads(sample.to_json(orient="values", date_format="iso", default_handler=str)) if rows else []
+    data = _json_rows(eng.head(df, limit))
     return {
         "engine": frame.engine,
         "total_rows": rows,
@@ -146,3 +161,14 @@ def preview(frame, limit: int) -> Dict[str, Any]:
         ],
         "rows": data,
     }
+
+
+def rows(frame, offset: int, limit: int) -> Dict[str, Any]:
+    """A window of ``limit`` rows starting at ``offset`` (0-based), as JSON values, and the row count."""
+    from databroom.core import engine as eng
+
+    df = frame.get_df()
+    total = eng.shape(df)[0]
+    start = min(max(offset, 0), total)
+    data = _json_rows(_window(df, start, max(limit, 0)))
+    return {"total_rows": total, "offset": start, "rows": data}

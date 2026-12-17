@@ -122,6 +122,44 @@ def test_preview_unknown_dataset(api, project):
     assert api.get("/api/datasets/ds_nope/preview").status_code == 404
 
 
+# -- row windows (virtualized table) ------------------------------------------------
+
+def test_rows_returns_a_window_of_the_current_state(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    window = api.get(f"/api/datasets/{dataset_id}/rows", params={"offset": 1, "limit": 2}).json()
+    assert window == {"dataset_id": dataset_id, "total_rows": 4, "offset": 1,
+                      "rows": [[2.0, "Luis", None], [None, None, None]]}
+
+    apply(api, dataset_id, "remove_empty_rows")
+    window = api.get(f"/api/datasets/{dataset_id}/rows", params={"offset": 2, "limit": 50}).json()
+    assert (window["total_rows"], window["offset"], window["rows"]) == (3, 2, [[3.0, "Eva", 7.0]])
+
+
+def test_rows_past_the_end_and_bounds(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    window = api.get(f"/api/datasets/{dataset_id}/rows", params={"offset": 99, "limit": 10}).json()
+    assert (window["offset"], window["rows"]) == (4, [])
+    assert api.get(f"/api/datasets/{dataset_id}/rows", params={"offset": -1}).status_code == 422
+    assert api.get(f"/api/datasets/{dataset_id}/rows", params={"limit": 0}).status_code == 422
+    assert api.get(f"/api/datasets/{dataset_id}/rows", params={"limit": 1001}).status_code == 422
+    assert api.get("/api/datasets/ds_nope/rows").status_code == 404
+
+
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+def test_row_windows_match_on_both_engines(tmp_path, engine):
+    from databroom_gui.services import core_adapter
+
+    path = tmp_path / "big.csv"
+    path.write_text("n,label,when\n" + "".join(f"{i},r{i},2024-01-{i % 28 + 1:02d}\n" for i in range(2500)),
+                    encoding="utf-8")
+    frame = core_adapter.load(str(path), "csv", {}, engine)
+    assert frame.engine == engine
+    window = core_adapter.rows(frame, 1990, 20)
+    assert window["total_rows"] == 2500 and window["offset"] == 1990
+    assert [row[:2] for row in window["rows"]] == [[i, f"r{i}"] for i in range(1990, 2010)]
+    assert core_adapter.rows(frame, 2495, 20)["rows"][-1][:2] == [2499, "r2499"]
+
+
 # -- steps -------------------------------------------------------------------------
 
 def apply(api, dataset_id, function, **kwargs):

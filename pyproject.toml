@@ -17,7 +17,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 dependencies = [
-    "databroom>=0.7,<0.8",
+    "databroom>=0.7.1,<0.8",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
 ]

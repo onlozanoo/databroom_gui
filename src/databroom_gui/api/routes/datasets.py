@@ -9,6 +9,7 @@ router = APIRouter()
 
 PREVIEW_ROWS = 500
 MAX_PREVIEW_ROWS = 5000
+MAX_WINDOW_ROWS = 1000  # rows per request of the virtualized table
 
 
 def _session(request: Request) -> ProjectSession:
@@ -44,6 +45,13 @@ def preview(dataset_id: str, request: Request,
             limit: int = Query(PREVIEW_ROWS, ge=1, le=MAX_PREVIEW_ROWS)) -> Dict[str, Any]:
     """The first ``limit`` rows of the dataset's current state, with its full shape and column info."""
     return _session(request).preview(dataset_id, limit)
+
+
+@router.get("/datasets/{dataset_id}/rows")
+def rows(dataset_id: str, request: Request, offset: int = Query(0, ge=0),
+         limit: int = Query(200, ge=1, le=MAX_WINDOW_ROWS)) -> Dict[str, Any]:
+    """``limit`` rows of the dataset's current state starting at row ``offset`` (0-based)."""
+    return _session(request).rows(dataset_id, offset, limit)
 
 
 @router.post("/datasets/{dataset_id}/steps")
