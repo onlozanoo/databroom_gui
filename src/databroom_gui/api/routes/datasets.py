@@ -44,16 +44,20 @@ def import_dataset(body: ImportBody, request: Request) -> Dict[str, Any]:
 
 @router.get("/datasets/{dataset_id}/preview")
 def preview(dataset_id: str, request: Request,
-            limit: int = Query(PREVIEW_ROWS, ge=1, le=MAX_PREVIEW_ROWS)) -> Dict[str, Any]:
-    """The first ``limit`` rows of the dataset's current state, with its full shape and column info."""
-    return _session(request).preview(dataset_id, limit)
+            limit: int = Query(PREVIEW_ROWS, ge=1, le=MAX_PREVIEW_ROWS),
+            at: Optional[int] = Query(None, ge=0)) -> Dict[str, Any]:
+    """The first ``limit`` rows of the dataset's current state (or of the state after ``at`` steps),
+    with its full shape and column info."""
+    return _session(request).preview(dataset_id, limit, at)
 
 
 @router.get("/datasets/{dataset_id}/rows")
 def rows(dataset_id: str, request: Request, offset: int = Query(0, ge=0),
-         limit: int = Query(200, ge=1, le=MAX_WINDOW_ROWS)) -> Dict[str, Any]:
-    """``limit`` rows of the dataset's current state starting at row ``offset`` (0-based)."""
-    return _session(request).rows(dataset_id, offset, limit)
+         limit: int = Query(200, ge=1, le=MAX_WINDOW_ROWS),
+         at: Optional[int] = Query(None, ge=0)) -> Dict[str, Any]:
+    """``limit`` rows of the dataset's current state (or of the state after ``at`` steps) starting at
+    row ``offset`` (0-based)."""
+    return _session(request).rows(dataset_id, offset, limit, at)
 
 
 @router.post("/datasets/{dataset_id}/preview-step")
@@ -67,6 +71,18 @@ def preview_step(dataset_id: str, body: StepBody, request: Request) -> Dict[str,
 def apply_step(dataset_id: str, body: StepBody, request: Request) -> Dict[str, Any]:
     """Run a Core operation on the dataset and record it in the project."""
     return _session(request).apply_step(dataset_id, body.function, body.args, body.kwargs)
+
+
+@router.post("/datasets/{dataset_id}/undo")
+def undo(dataset_id: str, request: Request) -> Dict[str, Any]:
+    """Remove the dataset's last step; it can be redone until a new step is added or the project closes."""
+    return _session(request).undo(dataset_id)
+
+
+@router.post("/datasets/{dataset_id}/redo")
+def redo(dataset_id: str, request: Request) -> Dict[str, Any]:
+    """Run the last undone step again and record it back."""
+    return _session(request).redo(dataset_id)
 
 
 @router.post("/project/active-dataset")

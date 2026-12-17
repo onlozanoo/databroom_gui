@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from databroom_gui import __version__
 from databroom_gui.projects import datasets as ds
@@ -51,6 +51,10 @@ class ProjectSession:
         self.temporary = False
         self.dirty = False
         self._frames: Dict[str, Any] = {}  # dataset id -> loaded Core frame (built on first use)
+        # Undone steps per dataset id, last undone at the end (this app session only, never saved)
+        self._redo: Dict[str, List[Dict[str, Any]]] = {}
+        # The one earlier state being viewed: (dataset id, steps it was built from) -> frame
+        self._view: Optional[Tuple[str, Tuple[Tuple[str, bool], ...], Any]] = None
 
     # -- state --------------------------------------------------------------
     def state(self) -> Optional[Dict[str, Any]]:
@@ -63,6 +67,7 @@ class ProjectSession:
                 "dirty": self.dirty,
                 "summary": mf.summary(self.manifest),
                 "manifest": self.manifest,
+                "redo": {dataset_id: len(steps) for dataset_id, steps in self._redo.items() if steps},
             }
 
     def _require(self) -> Dict[str, Any]:
@@ -80,6 +85,8 @@ class ProjectSession:
             shutil.rmtree(self.folder, ignore_errors=True)
         self.folder, self.manifest, self.temporary, self.dirty = None, None, False, False
         self._frames = {}
+        self._redo = {}
+        self._view = None
 
     # -- lifecycle ------------------------------------------------------------
     def create(self, parent: str, name: str, discard: bool = False) -> Dict[str, Any]:
@@ -215,8 +222,30 @@ class ProjectSession:
 
     def _frame(self, dataset: Dict[str, Any]):
         frame = self._frames.get(dataset["id"])
-        if frame is not None:
-            return frame
+        if frame is None:
+            frame = self._build(dataset, None)
+            self._frames[dataset["id"]] = frame
+        return frame
+
+    @staticmethod
+    def _signature(dataset: Dict[str, Any], at: int) -> Tuple[Tuple[str, bool], ...]:
+        return tuple((step["id"], bool(step.get("enabled", True))) for step in dataset["steps"][:at])
+
+    def _frame_at(self, dataset: Dict[str, Any], at: Optional[int]):
+        """The state after the first ``at`` steps (``None`` or ``at`` >= the step count: the current state).
+
+        Only one earlier state is kept in memory: viewing another one rebuilds it from the source."""
+        if at is None or at >= len(dataset["steps"]):
+            return self._frame(dataset)
+        signature = self._signature(dataset, at)
+        if self._view is not None and self._view[0] == dataset["id"] and self._view[1] == signature:
+            return self._view[2]
+        self._view = None  # release the previous one before building the next
+        frame = self._build(dataset, at)
+        self._view = (dataset["id"], signature, frame)
+        return frame
+
+    def _build(self, dataset: Dict[str, Any], until: Optional[int]):
         source = self.manifest["sources"].get(dataset.get("source"))
         if source is None:
             raise ProjectError("source_missing", "The dataset has no source file", status_code=409)
@@ -225,26 +254,29 @@ class ProjectSession:
             raise ProjectError("source_missing", "The source file was not found", str(path), 409)
         file_type = source.get("file_type") or core_adapter.file_type_of(str(path))
         try:
-            frame = core_adapter.replay(str(path), file_type, source.get("read_options") or {},
-                                        dataset["steps"], self._engine())
+            return core_adapter.replay(str(path), file_type, source.get("read_options") or {},
+                                       dataset["steps"], self._engine(), until)
         except CoreOperationError as exc:
             raise ProjectError(exc.code, exc.message, str(path), 422) from exc
-        self._frames[dataset["id"]] = frame
-        return frame
 
-    def preview(self, dataset_id: str, limit: int) -> Dict[str, Any]:
+    def _shown(self, dataset: Dict[str, Any], at: Optional[int]) -> Dict[str, Any]:
+        viewing = at is not None and at < len(dataset["steps"])
+        return {"dataset_id": dataset["id"], "at": at if viewing else None, "steps": len(dataset["steps"])}
+
+    def preview(self, dataset_id: str, limit: int, at: Optional[int] = None) -> Dict[str, Any]:
+        """First rows, shape and columns of the current state, or of the state after ``at`` steps."""
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
-            data = core_adapter.preview(self._frame(dataset), limit)
-            data["dataset_id"] = dataset_id
+            data = core_adapter.preview(self._frame_at(dataset, at), limit)
+            data.update(self._shown(dataset, at))
             return data
 
-    def rows(self, dataset_id: str, offset: int, limit: int) -> Dict[str, Any]:
-        """A window of rows of the dataset's current state (for the virtualized table)."""
+    def rows(self, dataset_id: str, offset: int, limit: int, at: Optional[int] = None) -> Dict[str, Any]:
+        """A window of rows of the current state, or of the state after ``at`` steps (virtualized table)."""
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
-            data = core_adapter.rows(self._frame(dataset), offset, limit)
-            data["dataset_id"] = dataset_id
+            data = core_adapter.rows(self._frame_at(dataset, at), offset, limit)
+            data.update(self._shown(dataset, at))
             return data
 
     def preview_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any],
@@ -270,6 +302,44 @@ class ProjectSession:
             except CoreOperationError as exc:
                 raise ProjectError(exc.code, exc.message, status_code=422) from exc
             dataset["steps"].append(ds.new_step(step))
+            self._redo.pop(dataset_id, None)  # a new step starts a new branch: undone steps are dropped
+            self.dirty = True
+            return self.state()
+
+    def undo(self, dataset_id: str) -> Dict[str, Any]:
+        """Remove the dataset's last step, keeping it to be redone (this app session only)."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            if not dataset["steps"]:
+                raise ProjectError("nothing_to_undo", "The dataset has no step to undo", status_code=409)
+            step = dataset["steps"].pop()
+            self._redo.setdefault(dataset_id, []).append(step)
+            remaining = self._signature(dataset, len(dataset["steps"]))
+            if self._view is not None and self._view[0] == dataset_id and self._view[1] == remaining:
+                self._frames[dataset_id] = self._view[2]  # the state being viewed becomes the current one
+                self._view = None
+            else:
+                self._frames.pop(dataset_id, None)  # rebuilt from the source when next shown
+            self.dirty = True
+            return self.state()
+
+    def redo(self, dataset_id: str) -> Dict[str, Any]:
+        """Run the last undone step again and put it back (same step id)."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            stack = self._redo.get(dataset_id) or []
+            if not stack:
+                raise ProjectError("nothing_to_redo", "The dataset has no undone step", status_code=409)
+            step = stack[-1]
+            if step.get("enabled", True):
+                frame = self._frame(dataset)
+                try:
+                    core_adapter.apply_step(frame, step["function"], step.get("args") or [], step.get("kwargs") or {})
+                except CoreOperationError as exc:
+                    self._frames.pop(dataset_id, None)  # the frame may be partly changed: rebuild it
+                    raise ProjectError(exc.code, exc.message, status_code=422) from exc
+            stack.pop()
+            dataset["steps"].append(step)
             self.dirty = True
             return self.state()
 
@@ -289,6 +359,9 @@ class ProjectSession:
             dataset = ds.find(manifest, dataset_id)
             manifest["datasets"].remove(dataset)
             self._frames.pop(dataset_id, None)
+            self._redo.pop(dataset_id, None)
+            if self._view is not None and self._view[0] == dataset_id:
+                self._view = None
             alias = dataset.get("source")
             if alias and not any(other.get("source") == alias for other in manifest["datasets"]):
                 manifest["sources"].pop(alias, None)

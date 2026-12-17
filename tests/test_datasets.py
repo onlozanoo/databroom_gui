@@ -127,7 +127,7 @@ def test_preview_unknown_dataset(api, project):
 def test_rows_returns_a_window_of_the_current_state(api, project, data_dir):
     dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
     window = api.get(f"/api/datasets/{dataset_id}/rows", params={"offset": 1, "limit": 2}).json()
-    assert window == {"dataset_id": dataset_id, "total_rows": 4, "offset": 1,
+    assert window == {"dataset_id": dataset_id, "total_rows": 4, "offset": 1, "at": None, "steps": 0,
                       "rows": [[2.0, "Luis", None], [None, None, None]]}
 
     apply(api, dataset_id, "remove_empty_rows")
@@ -158,6 +158,99 @@ def test_row_windows_match_on_both_engines(tmp_path, engine):
     assert window["total_rows"] == 2500 and window["offset"] == 1990
     assert [row[:2] for row in window["rows"]] == [[i, f"r{i}"] for i in range(1990, 2010)]
     assert core_adapter.rows(frame, 2495, 20)["rows"][-1][:2] == [2499, "r2499"]
+
+
+# -- history: viewing an earlier step, undo / redo ----------------------------------
+
+def columns_of(api, dataset_id, **params):
+    body = api.get(f"/api/datasets/{dataset_id}/preview", params=params).json()
+    return [c["name"] for c in body["columns"]], body
+
+
+def test_preview_and_rows_of_an_earlier_step(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    apply(api, dataset_id, "clean_columns", **CLEAN_NAMES)
+    apply(api, dataset_id, "remove_empty_rows")
+    apply(api, dataset_id, "select_columns", columns=["amount"], mode="drop")
+
+    names, body = columns_of(api, dataset_id)
+    assert names == ["order_id", "client_name"] and (body["at"], body["steps"]) == (None, 3)
+    names, body = columns_of(api, dataset_id, at=0)  # the source as read
+    assert names == ["Order ID", "Client Name", "Amount"] and body["total_rows"] == 4
+    assert (body["at"], body["steps"]) == (0, 3)
+    names, body = columns_of(api, dataset_id, at=2)
+    assert names == ["order_id", "client_name", "amount"] and body["total_rows"] == 3
+    assert columns_of(api, dataset_id, at=3)[1]["at"] is None  # the last step is the current state
+    assert columns_of(api, dataset_id, at=99)[1]["at"] is None
+
+    window = api.get(f"/api/datasets/{dataset_id}/rows", params={"offset": 2, "limit": 5, "at": 1}).json()
+    assert window["rows"] == [[None, None, None], [3.0, "Eva", 7.0]] and window["at"] == 1
+    assert api.get(f"/api/datasets/{dataset_id}/rows", params={"at": -1}).status_code == 422
+
+    # viewing changes nothing
+    state = api.get("/api/project").json()
+    assert len(state["manifest"]["datasets"][0]["steps"]) == 3
+    assert columns_of(api, dataset_id)[0] == ["order_id", "client_name"]
+
+
+def test_undo_and_redo(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    api.post("/api/project/save")
+    apply(api, dataset_id, "clean_columns", **CLEAN_NAMES)
+    first = apply(api, dataset_id, "rename_columns", mapping={"client_name": "client"}).json()
+    renamed = first["manifest"]["datasets"][0]["steps"][1]
+    api.post("/api/project/save")
+
+    state = api.post(f"/api/datasets/{dataset_id}/undo").json()
+    assert [s["function"] for s in state["manifest"]["datasets"][0]["steps"]] == ["clean_columns"]
+    assert state["dirty"] is True and state["redo"] == {dataset_id: 1}
+    assert columns_of(api, dataset_id)[0] == ["order_id", "client_name", "amount"]
+
+    state = api.post(f"/api/datasets/{dataset_id}/undo").json()
+    assert state["manifest"]["datasets"][0]["steps"] == [] and state["redo"] == {dataset_id: 2}
+    assert columns_of(api, dataset_id)[0] == ["Order ID", "Client Name", "Amount"]
+    response = api.post(f"/api/datasets/{dataset_id}/undo")
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "nothing_to_undo")
+
+    api.post(f"/api/datasets/{dataset_id}/redo")
+    state = api.post(f"/api/datasets/{dataset_id}/redo").json()
+    assert state["manifest"]["datasets"][0]["steps"][1] == renamed  # same step, same id
+    assert state["redo"] == {}
+    assert columns_of(api, dataset_id)[0] == ["order_id", "client", "amount"]
+    response = api.post(f"/api/datasets/{dataset_id}/redo")
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "nothing_to_redo")
+
+
+def test_new_step_and_reopening_clear_redo(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    apply(api, dataset_id, "clean_columns", **CLEAN_NAMES)
+    assert api.post(f"/api/datasets/{dataset_id}/undo").json()["redo"] == {dataset_id: 1}
+    assert apply(api, dataset_id, "remove_empty_rows").json()["redo"] == {}
+    assert api.post(f"/api/datasets/{dataset_id}/redo").status_code == 409
+
+    api.post(f"/api/datasets/{dataset_id}/undo")
+    api.post("/api/project/save")
+    api.post("/api/project/close", json={})
+    reopened = api.post("/api/projects/open", json={"path": str(project)}).json()
+    assert reopened["redo"] == {} and reopened["manifest"]["datasets"][0]["steps"] == []
+
+
+def test_undo_reuses_the_viewed_state(api, project, data_dir, monkeypatch):
+    from databroom_gui.services import core_adapter
+
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    apply(api, dataset_id, "clean_columns", **CLEAN_NAMES)
+    apply(api, dataset_id, "remove_empty_rows")
+    assert columns_of(api, dataset_id, at=1)[1]["total_rows"] == 4  # built once from the source
+
+    calls = []
+    original = core_adapter.replay
+    monkeypatch.setattr(core_adapter, "replay", lambda *a, **k: calls.append(a) or original(*a, **k))
+    assert columns_of(api, dataset_id, at=1)[1]["total_rows"] == 4  # kept in memory
+    api.post(f"/api/datasets/{dataset_id}/undo")
+    names, body = columns_of(api, dataset_id)
+    assert names == ["order_id", "client_name", "amount"] and body["total_rows"] == 4
+    assert calls == []  # the viewed state became the current one: no rebuild
 
 
 # -- step preview (operation modal) ------------------------------------------------
@@ -349,3 +442,5 @@ def test_dataset_writes_need_client_header(tmp_path):
         assert client.delete("/api/datasets/ds_x").json()["detail"]["code"] == "forbidden_client"
         assert client.post("/api/datasets/import", json={"path": "x"}).status_code == 403
         assert client.post("/api/datasets/ds_x/preview-step", json={"function": "x"}).status_code == 403
+        assert client.post("/api/datasets/ds_x/undo").status_code == 403
+        assert client.post("/api/datasets/ds_x/redo").status_code == 403

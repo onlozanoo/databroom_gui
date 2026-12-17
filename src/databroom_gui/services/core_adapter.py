@@ -122,13 +122,15 @@ def apply_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any]) ->
 
 
 def replay(path: str, file_type: str, read_options: Dict[str, Any], steps: List[Dict[str, Any]],
-           engine: str = "auto"):
-    """Rebuild a dataset from its source by running its enabled steps in order (Core ``run_steps``)."""
+           engine: str = "auto", until: Optional[int] = None):
+    """Rebuild a dataset from its source by running its enabled steps in order (Core ``run_steps``).
+
+    ``until`` runs only the first ``until`` steps (``0`` = the source as read)."""
     from databroom.core.execution import StepExecutionError, run_steps
 
     frame = load(path, file_type, read_options, engine)
     try:
-        return run_steps(frame, steps)
+        return run_steps(frame, steps, until=until)
     except StepExecutionError as exc:
         raise CoreOperationError("replay_failed", str(exc)) from exc
 
