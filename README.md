@@ -104,7 +104,7 @@ cd frontend
 npm install
 ```
 
-Run in two terminals:
+Run in two terminals (step-by-step guide in Spanish: [TESTING.md](TESTING.md)):
 
 ```bash
 .venv/Scripts/databroom-gui --no-browser     # API on http://127.0.0.1:8765
