@@ -4,7 +4,8 @@ Local, modular workspace to explore, clean and transform data with
 [Databroom](https://github.com/onlozanoo/databroom). React + TypeScript + Vite frontend served by a local
 FastAPI backend that consumes Databroom Core through its public Python API.
 
-**Status:** **v0.1.0 — Application Foundation**. Not published on PyPI yet.
+**Status:** **v0.2.0 — Data Cleaning**. Not published on PyPI yet. Parity with the legacy Streamlit GUI:
+[`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
 ## Compatibility
@@ -12,6 +13,11 @@ The planning documents (roadmap, design guide) live outside this repo in `../Bas
 | GUI | Core |
 |---|---|
 | 0.1.x | `>=0.7,<0.8` |
+| 0.2.x | `>=0.7.1,<0.8` |
+
+GUI 0.2.x needs Core 0.7.1 (form metadata, `row_local`, `execution.run_steps` / `preview_step`). The
+planning table targets Core 0.8 for GUI 0.2; Core 0.8.0 is held until all its *History & Execution* items are
+done, so 0.2.x stays on the 0.7 line (documented deviation).
 
 ## Architecture
 
@@ -211,7 +217,7 @@ End users need only Python ≥ 3.10: the wheel ships the compiled frontend, Node
 ```
 
 The script fails when the wheel lacks `static/index.html` or any asset it references (a wheel built
-without the frontend would install a server with no UI). v0.1.0 was verified by installing the Core and GUI
+without the frontend would install a server with no UI). v0.1.0 and v0.2.0 were verified by installing the Core and GUI
 wheels in a clean virtual environment (Python 3.12, no Node.js, no Streamlit) and importing, transforming,
 saving and reopening a project from the installed application. See `TESTING.md`.
 
