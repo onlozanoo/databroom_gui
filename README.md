@@ -4,14 +4,14 @@ Local, modular workspace to explore, clean and transform data with
 [Databroom](https://github.com/onlozanoo/databroom). React + TypeScript + Vite frontend served by a local
 FastAPI backend that consumes Databroom Core through its public Python API.
 
-**Status:** in development toward **v0.1.0 — Application Foundation** (`0.1.0.dev0`). Not published yet.
+**Status:** **v0.1.0 — Application Foundation**. Not published on PyPI yet.
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
 ## Compatibility
 
 | GUI | Core |
 |---|---|
-| 0.1.x | `>=0.7,<0.8` (target); `>=0.6` accepted until Core 0.7 is released |
+| 0.1.x | `>=0.7,<0.8` |
 
 ## Architecture
 
@@ -146,10 +146,26 @@ cd frontend && npm run build                  # writes src/databroom_gui/static/
 cd frontend && npm run typecheck && npm test  # frontend (Vitest + Testing Library)
 ```
 
+## Installation
+
+```bash
+pip install databroom-gui      # once published; pulls databroom (Core) >=0.7,<0.8
+databroom-gui                  # starts the local server and opens http://127.0.0.1:8765/
+databroom-gui --port 9000 --no-browser
+```
+
+End users need only Python ≥ 3.10: the wheel ships the compiled frontend, Node.js is not required.
+
 ## Packaging
 
-The wheel ships the compiled frontend: run `npm run build` before `python -m build`.
-Packaging and installation in a clean environment are part of the v0.1.0 closing criteria.
+```bash
+.venv/Scripts/python tools/build_dist.py   # npm ci + npm run build + sdist/wheel in dist/
+```
+
+The script fails when the wheel lacks `static/index.html` or any asset it references (a wheel built
+without the frontend would install a server with no UI). v0.1.0 was verified by installing the Core and GUI
+wheels in a clean virtual environment (Python 3.12, no Node.js, no Streamlit) and importing, transforming,
+saving and reopening a project from the installed application. See `TESTING.md`.
 
 ## License
 

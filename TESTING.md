@@ -103,10 +103,19 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
 5. **Abrir** → navega con el explorador de carpetas; las carpetas de proyecto llevan la etiqueta *Proyecto*.
 6. **Sesión rápida** → **Guardar** → *Guardar sesión como proyecto*.
 7. Con cambios sin guardar, intenta abrir otro proyecto: debe aparecer el diálogo *Cambios sin guardar*.
-8. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
+8. En Data Cleaning, **Importar datos** (o **+** junto a *Datasets*) → navega hasta un CSV, Excel, JSON o
+   Parquet → elige separador u hoja si hace falta → **Importar**. Marca *Copiar el archivo al proyecto* para
+   guardar una copia en `datasets/`; si no, el proyecto usa el archivo donde está.
+9. La tabla muestra las primeras 500 filas con el rótulo *Vista previa: 500 de N filas*; cada encabezado
+   indica el tipo y los nulos. La barra de estado muestra motor, filas y columnas.
+10. Menús **Limpiar** y **Transformar** → aplica un paso: aparece en *Pasos* y el proyecto queda *Sin guardar*.
+    Prueba un paso inválido (renombrar una columna con el nombre de otra): el diálogo muestra el error de Core.
+11. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
+    reconstruye leyendo su origen y reaplicando sus pasos.
+12. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
-(POST/PATCH) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.
+(POST/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.
 
 ## 5. Pruebas automáticas
 
@@ -125,7 +134,8 @@ npm test                                  # Vitest + Testing Library (backend si
 | `Port 5173 is in use` | Otra instancia de Vite sigue abierta; ciérrala o usa `npm run dev -- --port 5174`. |
 | El backend ocupa otro puerto | Si lo arrancas con `--port 9000`, inicia Vite con `DATABROOM_API_URL=http://127.0.0.1:9000` (`$env:DATABROOM_API_URL = "http://127.0.0.1:9000"` en PowerShell). |
 | 403 `forbidden_host` | Accediste con un nombre de host distinto de `localhost`/`127.0.0.1`; el backend solo acepta direcciones locales. |
-| Aparece una carpeta `logs/` | La crea el logger de Databroom Core en el directorio desde donde arrancas el backend; está ignorada por git. |
+| *No se encuentra el archivo de origen del dataset* | El archivo enlazado se movió o se borró; la ruta esperada aparece en el aviso. |
+| Quiero el log de depuración de Core | Arranca el backend con `DATABROOM_DEBUG=1` (Core ≥ 0.7); se escribe en `logs/` del directorio actual o en `DATABROOM_LOG_DIR`. |
 
 ## 7. Versión compilada (opcional)
 
@@ -136,4 +146,23 @@ cd frontend
 npm run build          # escribe src/databroom_gui/static/
 cd ..
 .\.venv\Scripts\databroom-gui   # abre http://127.0.0.1:8765/
+```
+
+## 8. Paquete instalable (como lo recibe un usuario)
+
+`tools/build_dist.py` compila el frontend (`npm ci` + `npm run build`), genera sdist y wheel en `dist/` y
+falla si el wheel no contiene `static/index.html` y los assets que referencia:
+
+```powershell
+.\.venv\Scripts\python tools\build_dist.py
+```
+
+Para probarlo en un entorno limpio (sin Node ni código fuente), con el wheel de Core 0.7 construido desde
+`../databroom_core` mientras no esté publicado en PyPI:
+
+```powershell
+.\.venv\Scripts\python -m build --wheel --outdir $env:TEMP\databroom-wheels ..\databroom_core
+python -m venv $env:TEMP\databroom-clean
+& "$env:TEMP\databroom-clean\Scripts\python" -m pip install $env:TEMP\databroom-wheels\databroom-0.7.0-py3-none-any.whl (Get-ChildItem dist\*.whl).FullName
+& "$env:TEMP\databroom-clean\Scripts\databroom-gui"     # abre http://127.0.0.1:8765/
 ```
