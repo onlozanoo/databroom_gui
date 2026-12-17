@@ -247,6 +247,19 @@ class ProjectSession:
             data["dataset_id"] = dataset_id
             return data
 
+    def preview_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any],
+                     sample_rows: int, shown_rows: int) -> Dict[str, Any]:
+        """Effect of one operation on the first rows of the dataset's current state (nothing changes)."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            frame = self._frame(dataset)
+            try:
+                data = core_adapter.preview_step(frame, function, args, kwargs, sample_rows, shown_rows)
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, status_code=422) from exc
+            data["dataset_id"] = dataset_id
+            return data
+
     def apply_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any]) -> Dict[str, Any]:
         """Run one Core operation on the dataset and record it as a new step."""
         with self._lock:

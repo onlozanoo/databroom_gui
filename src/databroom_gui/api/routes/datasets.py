@@ -10,6 +10,8 @@ router = APIRouter()
 PREVIEW_ROWS = 500
 MAX_PREVIEW_ROWS = 5000
 MAX_WINDOW_ROWS = 1000  # rows per request of the virtualized table
+PREVIEW_STEP_SAMPLE = 1000  # leading rows a step preview runs on
+PREVIEW_STEP_SHOWN = 100  # rows of the preview result sent to the modal
 
 
 def _session(request: Request) -> ProjectSession:
@@ -52,6 +54,13 @@ def rows(dataset_id: str, request: Request, offset: int = Query(0, ge=0),
          limit: int = Query(200, ge=1, le=MAX_WINDOW_ROWS)) -> Dict[str, Any]:
     """``limit`` rows of the dataset's current state starting at row ``offset`` (0-based)."""
     return _session(request).rows(dataset_id, offset, limit)
+
+
+@router.post("/datasets/{dataset_id}/preview-step")
+def preview_step(dataset_id: str, body: StepBody, request: Request) -> Dict[str, Any]:
+    """Run a Core operation on the first PREVIEW_STEP_SAMPLE rows of the dataset without changing it."""
+    return _session(request).preview_step(dataset_id, body.function, body.args, body.kwargs,
+                                          PREVIEW_STEP_SAMPLE, PREVIEW_STEP_SHOWN)
 
 
 @router.post("/datasets/{dataset_id}/steps")

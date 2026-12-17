@@ -160,6 +160,67 @@ def test_row_windows_match_on_both_engines(tmp_path, engine):
     assert core_adapter.rows(frame, 2495, 20)["rows"][-1][:2] == [2499, "r2499"]
 
 
+# -- step preview (operation modal) ------------------------------------------------
+
+def preview_step(api, dataset_id, function, **kwargs):
+    return api.post(f"/api/datasets/{dataset_id}/preview-step", json={"function": function, "kwargs": kwargs})
+
+
+def test_preview_step_shows_the_result_and_changes_nothing(api, project, data_dir):
+    state = import_sales(api, data_dir).json()
+    dataset_id = state["manifest"]["datasets"][0]["id"]
+    before = api.get(f"/api/datasets/{dataset_id}/preview").json()
+
+    result = preview_step(api, dataset_id, "rename_columns", mapping={"Amount": "importe"}).json()
+    assert result["dataset_id"] == dataset_id and result["function"] == "rename_columns"
+    assert result["step"] == {"function": "rename_columns", "args": [], "kwargs": {"mapping": {"Amount": "importe"}}}
+    assert [c["name"] for c in result["columns"]] == ["Order ID", "Client Name", "importe"]
+    assert result["columns"][2]["missing"] == 2
+    assert (result["total_rows"], result["sample_rows"], result["sampled"]) == (4, 4, False)
+    assert (result["row_local"], result["approximate"]) == (True, False)
+    assert (result["result_rows"], result["result_columns"]) == (4, 3)
+    assert result["rows"][0] == [1.0, "Ana", 10.5]
+
+    filtered = preview_step(api, dataset_id, "remove_empty_rows").json()
+    assert filtered["result_rows"] == 3 and len(filtered["rows"]) == 3
+
+    # nothing recorded, the current state is unchanged
+    assert api.get("/api/project").json()["manifest"]["datasets"][0]["steps"] == []
+    assert api.get(f"/api/datasets/{dataset_id}/preview").json() == before
+
+
+def test_preview_step_errors(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    response = preview_step(api, dataset_id, "rename_columns", mapping={"nope": "x"})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "preview_failed"
+    assert "nope" in response.json()["detail"]["message"]
+    assert preview_step(api, dataset_id, "no_such_op").json()["detail"]["code"] == "unknown_operation"
+    assert preview_step(api, "ds_nope", "remove_empty_rows").status_code == 404
+    assert api.get("/api/project").json()["manifest"]["datasets"][0]["steps"] == []
+
+
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+def test_preview_step_runs_on_a_sample_of_large_data(tmp_path, engine):
+    from databroom_gui.services import core_adapter
+
+    path = tmp_path / "big.csv"
+    path.write_text("n,label\n" + "".join(f"{i},r{i % 7}\n" for i in range(2500)), encoding="utf-8")
+    frame = core_adapter.load(str(path), "csv", {}, engine)
+
+    row_wise = core_adapter.preview_step(frame, "filter_rows", [], {"where": "n >= 990"}, 1000, 100)
+    assert (row_wise["total_rows"], row_wise["sample_rows"], row_wise["sampled"]) == (2500, 1000, True)
+    assert (row_wise["row_local"], row_wise["approximate"]) == (True, False)
+    assert row_wise["result_rows"] == 10 and [row[0] for row in row_wise["rows"]] == list(range(990, 1000))
+
+    global_op = core_adapter.preview_step(frame, "sort_rows", [], {"by": ["n"], "descending": True}, 1000, 100)
+    assert (global_op["row_local"], global_op["approximate"]) == (False, True)
+    assert global_op["result_rows"] == 1000 and len(global_op["rows"]) == 100
+    assert global_op["rows"][0][0] == 999  # largest of the sample, not of the whole data
+
+    assert core_adapter.rows(frame, 0, 1)["total_rows"] == 2500  # the frame itself is untouched
+
+
 # -- steps -------------------------------------------------------------------------
 
 def apply(api, dataset_id, function, **kwargs):
@@ -287,3 +348,4 @@ def test_dataset_writes_need_client_header(tmp_path):
     with TestClient(create_app(static_dir=tmp_path / "static"), base_url="http://127.0.0.1") as client:
         assert client.delete("/api/datasets/ds_x").json()["detail"]["code"] == "forbidden_client"
         assert client.post("/api/datasets/import", json={"path": "x"}).status_code == 403
+        assert client.post("/api/datasets/ds_x/preview-step", json={"function": "x"}).status_code == 403

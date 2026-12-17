@@ -185,3 +185,45 @@ def rows(frame, offset: int, limit: int) -> Dict[str, Any]:
     start = min(max(offset, 0), total)
     data = _json_rows(_window(df, start, max(limit, 0)))
     return {"total_rows": total, "offset": start, "rows": data}
+
+
+def _columns(df) -> List[Dict[str, Any]]:
+    from databroom.core import engine as eng
+
+    missing = eng.missing_counts(df)
+    return [
+        {"name": str(name), "dtype": dtype, "missing": int(missing.get(name, 0))}
+        for name, dtype in zip(eng.columns(df), eng.column_dtypes(df))
+    ]
+
+
+def preview_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any], sample_rows: int,
+                 shown_rows: int) -> Dict[str, Any]:
+    """Run one operation on the first ``sample_rows`` rows of ``frame`` without changing it (Core
+    ``execution.preview_step``). Returns the result's shape and columns, its first ``shown_rows`` rows,
+    and how representative the sample is (``sampled``, ``row_local``, ``approximate``)."""
+    from databroom.core import engine as eng
+    from databroom.core.execution import preview_step as core_preview_step
+
+    if not registry.exists(function):
+        raise CoreOperationError("unknown_operation", f"Unknown operation: {function}")
+    try:
+        result = core_preview_step(frame, function, args, kwargs, sample_rows=sample_rows)
+    except Exception as exc:  # validation (OperationError, TypeError) or engine errors
+        raise CoreOperationError("preview_failed", str(exc)) from exc
+    df = result.df
+    rows, cols = eng.shape(df)
+    return {
+        "function": function,
+        "step": result.step,
+        "total_rows": result.total_rows,
+        "sample_rows": result.sample_rows,
+        "sampled": result.sampled,
+        "row_local": result.row_local,
+        "approximate": result.approximate,
+        "output": result.output,
+        "result_rows": rows,
+        "result_columns": cols,
+        "columns": _columns(df),
+        "rows": _json_rows(eng.head(df, shown_rows)),
+    }
