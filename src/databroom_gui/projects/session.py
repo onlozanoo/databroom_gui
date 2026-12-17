@@ -423,6 +423,55 @@ class ProjectSession:
             self.dirty = True
             return self.state()
 
+    # -- exporting data ---------------------------------------------------------------
+    def _protected_files(self) -> List[Path]:
+        """Files an export must never replace: the manifest and every source file of the project."""
+        manifest = self._require()
+        files = [self.folder / mf.MANIFEST_NAME]
+        files.extend(ds.source_path(self.folder, source) for source in manifest["sources"].values())
+        return [file.resolve() for file in files]
+
+    def export_dataset(self, dataset_id: str, folder: str, name: str, fmt: str, at: Optional[int] = None,
+                       overwrite: bool = False) -> Dict[str, Any]:
+        """Write the dataset's current state (or the state after ``at`` steps) to ``folder/name.<fmt>``.
+
+        The file is not added to the project and the project is not marked as changed. An existing file is
+        replaced only with ``overwrite``, and never when it is the manifest or a source file of the project.
+        The data is written to a temporary file first, so a failed export leaves no partial file behind.
+        """
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            extension = core_adapter.EXPORT_FORMATS.get(fmt)
+            if extension is None:
+                raise ProjectError("invalid_format", f"Unsupported export format: {fmt}", status_code=422)
+            target_dir = Path(folder or "").expanduser()
+            if not folder or not target_dir.is_dir():
+                raise ProjectError("not_found", "The folder does not exist", str(target_dir), 404)
+            clean = (name or "").strip()
+            if clean.lower().endswith(extension):
+                clean = clean[: -len(extension)]
+            target = target_dir / f"{check_name(clean)}{extension}"
+            if target.resolve() in self._protected_files():
+                raise ProjectError("protected_file", "A project's source file or manifest cannot be replaced",
+                                   str(target), 409)
+            if target.exists() and not overwrite:
+                raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
+            frame = self._frame_at(dataset, at)
+            temporary = target_dir / f".{target.stem}.{mf.new_id('tmp')}{extension}"
+            try:
+                written = core_adapter.export(frame, str(temporary))
+                temporary.replace(target)
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, str(target), 422) from exc
+            except OSError as exc:
+                raise ProjectError("write_failed", f"Cannot write the file: {exc}", str(target)) from exc
+            finally:
+                temporary.unlink(missing_ok=True)
+            data = self._shown(dataset, at)
+            data.update(written)
+            data.update({"format": fmt, "written": str(target)})
+            return data
+
     def select_dataset(self, dataset_id: Optional[str]) -> Dict[str, Any]:
         """Remember the active dataset (UI state: does not mark the project as changed)."""
         with self._lock:

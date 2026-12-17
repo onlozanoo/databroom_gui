@@ -267,3 +267,27 @@ def run_pipeline(frame, steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         raise CoreOperationError("pipeline_failed", str(exc)) from exc
     return [pipeline_io.normalize_record(pipeline_io.clean_step(record))
             for record in frame.get_history()[before:]]
+
+
+# ---------------------------------------------------------------------------
+# Exporting data (Core file_io.write_file)
+# ---------------------------------------------------------------------------
+
+#: Export format -> file extension. Core picks the writer from the extension.
+EXPORT_FORMATS = {"csv": ".csv", "xlsx": ".xlsx", "json": ".json", "parquet": ".parquet"}
+
+
+def export(frame, path: str) -> Dict[str, Any]:
+    """Write the frame's data to ``path`` with Core ``file_io.write_file`` (format from the extension).
+
+    Returns the shape written."""
+    from databroom.core import engine as eng
+    from databroom.core import file_io
+
+    df = frame.get_df()
+    try:
+        file_io.write_file(df, path)
+    except Exception as exc:  # engine writers raise many exception types (Excel row limit, types...)
+        raise CoreOperationError("export_failed", str(exc)) from exc
+    rows, cols = eng.shape(df)
+    return {"rows": rows, "columns": cols}

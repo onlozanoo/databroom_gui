@@ -32,6 +32,14 @@ class StepBody(BaseModel):
     kwargs: Dict[str, Any] = {}
 
 
+class ExportBody(BaseModel):
+    folder: str
+    name: str
+    format: str = "csv"
+    at: Optional[int] = Field(None, ge=0)
+    overwrite: bool = False
+
+
 class SelectBody(BaseModel):
     dataset_id: Optional[str] = None
 
@@ -83,6 +91,14 @@ def undo(dataset_id: str, request: Request) -> Dict[str, Any]:
 def redo(dataset_id: str, request: Request) -> Dict[str, Any]:
     """Run the last undone step again and record it back."""
     return _session(request).redo(dataset_id)
+
+
+@router.post("/datasets/{dataset_id}/export")
+def export(dataset_id: str, body: ExportBody, request: Request) -> Dict[str, Any]:
+    """Write the dataset's current state (or the state after ``at`` steps) to a file with Core: csv, xlsx,
+    json or parquet. The file is not added to the project."""
+    return _session(request).export_dataset(dataset_id, body.folder, body.name, body.format, body.at,
+                                            body.overwrite)
 
 
 @router.post("/project/active-dataset")
