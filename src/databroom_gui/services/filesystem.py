@@ -35,7 +35,12 @@ def shortcuts() -> List[Dict[str, str]]:
     return [{"id": key, "path": str(path)} for key, path in items if path.is_dir()]
 
 
-def list_folder(path: Optional[str], include_files: bool = False) -> Dict[str, Any]:
+PIPELINE_EXTENSIONS = {".json": "pipeline"}
+
+
+def list_folder(path: Optional[str], include_files: bool = False, kind: str = "data") -> Dict[str, Any]:
+    """Subfolders of ``path`` and, with ``include_files``, its files of ``kind``: importable data files
+    (``"data"``) or pipeline files (``"pipeline"``, *.json)."""
     if path:
         folder = Path(path).expanduser()
     else:
@@ -46,7 +51,12 @@ def list_folder(path: Optional[str], include_files: bool = False) -> Dict[str, A
 
     entries: List[Dict[str, Any]] = []
     files: List[Dict[str, Any]] = []
-    extensions = core_adapter.importable_extensions() if include_files else {}
+    if not include_files:
+        extensions: Dict[str, str] = {}
+    elif kind == "pipeline":
+        extensions = PIPELINE_EXTENSIONS
+    else:
+        extensions = core_adapter.importable_extensions()
     truncated = False
     try:
         with os.scandir(folder) as iterator:

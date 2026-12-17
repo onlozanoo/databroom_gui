@@ -229,3 +229,41 @@ def preview_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any], 
         "columns": _columns(df),
         "rows": _json_rows(eng.head(df, shown_rows)),
     }
+
+
+# ---------------------------------------------------------------------------
+# Pipelines (Core pipeline v2 documents)
+# ---------------------------------------------------------------------------
+
+def pipeline_document(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """A Core pipeline v2 document with the enabled ``steps`` (pipeline_io.build_document)."""
+    from databroom.core import pipeline_io
+
+    return pipeline_io.build_document([step for step in steps if step.get("enabled", True)])
+
+
+def read_pipeline(path: str) -> List[Dict[str, Any]]:
+    """The steps of a pipeline file (v1 list or v2 document, migrated by Core)."""
+    from databroom.core import pipeline_io
+
+    try:
+        return pipeline_io.load_pipeline_document(path)["steps"]
+    except (OSError, UnicodeDecodeError, ValueError) as exc:  # PipelineFormatError is a ValueError
+        raise CoreOperationError("invalid_pipeline", str(exc)) from exc
+
+
+def run_pipeline(frame, steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Run ``steps`` in order on ``frame`` (Core ``run_steps``) and return them as recorded by Core.
+
+    On failure ``frame`` may hold the steps that already ran: the caller must discard it.
+    """
+    from databroom.core import pipeline_io
+    from databroom.core.execution import StepExecutionError, run_steps
+
+    before = len(frame.get_history())
+    try:
+        run_steps(frame, steps)
+    except StepExecutionError as exc:
+        raise CoreOperationError("pipeline_failed", str(exc)) from exc
+    return [pipeline_io.normalize_record(pipeline_io.clean_step(record))
+            for record in frame.get_history()[before:]]

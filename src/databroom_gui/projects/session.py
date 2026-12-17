@@ -1,5 +1,6 @@
 """The project open in this app instance (one at a time) and its unsaved state."""
 
+import json
 import re
 import shutil
 import tempfile
@@ -340,6 +341,85 @@ class ProjectSession:
                     raise ProjectError(exc.code, exc.message, status_code=422) from exc
             stack.pop()
             dataset["steps"].append(step)
+            self.dirty = True
+            return self.state()
+
+    # -- pipelines ------------------------------------------------------------------
+    def save_pipeline(self, dataset_id: str, name: str, folder: Optional[str] = None,
+                      overwrite: bool = False) -> Dict[str, Any]:
+        """Write the dataset's enabled steps as a Core pipeline v2 file.
+
+        Without ``folder`` it goes to the project's pipelines/ folder and is listed in the project;
+        with ``folder`` it is exported there (not listed). An existing file is replaced only with
+        ``overwrite``.
+        """
+        with self._lock:
+            manifest = self._require()
+            dataset = ds.find(manifest, dataset_id)
+            if not any(step.get("enabled", True) for step in dataset["steps"]):
+                raise ProjectError("no_steps", "The dataset has no step to save", status_code=409)
+            stem = check_name(name[:-5] if name.lower().endswith(".json") else name)
+            if folder:
+                target_dir = Path(folder).expanduser()
+                if not target_dir.is_dir():
+                    raise ProjectError("not_found", "The folder does not exist", str(target_dir), 404)
+            else:
+                target_dir = self.folder / "pipelines"
+                target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / f"{stem}.json"
+            if target.exists() and not overwrite:
+                raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
+            document = core_adapter.pipeline_document(dataset["steps"])
+            try:
+                target.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            except OSError as exc:
+                raise ProjectError("write_failed", f"Cannot write the pipeline: {exc}", str(target)) from exc
+            if not folder:
+                relative = f"pipelines/{target.name}"
+                entry = next((item for item in manifest["pipelines"] if item.get("path") == relative), None)
+                if entry is None:
+                    entry = {"id": mf.new_id("pl"), "name": stem, "path": relative}
+                    manifest["pipelines"].append(entry)
+                entry.update({"steps": len(document["steps"]), "updated_at": mf.now_iso()})
+                self.dirty = True
+            state = self.state()
+            state["written"] = str(target)
+            return state
+
+    def apply_pipeline(self, dataset_id: str, pipeline_id: Optional[str] = None,
+                       path: Optional[str] = None) -> Dict[str, Any]:
+        """Append a pipeline's steps to the dataset, running them on the full data.
+
+        All or nothing: when a step fails, no step is recorded and the error names that step.
+        """
+        with self._lock:
+            manifest = self._require()
+            dataset = ds.find(manifest, dataset_id)
+            if pipeline_id:
+                entry = next((item for item in manifest["pipelines"] if item.get("id") == pipeline_id), None)
+                if entry is None:
+                    raise ProjectError("pipeline_not_found", "The pipeline is not in the project", status_code=404)
+                file = self.folder / entry["path"]
+            elif path:
+                file = Path(path).expanduser()
+            else:
+                raise ProjectError("invalid_request", "Give a pipeline of the project or a file")
+            if not file.is_file():
+                raise ProjectError("not_found", "The pipeline file was not found", str(file), 404)
+            try:
+                steps = core_adapter.read_pipeline(str(file))
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, str(file), 422) from exc
+            if not steps:
+                raise ProjectError("no_steps", "The pipeline has no steps", str(file), 409)
+            frame = self._frame(dataset)
+            try:
+                recorded = core_adapter.run_pipeline(frame, steps)
+            except CoreOperationError as exc:
+                self._frames.pop(dataset_id, None)  # partly changed: rebuilt from the recorded steps
+                raise ProjectError(exc.code, exc.message, str(file), 422) from exc
+            dataset["steps"].extend(ds.new_step(step) for step in recorded)
+            self._redo.pop(dataset_id, None)
             self.dirty = True
             return self.state()
 
