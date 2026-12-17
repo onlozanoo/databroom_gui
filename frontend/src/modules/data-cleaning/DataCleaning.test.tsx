@@ -164,6 +164,97 @@ describe("Data Cleaning", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("No se pudo aplicar la operación: Core said no");
   });
 
+  it("previews the step on a sample while editing, without recording it", async () => {
+    const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Limpiar" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Renombrar variables…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Renombrar variables" });
+    const preview = within(dialog).getByRole("region", { name: "Vista previa" });
+    expect(preview).toHaveTextContent("Completa los parámetros obligatorios para ver la vista previa.");
+
+    await user.type(within(dialog).getByLabelText("Clave 1"), "amount");
+    await user.type(within(dialog).getByLabelText("Valor 1"), "total");
+    const result = await within(preview).findByRole("region", { name: "Resultado de la vista previa" });
+    expect(within(result).getByRole("columnheader", { name: /^total/ })).toBeInTheDocument();
+    expect(within(result).getAllByRole("row")).toHaveLength(101);
+    expect(preview).toHaveTextContent("Resultado en la muestra: 1000 filas · 2 columnas");
+    expect(preview).toHaveTextContent("Aproximado: muestra de 1000 de 12.480 filas");
+    expect(preview).toHaveTextContent("Se muestran las primeras 100 filas del resultado.");
+    expect(preview).not.toHaveTextContent("depende de todas las filas");
+
+    // requests wait until typing settles: only the final parameters were previewed, and nothing was applied
+    const previews = api.calls.filter((call) => call.url === "/api/datasets/ds_1/preview-step");
+    expect(previews.map((call) => call.body)).toEqual([
+      { function: "rename_columns", kwargs: { mapping: { amount: "total" } } },
+    ]);
+    expect(api.calls.some((call) => call.url === "/api/datasets/ds_1/steps")).toBe(false);
+    expect(api.project?.manifest.datasets[0].steps).toEqual([]);
+
+    // an invalid form hides the previous result instead of showing it as current
+    await user.clear(within(dialog).getByLabelText("Clave 1"));
+    expect(preview).toHaveTextContent("Completa los parámetros obligatorios para ver la vista previa.");
+    expect(within(preview).queryByRole("table")).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Clave 1"), "amount");
+    await user.clear(within(dialog).getByLabelText("Valor 1"));
+    await user.type(within(dialog).getByLabelText("Valor 1"), "fail");
+    expect(await within(preview).findByText("No se puede calcular la vista previa: Core said no")).toBeInTheDocument();
+  });
+
+  it("never shows a late answer for parameters that changed, and cancels its request", async () => {
+    installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
+    const fake = globalThis.fetch as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+    let releaseFirst = () => {};
+    let firstSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const answer = fake(input, init);
+        if (input.endsWith("/preview-step") && String(init?.body).includes('"slow"')) {
+          firstSignal = init?.signal ?? undefined;
+          await new Promise<void>((resolve) => (releaseFirst = resolve));
+        }
+        return answer;
+      }),
+    );
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Limpiar" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Renombrar variables…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Renombrar variables" });
+    const preview = within(dialog).getByRole("region", { name: "Vista previa" });
+
+    await user.type(within(dialog).getByLabelText("Clave 1"), "amount");
+    await user.type(within(dialog).getByLabelText("Valor 1"), "slow");
+    await vi.waitFor(() => expect(firstSignal).toBeDefined());
+    await user.clear(within(dialog).getByLabelText("Valor 1"));
+    await user.type(within(dialog).getByLabelText("Valor 1"), "fast");
+    expect(await within(preview).findByRole("columnheader", { name: /^fast/ })).toBeInTheDocument();
+    expect(firstSignal?.aborted).toBe(true);
+
+    releaseFirst();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(within(preview).queryByRole("columnheader", { name: /^slow/ })).not.toBeInTheDocument();
+    expect(within(preview).getByRole("columnheader", { name: /^fast/ })).toBeInTheDocument();
+  });
+
+  it("warns that a preview is approximate when the operation depends on all rows", async () => {
+    installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Limpiar" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Ordenar observaciones…" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("checkbox", { name: "amount" }));
+    const preview = within(dialog).getByRole("region", { name: "Vista previa" });
+    expect(await within(preview).findByText(/depende de todas las filas/)).toBeInTheDocument();
+    expect(preview).toHaveTextContent("Aproximado: muestra de 1000 de 12.480 filas");
+  });
+
   it("validates numbers, columns and booleans and sends only the values that differ from Core's defaults", async () => {
     const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();

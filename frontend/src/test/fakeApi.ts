@@ -89,7 +89,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       }
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
-      const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows)?$/);
+      const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step)?$/);
       if (datasetRoute && manifest && datasetRoute[1] !== "import") {
         const id = decodeURIComponent(datasetRoute[1]);
         const dataset = manifest.datasets.find((item) => item.id === id);
@@ -111,6 +111,24 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             [offset + i + 1, (offset + i + 1) * 10.5].slice(0, preview.columns.length),
           );
           return json({ dataset_id: id, total_rows: preview.total_rows, offset, rows });
+        }
+        if (route === "POST /preview-step") {
+          // Core runs the step on the first 1 000 rows; values "fail" make it fail, sort_rows is not row-local
+          const preview = state.previews[id];
+          const mapping = (body.kwargs.mapping ?? {}) as Record<string, string>;
+          if (Object.values(mapping).includes("fail")) {
+            return json({ detail: { code: "preview_failed", message: "Core said no", path: null } }, 422);
+          }
+          const sample = Math.min(1000, preview.total_rows);
+          const rowLocal = body.function !== "sort_rows";
+          const rows = Array.from({ length: 100 }, (_, i) => [i + 1, (i + 1) * 10.5].slice(0, preview.columns.length));
+          return json({
+            dataset_id: id, function: body.function, total_rows: preview.total_rows, sample_rows: sample,
+            sampled: sample < preview.total_rows, row_local: rowLocal, approximate: !rowLocal,
+            result_rows: sample, result_columns: preview.columns.length,
+            columns: preview.columns.map((column) => ({ ...column, name: mapping[column.name] ?? column.name })),
+            rows,
+          });
         }
         if (route === "POST /steps") {
           const mapping = body.kwargs.mapping as Record<string, string> | undefined;

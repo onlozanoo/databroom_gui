@@ -114,6 +114,10 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     **Aplicar paso** sin rellenar un obligatorio marca el campo y lleva el foco a él. Aplica un paso: aparece en
     *Pasos* y el proyecto queda *Sin guardar*. Prueba un paso inválido (filtrar por una columna que no
     existe): el diálogo queda abierto con el mensaje de Core.
+    La columna **Vista previa** se actualiza al dejar de escribir: con un dataset de más de 1 000 filas indica
+    *Aproximado: muestra de 1 000 de N filas*; con *Ordenar observaciones* aparece además el aviso de que la
+    operación depende de todas las filas. Un parámetro inválido muestra el error de Core en la vista previa y
+    cerrar el diálogo no registra ningún paso.
 11. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
     reconstruye leyendo su origen y reaplicando sus pasos.
 12. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.

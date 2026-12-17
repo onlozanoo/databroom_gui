@@ -1,14 +1,16 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { getJson, sendJson } from "./client";
 import { datasetsKey, useProject, useProjectMutation } from "./projects";
-import type { CellValue, DatasetEntry, DatasetPreview, ProjectState, RowWindow } from "./types";
+import type { CellValue, DatasetEntry, DatasetPreview, ProjectState, RowWindow, StepPreviewResult } from "./types";
 
 /** Rows per request of the virtualized table; the preview carries the first window. */
 export const PAGE_ROWS = 200;
 /** Scrolling settles for this long before new row windows are requested. */
 const WINDOW_DELAY_MS = 80;
+/** Parameters settle for this long before the step preview is requested again. */
+export const STEP_PREVIEW_DELAY_MS = 300;
 
 export const previewKey = (datasetId: string) => [...datasetsKey, datasetId, "preview"] as const;
 const rowsKey = (datasetId: string, revision: number, page: number) =>
@@ -85,6 +87,35 @@ export function useRowPages(preview: DatasetPreview, revision: number, first: nu
       return rows?.[index - page * PAGE_ROWS];
     },
   };
+}
+
+/**
+ * Effect of ``function(**kwargs)`` on the first rows of the dataset (Core runs it on a sample; nothing
+ * changes). ``kwargs`` null = the form is not valid yet, nothing is requested. Requests wait until the
+ * parameters settle; the result is keyed by dataset state and parameters, so a late answer for older
+ * parameters is never shown (and its request is aborted). While a new answer loads the previous one stays
+ * visible with ``isPlaceholderData`` set.
+ */
+export function useStepPreview(dataset: DatasetEntry, fn: string, kwargs: Record<string, unknown> | null) {
+  const wanted = kwargs ? JSON.stringify(kwargs) : null;
+  const settled = useSettled(wanted, STEP_PREVIEW_DELAY_MS);
+  const revision = `${dataset.steps.length}:${dataset.steps.at(-1)?.id ?? ""}`;
+  const query = useQuery({
+    queryKey: [...datasetsKey, dataset.id, "preview-step", revision, fn, settled] as const,
+    queryFn: ({ signal }) =>
+      sendJson<StepPreviewResult>(
+        "POST",
+        `/datasets/${encodeURIComponent(dataset.id)}/preview-step`,
+        { function: fn, kwargs: JSON.parse(settled!) },
+        signal,
+      ),
+    enabled: settled !== null && settled === wanted,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  return { ...query, settling: wanted !== settled };
 }
 
 export interface ImportVariables {

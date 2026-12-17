@@ -10,6 +10,7 @@ import forms from "../../ui/forms.module.css";
 import { buildKwargs, initialValues, type FieldValue, type FormValues } from "./operations/form";
 import styles from "./operations/OperationForm.module.css";
 import { ParamField } from "./operations/ParamField";
+import { StepPreview } from "./operations/StepPreview";
 
 interface OperationDialogProps {
   operation: Operation;
@@ -19,8 +20,8 @@ interface OperationDialogProps {
 }
 
 /**
- * Form of any Core operation, built from its parameter schema. "Apply step" runs it in Core on the whole
- * dataset; Cancel or Esc leave the dataset unchanged.
+ * Form of any Core operation, built from its parameter schema, with a preview of its effect on the first
+ * rows. "Apply step" runs it in Core on the whole dataset; Cancel or Esc leave the dataset unchanged.
  */
 export function OperationDialog({ operation, dataset, columns, onClose }: OperationDialogProps) {
   const { t } = useTranslation();
@@ -98,13 +99,13 @@ export function OperationDialog({ operation, dataset, columns, onClose }: Operat
           <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </div>
         <aside className={styles.side} aria-label={t("operations.form.aboutLabel")}>
-          <h3>{t("operations.form.step")}</h3>
+          <StepPreview dataset={dataset} operation={operation.name} kwargs={kwargs} />
           <p>{t("operations.form.fullData")}</p>
           {example && (
-            <>
-              <h3>{t("operations.form.example")}</h3>
+            <details className={styles.exampleBox}>
+              <summary>{t("operations.form.example")}</summary>
               <pre className={styles.example}>{JSON.stringify(example, null, 2)}</pre>
-            </>
+            </details>
           )}
         </aside>
       </form>

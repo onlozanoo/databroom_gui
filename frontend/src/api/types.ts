@@ -110,6 +110,27 @@ export interface DatasetPreview {
   rows: CellValue[][];
 }
 
+/**
+ * ``POST /datasets/{id}/preview-step``: one operation run by Core on the first ``sample_rows`` rows of the
+ * current state, without changing it. ``rows`` are the first rows of the result (``result_rows`` in all).
+ */
+export interface StepPreviewResult {
+  dataset_id: string;
+  function: string;
+  total_rows: number;
+  sample_rows: number;
+  /** The sample did not include every row. */
+  sampled: boolean;
+  /** The operation works row by row: its result on the sample is the sample of the full result. */
+  row_local: boolean;
+  /** Sampled and not row_local: the full run may differ for these rows too. */
+  approximate: boolean;
+  result_rows: number;
+  result_columns: number;
+  columns: ColumnInfo[];
+  rows: CellValue[][];
+}
+
 /** A window of rows of a dataset's current state (``GET /datasets/{id}/rows``). */
 export interface RowWindow {
   dataset_id: string;

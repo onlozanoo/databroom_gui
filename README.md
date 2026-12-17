@@ -84,6 +84,13 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   or JSON DSL, free values as text or JSON. Labels are the parameter names (as in code and pipelines) with
   Core's translated help; values equal to Core's defaults are not recorded. A step is recorded only when Core
   runs it on the whole dataset without error; Core's message is shown otherwise.
+- **Step preview:** the right column of the modal shows the step run by Core on the first 1 000 rows of the
+  current state (`execution.preview_step`: nothing changes, nothing is recorded), with the result's shape and
+  its first 100 rows. It is requested 300 ms after the parameters stop changing; the answer is keyed by the
+  parameters, so a late answer for older ones is never shown (its request is aborted). It always states its
+  limits: *Aproximado: muestra de 1 000 de N filas* when the data has more rows, *Exacto* otherwise, and a
+  warning when the operation is not row-local (sorting, grouping, deduplicating…: the full result may differ
+  even for the sampled rows). **Aplicar paso** still runs on the whole dataset.
 - **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
   by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source (`source_missing`) or a step
   that no longer applies (`replay_failed`) is reported in the table area.
@@ -105,6 +112,7 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet}` to the open project |
 | `GET /api/datasets/{id}/preview?limit=200` | first rows, full shape, column name / dtype / missing, engine |
 | `GET /api/datasets/{id}/rows?offset=&limit=` | a window of rows (`limit` ≤ 1000) of the current state, with the row count |
+| `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate` |
 | `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs}` and record it |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `GET /api/docs` | OpenAPI UI |
