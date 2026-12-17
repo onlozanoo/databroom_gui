@@ -96,6 +96,14 @@ export interface DatasetPreview {
   rows: CellValue[][];
 }
 
+/** A window of rows of a dataset's current state (``GET /datasets/{id}/rows``). */
+export interface RowWindow {
+  dataset_id: string;
+  total_rows: number;
+  offset: number;
+  rows: CellValue[][];
+}
+
 export interface ProjectState {
   path: string;
   temporary: boolean;

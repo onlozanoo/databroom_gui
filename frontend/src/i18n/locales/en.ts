@@ -143,7 +143,6 @@ const en: Messages = {
     linkHint: "Otherwise the project uses the file where it is now.",
   },
   table: {
-    partial: "Preview: {{shown}} of {{total}} rows",
     complete_one: "{{total}} row",
     complete_other: "{{total}} rows",
     columns_one: "{{total}} column",
@@ -153,6 +152,7 @@ const en: Messages = {
     missing_other: "{{value}} nulls ({{percent}} %)",
     rowNumber: "Row",
     noRows: "The dataset has no rows.",
+    windowError: "Some rows could not be loaded. Scroll again to retry.",
   },
   workspace: {
     label: "Workspace",

@@ -106,8 +106,9 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
 8. En Data Cleaning, **Importar datos** (o **+** junto a *Datasets*) → navega hasta un CSV, Excel, JSON o
    Parquet → elige separador u hoja si hace falta → **Importar**. Marca *Copiar el archivo al proyecto* para
    guardar una copia en `datasets/`; si no, el proyecto usa el archivo donde está.
-9. La tabla muestra las primeras 500 filas con el rótulo *Vista previa: 500 de N filas*; cada encabezado
-   indica el tipo y los nulos. La barra de estado muestra motor, filas y columnas.
+9. La tabla muestra todo el dataset (*N filas · M columnas*): desplázate hasta el final y a la derecha; las
+   filas se cargan por bloques al hacer scroll (gris mientras llegan). Cada encabezado indica el tipo y los
+   nulos (número y %) calculados sobre todos los datos. La barra de estado muestra motor, filas y columnas.
 10. Menús **Limpiar** y **Transformar** → aplica un paso: aparece en *Pasos* y el proyecto queda *Sin guardar*.
     Prueba un paso inválido (renombrar una columna con el nombre de otra): el diálogo muestra el error de Core.
 11. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se

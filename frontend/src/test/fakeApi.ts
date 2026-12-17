@@ -92,7 +92,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       }
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
-      const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps)?$/);
+      const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows)?$/);
       if (datasetRoute && manifest && datasetRoute[1] !== "import") {
         const id = decodeURIComponent(datasetRoute[1]);
         const dataset = manifest.datasets.find((item) => item.id === id);
@@ -104,6 +104,16 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             return json({ detail: { code: "source_missing", message: "missing", path: "C:\\Data\\moved.csv" } }, 409);
           }
           return json(preview);
+        }
+        if (route === "GET /rows") {
+          const preview = state.previews[id];
+          const params = new URLSearchParams(query ?? "");
+          const offset = Math.min(Number(params.get("offset") ?? 0), preview.total_rows);
+          const end = Math.min(offset + Number(params.get("limit") ?? 200), preview.total_rows);
+          const rows = Array.from({ length: end - offset }, (_, i) =>
+            [offset + i + 1, (offset + i + 1) * 10.5].slice(0, preview.columns.length),
+          );
+          return json({ dataset_id: id, total_rows: preview.total_rows, offset, rows });
         }
         if (route === "POST /steps") {
           const mapping = body.kwargs.mapping as Record<string, string> | undefined;

@@ -72,14 +72,15 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   them can run code). The file is read by Core first (engine chosen by Core from the file size); only then is it
   linked, or copied into `datasets/` when asked. Options: CSV separator (default from the extension: `.csv`
   comma, `.tsv` tab, `.txt` detected), Excel sheet (default: first).
-- **Table (v0.1):** the first 500 rows of the current state with an explicit "Preview: 500 of N rows" label;
-  column type and missing values are computed on the full data. The virtualized table comes in v0.2.
+- **Table:** the whole current state, virtualized on rows and columns (`@tanstack/react-virtual`): only the
+  visible cells are in the DOM and rows are fetched in windows of 200 (`/rows`) as you scroll. Column type and
+  missing values (count and %) are computed on the full data.
 - **Steps:** v0.1 offers four Core operations with hand-made forms: standardize column names
   (`clean_columns` with `snake_case`), rename column (`rename_columns`), drop columns
   (`select_columns`, `mode="drop"`), remove empty rows (`remove_empty_rows`). The backend accepts any registered
   operation; a step is recorded only when Core runs it without error.
 - **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
-  by reading its source and running its enabled steps in order; a moved source (`source_missing`) or a step
+  by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source (`source_missing`) or a step
   that no longer applies (`replay_failed`) is reported in the table area.
 
 Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM_GUI_PROJECTS_DIR`
@@ -97,7 +98,8 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
 | `GET /api/fs/folders?path=&files=true` | subfolders (projects flagged), importable data files with `files=true`, roots, shortcuts |
 | `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet}` to the open project |
-| `GET /api/datasets/{id}/preview?limit=500` | first rows, full shape, column name / dtype / missing, engine |
+| `GET /api/datasets/{id}/preview?limit=200` | first rows, full shape, column name / dtype / missing, engine |
+| `GET /api/datasets/{id}/rows?offset=&limit=` | a window of rows (`limit` ≤ 1000) of the current state, with the row count |
 | `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs}` and record it |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `GET /api/docs` | OpenAPI UI |

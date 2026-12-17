@@ -141,7 +141,6 @@ const es = {
     linkHint: "Si no, el proyecto usa el archivo en su ubicación actual.",
   },
   table: {
-    partial: "Vista previa: {{shown}} de {{total}} filas",
     complete_one: "{{total}} fila",
     complete_other: "{{total}} filas",
     columns_one: "{{total}} columna",
@@ -151,6 +150,7 @@ const es = {
     missing_other: "{{value}} nulos ({{percent}} %)",
     rowNumber: "Fila",
     noRows: "El dataset no tiene filas.",
+    windowError: "No se pudieron cargar algunas filas. Desplázate de nuevo para reintentar.",
   },
   workspace: {
     label: "Espacio de trabajo",

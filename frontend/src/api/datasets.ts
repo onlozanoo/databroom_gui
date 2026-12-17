@@ -1,13 +1,18 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 import { getJson, sendJson } from "./client";
 import { datasetsKey, useProject, useProjectMutation } from "./projects";
-import type { DatasetEntry, DatasetPreview, ProjectState } from "./types";
+import type { CellValue, DatasetEntry, DatasetPreview, ProjectState, RowWindow } from "./types";
 
-/** Rows shown by the basic table (v0.1); the full table with scrolling comes in v0.2. */
-export const PREVIEW_ROWS = 500;
+/** Rows per request of the virtualized table; the preview carries the first window. */
+export const PAGE_ROWS = 200;
+/** Scrolling settles for this long before new row windows are requested. */
+const WINDOW_DELAY_MS = 80;
 
 export const previewKey = (datasetId: string) => [...datasetsKey, datasetId, "preview"] as const;
+const rowsKey = (datasetId: string, revision: number, page: number) =>
+  [...datasetsKey, datasetId, "rows", revision, page] as const;
 
 /** The dataset selected in the workspace: the remembered one, else the first. */
 export function useActiveDataset(): DatasetEntry | null {
@@ -21,11 +26,65 @@ export function useActiveDataset(): DatasetEntry | null {
 export function useDatasetPreview(datasetId: string | null | undefined) {
   return useQuery({
     queryKey: previewKey(datasetId ?? "none"),
-    queryFn: () => getJson<DatasetPreview>(`/datasets/${encodeURIComponent(datasetId!)}/preview?limit=${PREVIEW_ROWS}`),
+    queryFn: () => getJson<DatasetPreview>(`/datasets/${encodeURIComponent(datasetId!)}/preview?limit=${PAGE_ROWS}`),
     enabled: Boolean(datasetId),
     staleTime: Infinity, // changes only through the mutations below, which refresh it
     retry: false,
   });
+}
+
+function useSettled<T>(value: T, delay: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
+/**
+ * Rows ``first``..``last`` of the dataset state described by ``preview``, fetched in windows of
+ * PAGE_ROWS. ``revision`` identifies that state (the preview's fetch time), so windows of an older
+ * state are never mixed with the current one. Rows not loaded yet are ``undefined``.
+ */
+export function useRowPages(preview: DatasetPreview, revision: number, first: number, last: number) {
+  const settledFirst = useSettled(first, WINDOW_DELAY_MS);
+  const settledLast = useSettled(last, WINDOW_DELAY_MS);
+  const pages: number[] = [];
+  if (settledLast >= settledFirst) {
+    for (let page = Math.floor(settledFirst / PAGE_ROWS); page <= Math.floor(settledLast / PAGE_ROWS); page++) {
+      // the preview carries the first window, unless it was cut short
+      if (page > 0 || preview.rows.length < Math.min(PAGE_ROWS, preview.total_rows)) pages.push(page);
+    }
+  }
+  const id = preview.dataset_id;
+  const results = useQueries({
+    queries: pages.map((page) => ({
+      queryKey: rowsKey(id, revision, page),
+      queryFn: () =>
+        getJson<RowWindow>(
+          `/datasets/${encodeURIComponent(id)}/rows?offset=${page * PAGE_ROWS}&limit=${PAGE_ROWS}`,
+        ),
+      staleTime: Infinity,
+      gcTime: 30_000,
+      retry: false,
+    })),
+  });
+  const loaded = new Map<number, CellValue[][]>();
+  results.forEach((result, position) => {
+    if (result.data) loaded.set(pages[position], result.data.rows);
+  });
+  const queryClient = useQueryClient();
+  return {
+    error: results.some((result) => result.isError),
+    row(index: number): CellValue[] | undefined {
+      if (index < preview.rows.length) return preview.rows[index];
+      const page = Math.floor(index / PAGE_ROWS);
+      const rows =
+        loaded.get(page) ?? queryClient.getQueryData<RowWindow>(rowsKey(id, revision, page))?.rows;
+      return rows?.[index - page * PAGE_ROWS];
+    },
+  };
 }
 
 export interface ImportVariables {

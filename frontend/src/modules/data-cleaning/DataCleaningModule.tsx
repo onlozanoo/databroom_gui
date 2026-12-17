@@ -77,7 +77,7 @@ export function DataCleaningModule() {
           )}
         </div>
       )}
-      {ready && <DataTable preview={preview.data} />}
+      {ready && <DataTable key={dataset.id} preview={preview.data} revision={preview.dataUpdatedAt} />}
 
       {operation && ready && (
         <OperationDialog

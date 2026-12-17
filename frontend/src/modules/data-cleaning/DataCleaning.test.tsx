@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -43,7 +43,7 @@ describe("Data Cleaning", () => {
     const request = api.calls.find((call) => call.url === "/api/datasets/import");
     expect(request?.body).toEqual({ path: "C:\\Data\\ventas.csv", copy: true, name: "ventas", sep: ";" });
 
-    expect(await screen.findByText("Vista previa: 2 de 12.480 filas · 2 columnas")).toBeInTheDocument();
+    expect(await screen.findByText("12.480 filas · 2 columnas")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "ventas" })).toBeInTheDocument();
     expect(within(panel()).getByRole("button", { name: "ventas" })).toHaveAttribute("aria-current", "true");
     expect(screen.getByText("Sin guardar")).toBeInTheDocument();
@@ -70,10 +70,32 @@ describe("Data Cleaning", () => {
     const headers = within(table).getAllByRole("columnheader");
     expect(headers[1]).toHaveTextContent("order_idInt64Sin nulos");
     expect(headers[2]).toHaveTextContent("amountFloat643 nulos (0 %)");
-    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    // virtualized: the table announces every row but only the visible ones (plus overscan) are rendered
+    expect(table).toHaveAttribute("aria-rowcount", "12481");
+    const rendered = within(table).getAllByRole("row");
+    expect(rendered.length).toBeGreaterThan(3);
+    expect(rendered.length).toBeLessThan(60);
     expect(within(table).getByText("null")).toBeInTheDocument();
     expect(within(panel()).getByText("Origen")).toBeInTheDocument();
     expect(within(panel()).getByText("ventas.csv")).toBeInTheDocument();
+  });
+
+  it("loads row windows past the preview and when scrolling to the end", async () => {
+    const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
+    renderAt("/m/data-cleaning");
+    const table = await screen.findByRole("table");
+    // the preview carried 2 rows: the rest of the first window is requested from the backend
+    const third = await within(table).findByRole("rowheader", { name: "3" });
+    await vi.waitFor(() => expect(third.closest("tr")).toHaveTextContent("3331.5"));
+    expect(api.calls.some((call) => call.url === "/api/datasets/ds_1/rows?offset=0&limit=200")).toBe(true);
+
+    const scroller = screen.getByRole("region", { name: "12.480 filas · 2 columnas" });
+    scroller.scrollTop = 12480 * 28;
+    fireEvent.scroll(scroller);
+    const lastRow = await within(table).findByRole("rowheader", { name: "12.480" });
+    await vi.waitFor(() => expect(lastRow.closest("tr")).toHaveTextContent("12.48012480131040"));
+    expect(api.calls.some((call) => call.url === "/api/datasets/ds_1/rows?offset=12400&limit=200")).toBe(true);
+    expect(within(table).queryByRole("rowheader", { name: "1" })).not.toBeInTheDocument();
   });
 
   it("applies a step from a menu, refreshes the table and lists the step", async () => {
