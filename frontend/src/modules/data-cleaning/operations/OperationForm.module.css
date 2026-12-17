@@ -1,0 +1,147 @@
+/* Operation modal (DESIGN_GUIDE section 7): parameters on the left, preview on the right. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: var(--space-6);
+  min-height: 320px;
+}
+
+.params {
+  min-width: 0;
+}
+
+/* Grid fields must not grow to the width of their content (key → value rows, long column names) */
+.field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.side {
+  min-width: 0;
+  padding-left: var(--space-6);
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.side h3 {
+  margin: 0 0 var(--space-2);
+  font: var(--text-label);
+  color: var(--ink);
+}
+
+.side p {
+  margin: 0 0 var(--space-3);
+}
+
+.example {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--surface-alt);
+  color: var(--ink);
+  font: var(--text-mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.paramName {
+  font: var(--text-mono);
+  font-weight: 600;
+}
+
+.optional {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.error {
+  margin: 0;
+  color: var(--error);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.columns {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.checkList {
+  max-height: 200px;
+  overflow: auto;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.columnName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pair,
+.listItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+}
+
+.pair input,
+.listItem input {
+  flex: 1;
+  min-width: 0;
+}
+
+.textarea {
+  height: auto;
+  min-height: 56px;
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+  font: var(--text-mono);
+  resize: vertical;
+}
+
+.textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-1);
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: var(--text-label);
+  cursor: pointer;
+}
+
+.textButton:hover {
+  text-decoration: underline;
+}
+
+.notice {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--warn);
+  background: var(--surface-alt);
+  color: var(--ink);
+}
+
+@media (max-width: 720px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side {
+    padding-left: 0;
+    border-left: none;
+  }
+}

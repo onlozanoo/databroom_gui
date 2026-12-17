@@ -52,6 +52,9 @@
 
 .menu {
   min-width: 220px;
+  max-width: 360px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
   padding: var(--space-1);
   background: var(--surface);
   color: var(--ink);
@@ -70,6 +73,18 @@
   border-radius: var(--radius-cell);
   cursor: pointer;
   outline: none;
+}
+
+.menuLabel {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--muted);
+  font: var(--text-label);
+}
+
+.menuSeparator {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--line);
 }
 
 .menuItem[data-highlighted] {

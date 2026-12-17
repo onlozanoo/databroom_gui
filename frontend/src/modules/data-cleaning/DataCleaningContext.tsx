@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { useActiveDataset } from "../../api/datasets";
 import { useProject } from "../../api/projects";
+import { useOperations } from "../../api/queries";
 import type { Step } from "../../api/types";
 import panel from "../../shell/SidePanel.module.css";
 import styles from "./DataCleaningModule.module.css";
@@ -10,25 +11,29 @@ function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-/** Short, readable parameters of a step (the full step is in the manifest). */
-function stepDetail(step: Step): string {
-  const kwargs = step.kwargs ?? {};
-  if (step.function === "rename_columns" && kwargs.mapping && typeof kwargs.mapping === "object") {
-    return Object.entries(kwargs.mapping as Record<string, string>)
-      .map(([from, to]) => `${from} → ${to}`)
+function formatValue(value: unknown): string {
+  if (Array.isArray(value)) return value.map(formatValue).join(", ");
+  if (value && typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([key, item]) => `${key} → ${formatValue(item)}`)
       .join(", ");
   }
-  if (step.function === "select_columns" && Array.isArray(kwargs.columns)) return kwargs.columns.join(", ");
-  if (step.function === "remove_empty_rows" && typeof kwargs.threshold === "number") {
-    return `≥ ${Math.round(kwargs.threshold * 100)} %`;
-  }
-  return "";
+  return String(value);
+}
+
+/** Short, readable parameters of a step (the full step is in the manifest). */
+export function stepDetail(step: Step): string {
+  const entries = Object.entries(step.kwargs ?? {});
+  if (entries.length === 1) return formatValue(entries[0][1]);
+  return entries.map(([key, value]) => `${key}: ${formatValue(value)}`).join(" · ");
 }
 
 /** Steps of the active dataset (contextual section of the side panel). */
 export function DataCleaningContext() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const project = useProject();
+  const operations = useOperations(i18n.language);
+  const titles = new Map((operations.data ?? []).map((operation) => [operation.name, operation.title]));
   const dataset = useActiveDataset();
   const source = dataset?.source ? project.data?.manifest.sources[dataset.source] : undefined;
 
@@ -55,7 +60,7 @@ export function DataCleaningContext() {
             return (
               <li key={step.id} className={step.enabled ? styles.step : `${styles.step} ${styles.disabled}`}>
                 <span className={styles.stepName}>
-                  {t(`operations.${step.function}.title`, { defaultValue: step.function })}
+                  {titles.get(step.function) ?? step.function}
                 </span>
                 {detail && (
                   <span className={styles.stepDetail} title={detail}>

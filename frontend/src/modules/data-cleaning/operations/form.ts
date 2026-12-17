@@ -1,0 +1,176 @@
+/**
+ * Declarative operation forms: field state built from a Core ``Param`` schema and turned back into the
+ * ``kwargs`` of a step. Pure functions (no React), so the rules are tested on their own.
+ *
+ * Text conventions follow the legacy Streamlit forms: ``any`` values and list items are read as JSON when
+ * they parse (``0``, ``true``, ``{"a": 1}``) and as plain text otherwise; a condition that starts with
+ * ``[`` or ``{`` is the JSON DSL, anything else an expression.
+ */
+import type { Operation, OperationParam } from "../../../api/types";
+
+export type MappingRow = [string, string];
+export type FieldValue = string | string[] | boolean | MappingRow[];
+export type FormValues = Record<string, FieldValue>;
+
+/** Error codes, translated by the dialog (operations.errors.<code>). */
+export type FieldError =
+  | { code: "required" | "integer" | "number" | "json" | "emptyKey" | "duplicateKey" }
+  | { code: "min" | "max"; limit: number };
+
+/** Kinds the GUI can render; an operation with any other kind (dataset, datasets) is not offered. */
+export const SUPPORTED_KINDS = new Set([
+  "column", "columns", "new_column", "str", "int", "float", "bool", "choice", "mapping", "list",
+  "condition", "expression", "any",
+]);
+
+/** Operations offered in the toolbar menus: data transformations whose parameters all have a field. */
+export function isOffered(operation: Operation): boolean {
+  return (
+    operation.kind === "transform" &&
+    !operation.deprecated_by &&
+    operation.params.every((param) => SUPPORTED_KINDS.has(param.kind))
+  );
+}
+
+/** A JSON value as text for a field (strings stay as they are). */
+export function asText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/** Text typed by the user: JSON when it parses, else the text itself. */
+export function jsonOrText(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/** Initial state of a field: the Core default (columns only when the data has them). */
+export function initialValue(param: OperationParam, columns: string[]): FieldValue {
+  const value = param.default;
+  switch (param.kind) {
+    case "column":
+      return typeof value === "string" && columns.includes(value) ? value : "";
+    case "columns": {
+      const items = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+      return items.filter((item): item is string => typeof item === "string" && columns.includes(item));
+    }
+    case "bool":
+      return Boolean(value);
+    case "choice":
+      return value === null || value === undefined ? "" : String(value);
+    case "mapping":
+      return value && typeof value === "object" && !Array.isArray(value)
+        ? Object.entries(value as Record<string, unknown>).map(([key, item]): MappingRow => [key, asText(item)])
+        : [];
+    case "list":
+      return Array.isArray(value) ? value.map(asText) : [];
+    default:
+      return asText(value);
+  }
+}
+
+export function initialValues(operation: Operation, columns: string[]): FormValues {
+  return Object.fromEntries(operation.params.map((param) => [param.name, initialValue(param, columns)]));
+}
+
+const OMIT = Symbol("omit");
+type Parsed = unknown | typeof OMIT;
+
+class InvalidField extends Error {
+  constructor(readonly error: FieldError) {
+    super(error.code);
+  }
+}
+
+function parseNumber(param: OperationParam, text: string): number {
+  const number = Number(text);
+  if (!Number.isFinite(number)) throw new InvalidField({ code: "number" });
+  if (param.kind === "int" && !Number.isInteger(number)) throw new InvalidField({ code: "integer" });
+  if (param.min !== null && number < param.min) throw new InvalidField({ code: "min", limit: param.min });
+  if (param.max !== null && number > param.max) throw new InvalidField({ code: "max", limit: param.max });
+  return number;
+}
+
+function parseField(param: OperationParam, value: FieldValue): Parsed {
+  switch (param.kind) {
+    case "bool":
+      return Boolean(value);
+    case "columns":
+      return (value as string[]).length ? value : OMIT;
+    case "choice": {
+      if (value === "") return OMIT;
+      return param.choices.find((choice) => String(choice) === value) ?? value;
+    }
+    case "mapping": {
+      const result: Record<string, string> = {};
+      for (const [rawKey, item] of value as MappingRow[]) {
+        const key = rawKey.trim();
+        if (!key && !item.trim()) continue;
+        if (!key) throw new InvalidField({ code: "emptyKey" });
+        if (key in result) throw new InvalidField({ code: "duplicateKey" });
+        result[key] = item;
+      }
+      return Object.keys(result).length ? result : OMIT;
+    }
+    case "list": {
+      const items = (value as string[]).map((item) => item.trim()).filter(Boolean);
+      return items.length ? items.map(jsonOrText) : OMIT;
+    }
+  }
+  const text = String(value).trim();
+  if (text === "") return OMIT;
+  switch (param.kind) {
+    case "int":
+    case "float":
+      return parseNumber(param, text);
+    case "any":
+      return jsonOrText(text);
+    case "condition":
+      if (text.startsWith("[") || text.startsWith("{")) {
+        try {
+          return JSON.parse(text);
+        } catch {
+          throw new InvalidField({ code: "json" });
+        }
+      }
+      return text;
+    default: // column, new_column, str, expression
+      return text;
+  }
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The step's kwargs, or the errors per parameter. Optional values equal to their default are left out,
+ * so the recorded step stays short and keeps following Core's defaults.
+ */
+export function buildKwargs(
+  operation: Operation,
+  values: FormValues,
+): { kwargs: Record<string, unknown> | null; errors: Record<string, FieldError> } {
+  const kwargs: Record<string, unknown> = {};
+  const errors: Record<string, FieldError> = {};
+  for (const param of operation.params) {
+    let parsed: Parsed;
+    try {
+      parsed = parseField(param, values[param.name] ?? initialValue(param, []));
+    } catch (error) {
+      if (error instanceof InvalidField) {
+        errors[param.name] = error.error;
+        continue;
+      }
+      throw error;
+    }
+    if (parsed === OMIT) {
+      if (param.required) errors[param.name] = { code: "required" };
+      continue;
+    }
+    if (!param.required && same(parsed, param.default)) continue;
+    kwargs[param.name] = parsed;
+  }
+  return { kwargs: Object.keys(errors).length ? null : kwargs, errors };
+}

@@ -1,12 +1,9 @@
 import { vi } from "vitest";
 
+import { OPERATIONS } from "./operations";
 import type { DatasetPreview, FolderListing, ProjectState, RecentProject } from "../api/types";
 
 export const HEALTH = { status: "ok", gui_version: "0.1.0.dev0", core_version: "0.6.0", languages: { en: "English", es: "Español" } };
-export const OPERATIONS = [
-  { name: "drop_columns", category: "selection", category_label: "Selección", summary: "Elimina columnas.", params: [] },
-  { name: "fill_nulls", category: "cleaning", category_label: "Limpieza", summary: "Rellena nulos.", params: [] },
-];
 
 export function makeProject(name: string, extra: Partial<ProjectState> = {}): ProjectState {
   return {

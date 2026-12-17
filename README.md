@@ -75,10 +75,15 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
 - **Table:** the whole current state, virtualized on rows and columns (`@tanstack/react-virtual`): only the
   visible cells are in the DOM and rows are fetched in windows of 200 (`/rows`) as you scroll. Column type and
   missing values (count and %) are computed on the full data.
-- **Steps:** v0.1 offers four Core operations with hand-made forms: standardize column names
-  (`clean_columns` with `snake_case`), rename column (`rename_columns`), drop columns
-  (`select_columns`, `mode="drop"`), remove empty rows (`remove_empty_rows`). The backend accepts any registered
-  operation; a step is recorded only when Core runs it without error.
+- **Steps:** the **Limpiar** menu (selection, cleaning, standardization, structure) and the **Transformar** menu
+  (transformation, aggregation, time series) list every Core operation of kind `transform`, grouped by category,
+  catalog operations before the original (legacy) ones. Obsolete operations are not offered (old steps still
+  replay); integration (v0.3) and validation operations are hidden. Each one opens a modal whose form is built
+  from the operation's `Param` schema: column / columns pickers, text, numbers with Core's min/max, yes/no,
+  options, a key → value editor for mappings, an ordered item editor for lists, conditions as an expression
+  or JSON DSL, free values as text or JSON. Labels are the parameter names (as in code and pipelines) with
+  Core's translated help; values equal to Core's defaults are not recorded. A step is recorded only when Core
+  runs it on the whole dataset without error; Core's message is shown otherwise.
 - **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
   by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source (`source_missing`) or a step
   that no longer applies (`replay_failed`) is reported in the table area.
@@ -91,7 +96,7 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/health` | status, GUI and Core versions, languages |
-| `GET /api/operations?lang=es` | Core operation registry (`OperationSpec.describe()`), category labels translated by Core |
+| `GET /api/operations?lang=es` | Core operation registry (`OperationSpec.describe()`) plus translated `title`/`description` (Core guides), parameter `help` and `deprecated_by` |
 | `GET /api/project` | open project (path, temporary, dirty, summary, manifest) or `null` |
 | `POST /api/projects` · `/api/projects/open` · `/api/projects/quick-session` | create / open / start (body may include `discard`) |
 | `PATCH /api/project` · `POST /api/project/save` · `/save-as` · `/close` | rename, save, save quick session as project, close |

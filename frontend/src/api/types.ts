@@ -9,24 +9,38 @@ export interface Health {
 
 export interface OperationParam {
   name: string;
+  /** Param.kind in the Core registry: column, columns, new_column, str, int, float, bool, choice, mapping,
+   * list, condition, expression, any, dataset, datasets. */
   kind: string;
   required: boolean;
   default: unknown;
   choices: unknown[];
   nullable: boolean;
+  /** Translated by Core (guides.param_help). */
   help: string;
+  min: number | null;
+  max: number | null;
+  must_exist: boolean;
+  ui: Record<string, unknown>;
 }
 
-/** One entry of the Core operation registry (OperationSpec.describe()). */
+/** One entry of the Core operation registry (OperationSpec.describe() + translated texts). */
 export interface Operation {
   name: string;
   category: string;
   category_label: string;
   kind: string;
   summary: string;
+  /** Title and description from the operation's Core guide, translated. */
+  title: string;
+  description: string;
   preset: boolean;
   legacy: boolean;
   order_sensitive: boolean;
+  /** A preview on the first rows gives exactly those rows of the full result. */
+  row_local: boolean;
+  /** Obsolete operation: the one to use instead. */
+  deprecated_by: string | null;
   params: OperationParam[];
   example: Record<string, unknown> | null;
 }

@@ -5,19 +5,25 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client";
 import { useActiveDataset, useDatasetPreview } from "../../api/datasets";
+import { useOperations } from "../../api/queries";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./DataCleaningModule.module.css";
 import { DataTable } from "./DataTable";
-import { MENUS, OperationDialog, type OperationId } from "./OperationDialog";
+import type { Operation } from "../../api/types";
+import { OperationDialog } from "./OperationDialog";
+import { menuGroups, type MenuId } from "./operations/menus";
+
+const MENUS: MenuId[] = ["clean", "transform"];
 
 export function DataCleaningModule() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dataset = useActiveDataset();
+  const operations = useOperations(i18n.language);
   const preview = useDatasetPreview(dataset?.id);
   const show = useWorkspaceDialogs((state) => state.show);
-  const [operation, setOperation] = useState<OperationId | null>(null);
+  const [operation, setOperation] = useState<Operation | null>(null);
 
   if (!dataset) {
     return (
@@ -43,23 +49,37 @@ export function DataCleaningModule() {
             <FileUp size={14} aria-hidden="true" />
             {t("modules.dataCleaning.menuImport")}
           </button>
-          {MENUS.map((menu) => (
-            <DropdownMenu.Root key={menu.id}>
-              <DropdownMenu.Trigger className={styles.menuTrigger} disabled={!ready}>
-                {t(`modules.dataCleaning.menu_${menu.id}`)}
-                <ChevronDown size={14} aria-hidden="true" />
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content className={styles.menu} align="start" sideOffset={4}>
-                  {menu.operations.map((id) => (
-                    <DropdownMenu.Item key={id} className={styles.menuItem} onSelect={() => setOperation(id)}>
-                      {t(`operations.${id}.title`)}…
-                    </DropdownMenu.Item>
-                  ))}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-          ))}
+          {MENUS.map((menu) => {
+            const groups = menuGroups(menu, operations.data ?? []);
+            return (
+              <DropdownMenu.Root key={menu}>
+                <DropdownMenu.Trigger className={styles.menuTrigger} disabled={!ready || groups.length === 0}>
+                  {t(`modules.dataCleaning.menu_${menu}`)}
+                  <ChevronDown size={14} aria-hidden="true" />
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content className={styles.menu} align="start" sideOffset={4}>
+                    {groups.map((group, index) => [
+                      index > 0 && <DropdownMenu.Separator key={`${group.category}-sep`} className={styles.menuSeparator} />,
+                      <DropdownMenu.Group key={group.category}>
+                        <DropdownMenu.Label className={styles.menuLabel}>{group.label}</DropdownMenu.Label>
+                        {group.operations.map((operation) => (
+                          <DropdownMenu.Item
+                            key={operation.name}
+                            className={styles.menuItem}
+                            title={operation.description}
+                            onSelect={() => setOperation(operation)}
+                          >
+                            {operation.title}…
+                          </DropdownMenu.Item>
+                        ))}
+                      </DropdownMenu.Group>,
+                    ])}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            );
+          })}
         </div>
       </div>
 

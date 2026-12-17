@@ -109,8 +109,11 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
 9. La tabla muestra todo el dataset (*N filas · M columnas*): desplázate hasta el final y a la derecha; las
    filas se cargan por bloques al hacer scroll (gris mientras llegan). Cada encabezado indica el tipo y los
    nulos (número y %) calculados sobre todos los datos. La barra de estado muestra motor, filas y columnas.
-10. Menús **Limpiar** y **Transformar** → aplica un paso: aparece en *Pasos* y el proyecto queda *Sin guardar*.
-    Prueba un paso inválido (renombrar una columna con el nombre de otra): el diálogo muestra el error de Core.
+10. Menús **Limpiar** y **Transformar**: las operaciones de Core agrupadas por categoría. Abre varias: el
+    formulario se genera desde el esquema de parámetros (ayuda traducida de Core debajo de cada campo).
+    **Aplicar paso** sin rellenar un obligatorio marca el campo y lleva el foco a él. Aplica un paso: aparece en
+    *Pasos* y el proyecto queda *Sin guardar*. Prueba un paso inválido (filtrar por una columna que no
+    existe): el diálogo queda abierto con el mensaje de Core.
 11. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
     reconstruye leyendo su origen y reaplicando sus pasos.
 12. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.

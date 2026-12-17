@@ -98,27 +98,55 @@ describe("Data Cleaning", () => {
     expect(within(table).queryByRole("rowheader", { name: "1" })).not.toBeInTheDocument();
   });
 
-  it("applies a step from a menu, refreshes the table and lists the step", async () => {
+  it("builds the toolbar menus from the Core registry, grouped by category", async () => {
+    installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await screen.findByRole("table");
+
+    await user.click(screen.getByRole("button", { name: "Limpiar" }));
+    let menu = await screen.findByRole("menu");
+    expect(within(menu).getAllByRole("group").map((group) => group.firstChild?.textContent)).toEqual([
+      "Selección", "Limpieza", "Estandarización", "Estructuración"]);
+    const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items).toContain("Renombrar variables…");
+    // catalog operations before the original ones; obsolete operations are not offered
+    expect(items.indexOf("Renombrar variables…")).toBeLessThan(items.indexOf("Limpiar nombres de columnas (original)…"));
+    expect(items.some((item) => item?.includes("obsoleta"))).toBe(false);
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "Transformar" }));
+    menu = await screen.findByRole("menu");
+    const transform = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
+    expect(transform).toEqual(["Crear variables con fórmulas…", "Clasificación condicional…"]);
+    // integration (v0.3) and validation operations are not in any menu
+    expect(screen.queryByText("Cruzar conjuntos de datos…")).not.toBeInTheDocument();
+  });
+
+  it("applies a step from a generated form, refreshes the table and lists the step", async () => {
     const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
     await screen.findByRole("table");
 
-    await user.click(screen.getByRole("button", { name: "Transformar" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Renombrar columna…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Renombrar columna" });
-    const apply = within(dialog).getByRole("button", { name: "Aplicar paso" });
-    expect(apply).toBeDisabled();
-    await user.selectOptions(within(dialog).getByLabelText("Columna"), "amount");
-    await user.type(within(dialog).getByLabelText("Nuevo nombre"), "total");
-    await user.click(apply);
+    await user.click(screen.getByRole("button", { name: "Limpiar" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Renombrar variables…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Renombrar variables" });
+    expect(dialog).toHaveTextContent("{nombre_actual: nombre_nuevo}"); // Core's translated help
+    await user.click(within(dialog).getByRole("button", { name: "Aplicar paso" }));
+    expect(within(dialog).getByText("Obligatorio.")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Clave 1")).toHaveFocus();
+
+    await user.type(within(dialog).getByLabelText("Clave 1"), "amount");
+    await user.type(within(dialog).getByLabelText("Valor 1"), "total");
+    await user.click(within(dialog).getByRole("button", { name: "Aplicar paso" }));
 
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const request = api.calls.find((call) => call.url === "/api/datasets/ds_1/steps");
     expect(request?.body).toEqual({ function: "rename_columns", kwargs: { mapping: { amount: "total" } } });
     expect(await within(screen.getByRole("table")).findByText("total")).toBeInTheDocument();
     const steps = within(panel()).getByRole("list", { name: "Pasos" });
-    expect(within(steps).getByText("Renombrar columna")).toBeInTheDocument();
+    expect(within(steps).getByText("Renombrar variables")).toBeInTheDocument();
     expect(within(steps).getByText("amount → total")).toBeInTheDocument();
     expect(screen.getByText("Sin guardar")).toBeInTheDocument();
   });
@@ -128,60 +156,82 @@ describe("Data Cleaning", () => {
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
     await screen.findByRole("table");
-    await user.click(screen.getByRole("button", { name: "Transformar" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Renombrar columna…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Renombrar columna" });
-    await user.type(within(dialog).getByLabelText("Nuevo nombre"), "fail{Enter}");
+    await user.click(screen.getByRole("button", { name: "Limpiar" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Renombrar variables…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Renombrar variables" });
+    await user.type(within(dialog).getByLabelText("Clave 1"), "amount");
+    await user.type(within(dialog).getByLabelText("Valor 1"), "fail{Enter}");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("No se pudo aplicar la operación: Core said no");
   });
 
-  it("builds drop-columns and remove-empty-rows steps from their forms", async () => {
+  it("validates numbers, columns and booleans and sends only the values that differ from Core's defaults", async () => {
     const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
     await screen.findByRole("table");
 
     await user.click(screen.getByRole("button", { name: "Limpiar" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Eliminar columnas…" }));
-    let dialog = await screen.findByRole("dialog", { name: "Eliminar columnas" });
+    await user.click(await screen.findByRole("menuitem", { name: "Homologar identificadores…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Homologar identificadores" });
+    expect(within(dialog).getByLabelText(/^case/)).toHaveValue("upper");
+    expect(within(dialog).getByRole("checkbox", { name: "strip" })).toBeChecked();
+    const zfill = within(dialog).getByLabelText(/^zfill/);
+    await user.type(zfill, "0");
+    expect(within(dialog).getByText("Debe ser como mínimo 1.")).toBeInTheDocument();
+    expect(zfill).toHaveAttribute("aria-invalid", "true");
+    await user.clear(zfill);
+    await user.type(zfill, "10");
     await user.click(within(dialog).getByRole("checkbox", { name: "order_id" }));
-    await user.click(within(dialog).getByRole("checkbox", { name: "amount" }));
-    expect(within(dialog).getByText("No puedes eliminar todas las columnas.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Aplicar paso" })).toBeDisabled();
-    await user.click(within(dialog).getByRole("checkbox", { name: "order_id" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "strip" }));
     await user.click(within(dialog).getByRole("button", { name: "Aplicar paso" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await user.click(screen.getByRole("button", { name: "Limpiar" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Quitar filas vacías…" }));
-    dialog = await screen.findByRole("dialog", { name: "Quitar filas vacías" });
-    const threshold = within(dialog).getByLabelText("Mínimo de valores no vacíos por fila (%)");
-    expect(threshold).toHaveValue(90);
+    await user.click(await screen.findByRole("menuitem", { name: "Eliminar filas vacías (original)…" }));
+    const rows = await screen.findByRole("dialog", { name: "Eliminar filas vacías (original)" });
+    const threshold = within(rows).getByLabelText(/^threshold/);
+    expect(threshold).toHaveValue(0.9);
     await user.clear(threshold);
-    await user.type(threshold, "50");
-    await user.click(within(dialog).getByRole("button", { name: "Aplicar paso" }));
+    await user.type(threshold, "0.5");
+    await user.click(within(rows).getByRole("button", { name: "Aplicar paso" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     const bodies = api.calls.filter((call) => call.url === "/api/datasets/ds_1/steps").map((call) => call.body);
     expect(bodies).toEqual([
-      { function: "select_columns", kwargs: { columns: ["amount"], mode: "drop" } },
+      { function: "normalize_keys", kwargs: { columns: ["order_id"], strip: false, zfill: 10 } },
       { function: "remove_empty_rows", kwargs: { threshold: 0.5 } },
     ]);
+    const steps = within(panel()).getByRole("list", { name: "Pasos" });
+    expect(within(steps).getByText("columns: order_id · strip: false · zfill: 10")).toBeInTheDocument();
   });
 
-  it("standardizes column names with Core's clean_columns options", async () => {
+  it("edits ordered lists and conditions as text or JSON", async () => {
     const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
     await screen.findByRole("table");
+
     await user.click(screen.getByRole("button", { name: "Transformar" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Estandarizar nombres de columnas…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Estandarizar nombres de columnas" });
+    await user.click(await screen.findByRole("menuitem", { name: "Clasificación condicional…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Clasificación condicional" });
+    await user.type(within(dialog).getByLabelText(/^alias/), "riesgo");
+    await user.click(within(dialog).getByLabelText("Elemento 1"));
+    await user.paste('{"when": "amount < 10", "then": "alto"}');
+    await user.click(within(dialog).getByRole("button", { name: "Añadir elemento" }));
+    await user.click(within(dialog).getByLabelText("Elemento 2"));
+    await user.paste('{"when": "amount >= 10", "then": "bajo"}');
+    await user.click(within(dialog).getByRole("button", { name: "Subir elemento 2" }));
+    await user.type(within(dialog).getByLabelText(/^default/), "medio");
     await user.click(within(dialog).getByRole("button", { name: "Aplicar paso" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
     expect(api.calls.find((call) => call.url === "/api/datasets/ds_1/steps")?.body).toEqual({
-      function: "clean_columns",
-      kwargs: { remove_empty: false, snake_case: true, remove_accents: false },
+      function: "case_when",
+      kwargs: {
+        alias: "riesgo",
+        rules: [{ when: "amount >= 10", then: "bajo" }, { when: "amount < 10", then: "alto" }],
+        default: "medio",
+      },
     });
   });
 
