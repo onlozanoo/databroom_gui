@@ -39,6 +39,21 @@ def test_operations_are_translated(client):
     assert any(en[name]["category_label"] != es[name]["category_label"] for name in en)
 
 
+def test_operations_carry_form_metadata(client):
+    es = {op["name"]: op for op in client.get("/api/operations?lang=es").json()}
+    rename = es["rename_columns"]
+    assert rename["title"] == "Renombrar variables"
+    assert rename["description"].startswith("Cambia el nombre")
+    assert rename["deprecated_by"] is None and rename["row_local"] is True
+    mapping = rename["params"][0]
+    assert mapping["kind"] == "mapping" and mapping["help"] == "{nombre_actual: nombre_nuevo}"
+    assert {"min", "max", "must_exist", "ui", "choices", "default", "required", "nullable"} <= set(mapping)
+    assert es["normalize_keys"]["params"][[p["name"] for p in es["normalize_keys"]["params"]].index("zfill")]["min"] == 1
+    assert es["standardize_column_names"]["deprecated_by"] == "clean_columns"
+    en = {op["name"]: op for op in client.get("/api/operations?lang=en").json()}
+    assert en["rename_columns"]["title"] == "Rename variables"
+
+
 def test_spa_fallback_serves_index(client):
     response = client.get("/m/data-cleaning")
     assert response.status_code == 200

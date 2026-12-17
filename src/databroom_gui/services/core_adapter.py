@@ -23,13 +23,26 @@ def languages() -> Dict[str, str]:
 
 
 def list_operations(lang: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Every registered operation, described by the Core registry and translated by Core i18n."""
+    """Every registered operation, described by the Core registry and translated by Core i18n.
+
+    Besides ``OperationSpec.describe()``: ``title`` and ``description`` come from the operation's guide,
+    each parameter gets its translated ``help``, and ``deprecated_by`` names the replacement of an
+    obsolete operation (``None`` otherwise).
+    """
+    from databroom.core import guides
+
     lang = i18n.normalize(lang)
     operations = []
     for spec in registry.all_operations():
         item = spec.describe()
+        guide = guides.get_guide(spec.name, lang)
         item["category_label"] = i18n.category_label(spec.category, lang)
         item["summary"] = i18n.t(spec.summary, lang) if spec.summary else ""
+        item["title"] = guide.title if guide else spec.name
+        item["description"] = guide.what if guide else item["summary"]
+        item["deprecated_by"] = guide.replacement if guide else None
+        for described, param in zip(item["params"], spec.params):
+            described["help"] = guides.param_help(param, lang)
         operations.append(item)
     return operations
 
