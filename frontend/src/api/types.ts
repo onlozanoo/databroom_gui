@@ -108,6 +108,10 @@ export interface DatasetPreview {
   shown_rows: number;
   columns: ColumnInfo[];
   rows: CellValue[][];
+  /** Steps included when an earlier state was requested (``?at=``); null/absent for the current state. */
+  at?: number | null;
+  /** Steps of the dataset's history. */
+  steps?: number;
 }
 
 /**
@@ -145,6 +149,8 @@ export interface ProjectState {
   dirty: boolean;
   summary: ProjectSummary;
   manifest: ProjectManifest;
+  /** Undone steps that can be redone, per dataset id (this app session only). */
+  redo?: Record<string, number>;
 }
 
 export interface RecentProject {

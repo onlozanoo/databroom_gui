@@ -52,6 +52,9 @@ interface FakeState {
   recent: RecentProject[];
   folders: Record<string, FolderListing>;
   calls: { method: string; url: string; body: unknown }[];
+  /** Undone steps per dataset id. */
+  redo: Record<string, ProjectState["manifest"]["datasets"][0]["steps"]>;
+  nextStep: number;
 }
 
 /** In-memory stand-in for the FastAPI backend, installed as global fetch. */
@@ -72,8 +75,12 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       ]),
     },
     calls: [],
+    redo: {},
+    nextStep: 100,
     ...initial,
   };
+  const redoCounts = () =>
+    Object.fromEntries(Object.entries(state.redo).filter(([, steps]) => steps.length).map(([key, steps]) => [key, steps.length]));
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const fail = (code: string, status = 400) => json({ detail: { code, message: code, path: null } }, status);
 
@@ -89,7 +96,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       }
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
-      const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step)?$/);
+      const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo)?$/);
       if (datasetRoute && manifest && datasetRoute[1] !== "import") {
         const id = decodeURIComponent(datasetRoute[1]);
         const dataset = manifest.datasets.find((item) => item.id === id);
@@ -100,7 +107,14 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           if (!preview) {
             return json({ detail: { code: "source_missing", message: "missing", path: "C:\\Data\\moved.csv" } }, 409);
           }
-          return json(preview);
+          // an earlier state (?at=k) has 1 000 more rows per step not included
+          const at = new URLSearchParams(query ?? "").get("at");
+          const steps = dataset.steps.length;
+          if (at !== null && Number(at) < steps) {
+            const total = preview.total_rows + (steps - Number(at)) * 1000;
+            return json({ ...preview, total_rows: total, at: Number(at), steps });
+          }
+          return json({ ...preview, at: null, steps });
         }
         if (route === "GET /rows") {
           const preview = state.previews[id];
@@ -135,12 +149,26 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           if (mapping && Object.values(mapping).includes("fail")) {
             return json({ detail: { code: "operation_failed", message: "Core said no", path: null } }, 422);
           }
-          dataset.steps.push({ id: `st_${dataset.steps.length + 1}`, enabled: true, function: body.function, args: [], kwargs: body.kwargs });
+          dataset.steps.push({ id: `st_${state.nextStep++}`, enabled: true, function: body.function, args: [], kwargs: body.kwargs });
+          state.redo[id] = [];
+          state.project = { ...state.project!, redo: redoCounts() };
           if (mapping) {
             const preview = state.previews[id];
             preview.columns = preview.columns.map((column) => ({ ...column, name: mapping[column.name] ?? column.name }));
           }
           state.project = { ...state.project!, dirty: true };
+          return json(state.project);
+        }
+        if (route === "POST /undo" || route === "POST /redo") {
+          const stack = (state.redo[id] ??= []);
+          if (route === "POST /undo") {
+            if (!dataset.steps.length) return fail("nothing_to_undo", 409);
+            stack.push(dataset.steps.pop()!);
+          } else {
+            if (!stack.length) return fail("nothing_to_redo", 409);
+            dataset.steps.push(stack.pop()!);
+          }
+          state.project = { ...state.project!, dirty: true, redo: redoCounts() };
           return json(state.project);
         }
         if (route === "DELETE ") {

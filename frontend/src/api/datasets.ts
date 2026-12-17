@@ -13,8 +13,9 @@ const WINDOW_DELAY_MS = 80;
 export const STEP_PREVIEW_DELAY_MS = 300;
 
 export const previewKey = (datasetId: string) => [...datasetsKey, datasetId, "preview"] as const;
-const rowsKey = (datasetId: string, revision: number, page: number) =>
-  [...datasetsKey, datasetId, "rows", revision, page] as const;
+const rowsKey = (datasetId: string, at: number | null, revision: number, page: number) =>
+  [...datasetsKey, datasetId, "rows", at ?? "current", revision, page] as const;
+const atParam = (at: number | null | undefined) => (at === null || at === undefined ? "" : `&at=${at}`);
 
 /** The dataset selected in the workspace: the remembered one, else the first. */
 export function useActiveDataset(): DatasetEntry | null {
@@ -25,10 +26,12 @@ export function useActiveDataset(): DatasetEntry | null {
   return manifest.datasets.find((dataset) => dataset.id === wanted) ?? manifest.datasets[0];
 }
 
-export function useDatasetPreview(datasetId: string | null | undefined) {
+/** First rows and shape of the dataset's current state, or of the state after ``at`` steps (read-only view). */
+export function useDatasetPreview(datasetId: string | null | undefined, at: number | null = null) {
   return useQuery({
-    queryKey: previewKey(datasetId ?? "none"),
-    queryFn: () => getJson<DatasetPreview>(`/datasets/${encodeURIComponent(datasetId!)}/preview?limit=${PAGE_ROWS}`),
+    queryKey: [...previewKey(datasetId ?? "none"), at ?? "current"] as const,
+    queryFn: () =>
+      getJson<DatasetPreview>(`/datasets/${encodeURIComponent(datasetId!)}/preview?limit=${PAGE_ROWS}${atParam(at)}`),
     enabled: Boolean(datasetId),
     staleTime: Infinity, // changes only through the mutations below, which refresh it
     retry: false,
@@ -60,12 +63,13 @@ export function useRowPages(preview: DatasetPreview, revision: number, first: nu
     }
   }
   const id = preview.dataset_id;
+  const at = preview.at ?? null;
   const results = useQueries({
     queries: pages.map((page) => ({
-      queryKey: rowsKey(id, revision, page),
+      queryKey: rowsKey(id, at, revision, page),
       queryFn: () =>
         getJson<RowWindow>(
-          `/datasets/${encodeURIComponent(id)}/rows?offset=${page * PAGE_ROWS}&limit=${PAGE_ROWS}`,
+          `/datasets/${encodeURIComponent(id)}/rows?offset=${page * PAGE_ROWS}&limit=${PAGE_ROWS}${atParam(at)}`,
         ),
       staleTime: Infinity,
       gcTime: 30_000,
@@ -83,7 +87,7 @@ export function useRowPages(preview: DatasetPreview, revision: number, first: nu
       if (index < preview.rows.length) return preview.rows[index];
       const page = Math.floor(index / PAGE_ROWS);
       const rows =
-        loaded.get(page) ?? queryClient.getQueryData<RowWindow>(rowsKey(id, revision, page))?.rows;
+        loaded.get(page) ?? queryClient.getQueryData<RowWindow>(rowsKey(id, at, revision, page))?.rows;
       return rows?.[index - page * PAGE_ROWS];
     },
   };
@@ -155,6 +159,25 @@ export function useApplyStep() {
     },
   };
 }
+
+/** Undo (remove the last step, kept to be redone) or redo it; the dataset's tables are fetched again. */
+function useHistoryAction(action: "undo" | "redo") {
+  const queryClient = useQueryClient();
+  const mutation = useProjectMutation((datasetId: string) =>
+    sendJson<ProjectState>("POST", `/datasets/${encodeURIComponent(datasetId)}/${action}`),
+  );
+  return {
+    ...mutation,
+    run: async (datasetId: string) => {
+      const state = await mutation.mutateAsync(datasetId);
+      await queryClient.invalidateQueries({ queryKey: previewKey(datasetId) });
+      return state;
+    },
+  };
+}
+
+export const useUndo = () => useHistoryAction("undo");
+export const useRedo = () => useHistoryAction("redo");
 
 export function useRemoveDataset() {
   const queryClient = useQueryClient();

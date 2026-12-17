@@ -118,9 +118,14 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     *Aproximado: muestra de 1 000 de N filas*; con *Ordenar observaciones* aparece además el aviso de que la
     operación depende de todas las filas. Un parámetro inválido muestra el error de Core en la vista previa y
     cerrar el diálogo no registra ningún paso.
-11. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
+11. Historial: en *Pasos*, haz clic en un paso intermedio o en *Origen*: la tabla muestra ese estado y aparece
+    *Viendo paso k de n · Volver al final*; Limpiar, Transformar, Deshacer y Rehacer quedan desactivados.
+    **Volver al final**. Pulsa **Deshacer** (o `Ctrl+Z` fuera de un campo de texto): desaparece el último paso
+    y el proyecto queda *Sin guardar*; **Rehacer** (`Ctrl+Y` o `Ctrl+Shift+Z`) lo recupera. Aplicar un paso
+    nuevo después de deshacer descarta lo deshecho.
+12. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
     reconstruye leyendo su origen y reaplicando sus pasos.
-12. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
+13. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.

@@ -1,29 +1,69 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, FileUp, LoaderCircle } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, FileUp, History, LoaderCircle, Redo2, Undo2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client";
-import { useActiveDataset, useDatasetPreview } from "../../api/datasets";
+import { useActiveDataset, useDatasetPreview, useRedo, useUndo } from "../../api/datasets";
+import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./DataCleaningModule.module.css";
 import { DataTable } from "./DataTable";
+import { useHistoryView, useViewedStep } from "./history";
 import type { Operation } from "../../api/types";
 import { OperationDialog } from "./OperationDialog";
 import { menuGroups, type MenuId } from "./operations/menus";
 
 const MENUS: MenuId[] = ["clean", "transform"];
 
+/** Keys typed in a field or inside a dialog keep their own meaning (Ctrl+Z in a text box undoes the typing). */
+function isOwnShortcut(event: KeyboardEvent): boolean {
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("input, textarea, select, [contenteditable=true]")) return true;
+  return Boolean(document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]'));
+}
+
 export function DataCleaningModule() {
   const { t, i18n } = useTranslation();
   const dataset = useActiveDataset();
   const operations = useOperations(i18n.language);
-  const preview = useDatasetPreview(dataset?.id);
+  const viewed = useViewedStep(dataset);
+  const backToEnd = useHistoryView((state) => state.backToEnd);
+  const preview = useDatasetPreview(dataset?.id, viewed);
+  const project = useProject();
+  const undo = useUndo();
+  const redo = useRedo();
   const show = useWorkspaceDialogs((state) => state.show);
   const [operation, setOperation] = useState<Operation | null>(null);
+
+  const viewing = viewed !== null;
+  const busy = undo.isPending || redo.isPending;
+  const canUndo = Boolean(dataset && dataset.steps.length > 0 && !viewing && !busy);
+  const canRedo = Boolean(dataset && (project.data?.redo?.[dataset.id] ?? 0) > 0 && !viewing && !busy);
+  const runUndo = () => dataset && canUndo && void undo.run(dataset.id).catch(() => undefined);
+  const runRedo = () => dataset && canRedo && void redo.run(dataset.id).catch(() => undefined);
+  const latest = useRef({ runUndo, runRedo });
+  latest.current = { runUndo, runRedo };
+
+  // Ctrl+Z undo; Ctrl+Y and Ctrl+Shift+Z redo (Cmd on macOS)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented || isOwnShortcut(event)) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        latest.current.runUndo();
+      } else if (key === "y" || (key === "z" && event.shiftKey)) {
+        event.preventDefault();
+        latest.current.runRedo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   if (!dataset) {
     return (
@@ -38,13 +78,36 @@ export function DataCleaningModule() {
     );
   }
 
-  const ready = preview.isSuccess && preview.data.dataset_id === dataset.id;
+  const ready = preview.isSuccess && preview.data.dataset_id === dataset.id && (preview.data.at ?? null) === viewed;
+  const historyError = undo.error ?? redo.error;
 
   return (
     <div className={styles.module}>
       <div className={styles.header}>
         <h1 className={styles.title}>{dataset.name}</h1>
         <div className={styles.toolbar} role="toolbar" aria-label={t("modules.dataCleaning.toolbar")}>
+          <div className={styles.toolbarGroup}>
+            <button
+              type="button"
+              className={styles.iconButton}
+              aria-label={t("modules.dataCleaning.undo")}
+              title={t("modules.dataCleaning.undo")}
+              disabled={!canUndo}
+              onClick={runUndo}
+            >
+              <Undo2 size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={styles.iconButton}
+              aria-label={t("modules.dataCleaning.redo")}
+              title={t("modules.dataCleaning.redo")}
+              disabled={!canRedo}
+              onClick={runRedo}
+            >
+              <Redo2 size={16} aria-hidden="true" />
+            </button>
+          </div>
           <button type="button" className={styles.menuTrigger} onClick={() => show({ kind: "import" })}>
             <FileUp size={14} aria-hidden="true" />
             {t("modules.dataCleaning.menuImport")}
@@ -53,7 +116,7 @@ export function DataCleaningModule() {
             const groups = menuGroups(menu, operations.data ?? []);
             return (
               <DropdownMenu.Root key={menu}>
-                <DropdownMenu.Trigger className={styles.menuTrigger} disabled={!ready || groups.length === 0}>
+                <DropdownMenu.Trigger className={styles.menuTrigger} disabled={!ready || viewing || groups.length === 0}>
                   {t(`modules.dataCleaning.menu_${menu}`)}
                   <ChevronDown size={14} aria-hidden="true" />
                 </DropdownMenu.Trigger>
@@ -83,6 +146,25 @@ export function DataCleaningModule() {
         </div>
       </div>
 
+      {viewing && (
+        <div className={styles.viewing} role="status">
+          <span className={styles.viewingTitle}>
+            <History size={16} aria-hidden="true" />
+            {viewed === 0
+              ? t("modules.dataCleaning.viewingSource", { n: dataset.steps.length })
+              : t("modules.dataCleaning.viewing", { k: viewed, n: dataset.steps.length })}
+          </span>
+          <span className={styles.viewingHint}>{t("modules.dataCleaning.readOnly")}</span>
+          <button type="button" className={buttons.button} onClick={backToEnd}>
+            {t("modules.dataCleaning.backToEnd")}
+          </button>
+        </div>
+      )}
+      {historyError && (
+        <p role="alert" className={styles.problem}>
+          {errorText(t, historyError)}
+        </p>
+      )}
       {preview.isFetching && !ready && (
         <p role="status" className={styles.state}>
           <LoaderCircle size={14} aria-hidden="true" /> {t("modules.dataCleaning.loadingData")}
@@ -99,7 +181,7 @@ export function DataCleaningModule() {
       )}
       {ready && <DataTable key={dataset.id} preview={preview.data} revision={preview.dataUpdatedAt} />}
 
-      {operation && ready && (
+      {operation && ready && !viewing && (
         <OperationDialog
           operation={operation}
           dataset={dataset}

@@ -91,6 +91,13 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   limits: *Aproximado: muestra de 1 000 de N filas* when the data has more rows, *Exacto* otherwise, and a
   warning when the operation is not row-local (sorting, grouping, deduplicating…: the full result may differ
   even for the sampled rows). **Aplicar paso** still runs on the whole dataset.
+- **History:** the *Pasos* panel numbers the source 0 and the steps 1..n. Clicking a step shows the state after
+  it in the table, read-only (banner *Viendo paso k de n · Volver al final*; adding steps, undo and redo are
+  disabled until back at the end). That state is rebuilt with Core `run_steps(until=k)`; the backend keeps only
+  the current state and one viewed state in memory. **Deshacer** (`Ctrl+Z`) removes the last step and keeps it
+  to be redone; **Rehacer** (`Ctrl+Y` / `Ctrl+Shift+Z`) runs it again with the same step id. Undone steps live
+  in the backend session only: a new step, removing the dataset, closing or reopening the project drops them.
+  Undo and redo mark the project unsaved. Inside a text field or a dialog the shortcuts keep their usual meaning.
 - **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
   by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source (`source_missing`) or a step
   that no longer applies (`replay_failed`) is reported in the table area.
@@ -110,10 +117,11 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
 | `GET /api/fs/folders?path=&files=true` | subfolders (projects flagged), importable data files with `files=true`, roots, shortcuts |
 | `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet}` to the open project |
-| `GET /api/datasets/{id}/preview?limit=200` | first rows, full shape, column name / dtype / missing, engine |
-| `GET /api/datasets/{id}/rows?offset=&limit=` | a window of rows (`limit` ≤ 1000) of the current state, with the row count |
+| `GET /api/datasets/{id}/preview?limit=200&at=` | first rows, full shape, column name / dtype / missing, engine; `at=k` = the state after the first k steps (read-only) |
+| `GET /api/datasets/{id}/rows?offset=&limit=&at=` | a window of rows (`limit` ≤ 1000) of the current state (or of `at`), with the row count |
 | `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate` |
 | `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs}` and record it |
+| `POST /api/datasets/{id}/undo` · `/redo` | remove the last step (kept to be redone) · run the last undone step again; the project state carries `redo: {dataset_id: count}` |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `GET /api/docs` | OpenAPI UI |
 

@@ -326,6 +326,100 @@ describe("Data Cleaning", () => {
     });
   });
 
+  const twoSteps = () =>
+    makeProjectWithDataset("Ventas", [
+      { id: "st_1", enabled: true, function: "rename_columns", args: [], kwargs: { mapping: { amount: "total" } } },
+      { id: "st_2", enabled: true, function: "remove_empty_rows", args: [], kwargs: {} },
+    ]);
+  const stepItems = () => within(within(panel()).getByRole("list", { name: "Pasos" })).getAllByRole("listitem");
+
+  it("shows an earlier step read-only and goes back to the end", async () => {
+    const api = installFakeApi({ project: twoSteps(), previews: { ds_1: makePreview("ds_1") } });
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await screen.findByRole("table");
+    const steps = within(panel()).getByRole("list", { name: "Pasos" });
+    expect(within(steps).getByRole("button", { name: /^Eliminar filas vacías/ })).toHaveAttribute("aria-current", "step");
+    expect(screen.queryByText(/^Viendo/)).not.toBeInTheDocument();
+
+    await user.click(within(steps).getByRole("button", { name: /^Renombrar variables/ }));
+    expect(await screen.findByText("Viendo paso 1 de 2")).toBeInTheDocument();
+    expect(await screen.findByText(/^13\.480 filas/)).toBeInTheDocument();
+    expect(api.calls.some((call) => call.url === "/api/datasets/ds_1/preview?limit=200&at=1")).toBe(true);
+    expect(within(steps).getByRole("button", { name: /^Renombrar variables/ })).toHaveAttribute("aria-current", "step");
+    expect(statusBar()).toHaveTextContent("13.480");
+    // read-only: no new steps, no undo / redo
+    expect(screen.getByRole("button", { name: "Limpiar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Transformar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Deshacer (Ctrl+Z)" })).toBeDisabled();
+    await user.keyboard("{Control>}z{/Control}");
+    expect(api.calls.some((call) => call.url.endsWith("/undo"))).toBe(false);
+
+    await user.click(within(steps).getByRole("button", { name: /^Origen/ }));
+    expect(await screen.findByText("Viendo el origen (paso 0 de 2)")).toBeInTheDocument();
+    expect(await screen.findByText(/^14\.480 filas/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Volver al final" }));
+    expect(await screen.findByText(/^12\.480 filas/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Viendo/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Limpiar" })).toBeEnabled();
+    expect(within(steps).getByRole("button", { name: /^Eliminar filas vacías/ })).toHaveAttribute("aria-current", "step");
+    expect(api.project?.dirty).toBe(false); // viewing changes nothing
+  });
+
+  it("undoes and redoes steps from the toolbar and the keyboard", async () => {
+    const api = installFakeApi({ project: twoSteps(), previews: { ds_1: makePreview("ds_1") } });
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await screen.findByRole("table");
+    const undo = screen.getByRole("button", { name: "Deshacer (Ctrl+Z)" });
+    const redo = screen.getByRole("button", { name: "Rehacer (Ctrl+Y)" });
+    expect(redo).toBeDisabled();
+    expect(stepItems()).toHaveLength(3);
+
+    await user.click(undo);
+    await vi.waitFor(() => expect(stepItems()).toHaveLength(2));
+    expect(screen.getByText("Sin guardar")).toBeInTheDocument();
+    expect(redo).toBeEnabled();
+
+    await user.keyboard("{Control>}z{/Control}");
+    await vi.waitFor(() => expect(stepItems()).toHaveLength(1));
+    expect(undo).toBeDisabled();
+
+    await user.keyboard("{Control>}y{/Control}");
+    await vi.waitFor(() => expect(stepItems()).toHaveLength(2));
+    await user.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await vi.waitFor(() => expect(stepItems()).toHaveLength(3));
+    expect(redo).toBeDisabled();
+    expect(api.project?.manifest.datasets[0].steps.map((step) => step.id)).toEqual(["st_1", "st_2"]);
+    // tables are fetched again after each change
+    expect(api.calls.filter((call) => call.url === "/api/datasets/ds_1/preview?limit=200").length).toBeGreaterThan(3);
+
+    // inside a dialog Ctrl+Z belongs to the text field
+    await user.click(screen.getByRole("button", { name: "Limpiar" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Renombrar variables…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Renombrar variables" });
+    await user.type(within(dialog).getByLabelText("Clave 1"), "amount");
+    await user.keyboard("{Control>}z{/Control}");
+    expect(api.calls.filter((call) => call.url.endsWith("/undo"))).toHaveLength(2);
+  });
+
+  it("drops undone steps when a new step is applied", async () => {
+    installFakeApi({ project: twoSteps(), previews: { ds_1: makePreview("ds_1") } });
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Deshacer (Ctrl+Z)" }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Rehacer (Ctrl+Y)" })).toBeEnabled());
+
+    await user.click(screen.getByRole("button", { name: "Limpiar" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Eliminar filas vacías (original)…" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Aplicar paso" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Rehacer (Ctrl+Y)" })).toBeDisabled();
+  });
+
   it("explains a missing source file with its path", async () => {
     installFakeApi({ project: makeProjectWithDataset("Ventas") });
     renderAt("/m/data-cleaning");
