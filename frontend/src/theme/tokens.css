@@ -1,0 +1,61 @@
+/* Design tokens from Base READMEs/DESIGN_GUIDE.md (sections 3 and 4). */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --brand: #0f766e; /* logo and brand pieces only */
+  --on-brand: #ffffff;
+  --accent: #2563eb; /* primary action, selection and focus */
+  --on-accent: #ffffff;
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-alt: #f1f5f9;
+  --line: #e2e8f0;
+  --ink: #0f172a;
+  --muted: #526077;
+  --warn: #8a5a00;
+  --error: #b42318;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --brand: #2dd4bf;
+  --on-brand: #06201d;
+  --accent: #7aa7ff;
+  --on-accent: #0b1220;
+  --bg: #141820;
+  --surface: #202631;
+  --surface-alt: #2a3140;
+  --line: #343d4f;
+  --ink: #e2e8f0;
+  --muted: #a3b0c4;
+  --warn: #facc55;
+  --error: #fda29b;
+}
+
+:root {
+  --font-sans: "Manrope", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* size / line-height */
+  --text-logo: 800 30px/36px var(--font-sans);
+  --text-title: 700 20px/28px var(--font-sans);
+  --text-body: 400 14px/20px var(--font-sans);
+  --text-body-strong: 500 14px/20px var(--font-sans);
+  --text-label: 700 12px/16px var(--font-sans);
+  --text-mono: 400 13px/20px var(--font-mono);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+
+  --radius-cell: 4px;
+  --radius-control: 8px;
+  --radius-modal: 12px;
+
+  /* Shell (DESIGN_GUIDE section 5) */
+  --topbar-height: 48px;
+  --sidepanel-width: 240px;
+  --statusbar-height: 28px;
+}

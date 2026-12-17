@@ -1,0 +1,28 @@
+import type { ComponentType } from "react";
+import { useTranslation } from "react-i18next";
+
+import styles from "./SidePanel.module.css";
+
+const RESOURCES = ["datasets", "pipelines", "scripts", "snapshots"] as const;
+
+/** Fixed workspace panel: owned by the shell, kept when switching modules. */
+export function SidePanel({ Context }: { Context?: ComponentType }) {
+  const { t } = useTranslation();
+  return (
+    <aside className={styles.panel} aria-label={t("workspace.label")}>
+      {RESOURCES.map((resource) => (
+        <section key={resource} className={styles.section} aria-labelledby={`ws-${resource}`}>
+          <h2 id={`ws-${resource}`} className={styles.heading}>
+            {t(`workspace.${resource}`)}
+          </h2>
+          <p className={styles.empty}>{t("workspace.empty")}</p>
+        </section>
+      ))}
+      {Context && (
+        <div className={styles.context} data-testid="module-context">
+          <Context />
+        </div>
+      )}
+    </aside>
+  );
+}
