@@ -98,6 +98,14 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   to be redone; **Rehacer** (`Ctrl+Y` / `Ctrl+Shift+Z`) runs it again with the same step id. Undone steps live
   in the backend session only: a new step, removing the dataset, closing or reopening the project drops them.
   Undo and redo mark the project unsaved. Inside a text field or a dialog the shortcuts keep their usual meaning.
+- **Pipelines:** **Exportar → Pasos como pipeline…** (or **+** in the *Pipelines* section) writes the active
+  dataset's enabled steps as a Core pipeline v2 document (`pipeline_io.build_document`): in the project's
+  `pipelines/` folder (listed in the manifest and in the side panel) or exported to any folder (not listed). An
+  existing file is replaced only after confirming. **Importar → Pipeline…** (a `.json` file, v1 or v2, migrated
+  by Core) or a click on a project pipeline appends its steps to the active dataset and runs them on the full
+  data with Core `run_steps`. All or nothing: when a step fails, the error names it (*Step k (function): …*),
+  no step is recorded and the dataset state is rebuilt from its recorded steps. Saving and applying are
+  disabled while an earlier step is being viewed. Removing a project pipeline is not offered yet.
 - **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
   by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source (`source_missing`) or a step
   that no longer applies (`replay_failed`) is reported in the table area.
@@ -115,12 +123,14 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `POST /api/projects` · `/api/projects/open` · `/api/projects/quick-session` | create / open / start (body may include `discard`) |
 | `PATCH /api/project` · `POST /api/project/save` · `/save-as` · `/close` | rename, save, save quick session as project, close |
 | `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
-| `GET /api/fs/folders?path=&files=true` | subfolders (projects flagged), importable data files with `files=true`, roots, shortcuts |
+| `GET /api/fs/folders?path=&files=true&kind=` | subfolders (projects flagged), with `files=true` its importable data files (`kind=data`, default) or pipeline files (`kind=pipeline`, `*.json`), roots, shortcuts |
 | `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet}` to the open project |
 | `GET /api/datasets/{id}/preview?limit=200&at=` | first rows, full shape, column name / dtype / missing, engine; `at=k` = the state after the first k steps (read-only) |
 | `GET /api/datasets/{id}/rows?offset=&limit=&at=` | a window of rows (`limit` ≤ 1000) of the current state (or of `at`), with the row count |
 | `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate` |
 | `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs}` and record it |
+| `POST /api/pipelines` | save `{dataset_id, name, folder?, overwrite?}` as `<name>.json`: in the project's `pipelines/` (no `folder`) or exported; `file_exists` (409) unless `overwrite`; the response adds `written` (path) |
+| `POST /api/pipelines/apply` | append `{dataset_id, pipeline_id \| path}` to the dataset, run on the full data, all or nothing (`pipeline_failed`, `invalid_pipeline`, `no_steps`) |
 | `POST /api/datasets/{id}/undo` · `/redo` | remove the last step (kept to be redone) · run the last undone step again; the project state carries `redo: {dataset_id: count}` |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `GET /api/docs` | OpenAPI UI |

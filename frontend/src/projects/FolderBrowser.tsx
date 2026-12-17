@@ -33,6 +33,8 @@ interface FolderBrowserProps {
   selectedFile?: string | null;
   onSelectFile?: (file: DataFileEntry | null) => void;
   onActivateFile?: (file: DataFileEntry) => void;
+  /** "file" mode: data files (default) or pipeline files (*.json). */
+  fileKind?: "data" | "pipeline";
 }
 
 function formatSize(bytes: number, locale: string): string {
@@ -57,9 +59,10 @@ export function FolderBrowser({
   selectedFile,
   onSelectFile,
   onActivateFile,
+  fileKind = "data",
 }: FolderBrowserProps) {
   const { t, i18n } = useTranslation();
-  const folders = useFolders(path, mode === "file");
+  const folders = useFolders(path, mode === "file", fileKind);
   const listing = folders.data;
   const [typed, setTyped] = useState(path ?? "");
 
@@ -151,7 +154,10 @@ export function FolderBrowser({
               {listing.is_project && <p className={styles.notice}>{t("folders.currentIsProject")}</p>}
               <ul
                 className={styles.list}
-                aria-label={t(mode === "file" ? "folders.listFiles" : "folders.list", { path: listing.path })}
+                aria-label={t(
+                  mode !== "file" ? "folders.list" : fileKind === "pipeline" ? "folders.listPipelines" : "folders.listFiles",
+                  { path: listing.path },
+                )}
               >
                 {listing.entries.map((entry) => {
                   const isSelected = selected === entry.path;
@@ -199,7 +205,11 @@ export function FolderBrowser({
                             }
                           }}
                         >
-                          <FileSpreadsheet size={16} aria-hidden="true" />
+                          {fileKind === "pipeline" ? (
+                            <FileText size={16} aria-hidden="true" />
+                          ) : (
+                            <FileSpreadsheet size={16} aria-hidden="true" />
+                          )}
                           <span className={styles.name}>{file.name}</span>
                           <span className={styles.size}>{formatSize(file.size, i18n.language)}</span>
                         </button>
@@ -208,7 +218,7 @@ export function FolderBrowser({
                   })}
               </ul>
               {listing.entries.length === 0 && (mode !== "file" || listing.files.length === 0) && (
-                <p className={forms.hint}>{t(mode === "file" ? "folders.emptyFiles" : "folders.empty")}</p>
+                <p className={forms.hint}>{t(mode !== "file" ? "folders.empty" : fileKind === "pipeline" ? "folders.emptyPipelines" : "folders.emptyFiles")}</p>
               )}
               {listing.truncated && <p className={forms.hint}>{t("folders.truncated")}</p>}
             </>

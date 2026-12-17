@@ -14,13 +14,15 @@ export function useRecentProjects() {
   return useQuery({ queryKey: recentKey, queryFn: () => getJson<RecentProject[]>("/projects/recent") });
 }
 
-export function useFolders(path: string | null, files = false) {
+/** Subfolders of ``path``; with ``files`` also its data files (``kind`` "data") or pipeline files. */
+export function useFolders(path: string | null, files = false, kind: "data" | "pipeline" = "data") {
   const params = new URLSearchParams();
   if (path) params.set("path", path);
   if (files) params.set("files", "true");
+  if (files && kind !== "data") params.set("kind", kind);
   const query = params.size ? `?${params}` : "";
   return useQuery({
-    queryKey: ["fs", "folders", path, files],
+    queryKey: ["fs", "folders", path, files, kind],
     queryFn: () => getJson<FolderListing>(`/fs/folders${query}`),
     retry: false,
   });

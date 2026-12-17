@@ -61,7 +61,7 @@ export interface ProjectManifest {
   name: string;
   sources: Record<string, DataSource>;
   datasets: DatasetEntry[];
-  pipelines: { id: string; name?: string; path: string }[];
+  pipelines: PipelineEntry[];
   scripts: { id?: string; name?: string; path: string }[];
   snapshots: { id?: string; name?: string; path: string }[];
   ui: { active_dataset?: string | null; active_module?: string | null };
@@ -165,6 +165,16 @@ export interface FolderEntry {
   name: string;
   path: string;
   is_project: boolean;
+}
+
+/** A pipeline saved in the project (``pipelines/<name>.json``, Core pipeline v2). */
+export interface PipelineEntry {
+  id: string;
+  name?: string;
+  /** Relative to the project folder. */
+  path: string;
+  steps?: number;
+  updated_at?: string;
 }
 
 export interface DataFileEntry {

@@ -55,6 +55,8 @@ interface FakeState {
   /** Undone steps per dataset id. */
   redo: Record<string, ProjectState["manifest"]["datasets"][0]["steps"]>;
   nextStep: number;
+  /** Pipeline files written so far (full paths). */
+  written: string[];
 }
 
 /** In-memory stand-in for the FastAPI backend, installed as global fetch. */
@@ -77,6 +79,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     calls: [],
     redo: {},
     nextStep: 100,
+    written: [],
     ...initial,
   };
   const redoCounts = () =>
@@ -191,6 +194,13 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           const params = new URLSearchParams(query ?? "");
           const requested = params.get("path");
           const found = requested ? (state.folders[requested] ?? listing(requested)) : state.folders.default;
+          if (params.get("files") === "true" && params.get("kind") === "pipeline") {
+            // pipeline files of C:\Data: limpieza.json works, malo.json fails at its second step
+            const files = found.path === "C:\\Data"
+              ? ["limpieza.json", "malo.json"].map((name) => ({ name, path: `C:\\Data\\${name}`, file_type: "pipeline", size: 512 }))
+              : [];
+            return json({ ...found, files });
+          }
           return json(params.get("files") === "true" ? found : { ...found, files: [] });
         }
         case "POST /api/datasets/import": {
@@ -201,6 +211,38 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           manifest!.ui.active_dataset = id;
           state.previews[id] = makePreview(id);
           state.project = { ...state.project!, dirty: true };
+          return json(state.project);
+        }
+        case "POST /api/pipelines": {
+          const dataset = manifest!.datasets.find((item) => item.id === body.dataset_id)!;
+          const target = body.folder
+            ? `${body.folder}\\${body.name}.json`
+            : `${state.project!.path}\\pipelines\\${body.name}.json`;
+          if (state.written.includes(target) && !body.overwrite) {
+            return json({ detail: { code: "file_exists", message: "exists", path: target } }, 409);
+          }
+          state.written.push(target);
+          if (!body.folder) {
+            const relative = `pipelines/${body.name}.json`;
+            const entry = manifest!.pipelines.find((item) => item.path === relative);
+            if (entry) entry.steps = dataset.steps.length;
+            else manifest!.pipelines.push({ id: `pl_${manifest!.pipelines.length + 1}`, name: body.name, path: relative, steps: dataset.steps.length });
+            state.project = { ...state.project!, dirty: true };
+          }
+          return json({ ...state.project!, written: target });
+        }
+        case "POST /api/pipelines/apply": {
+          const dataset = manifest!.datasets.find((item) => item.id === body.dataset_id)!;
+          if (String(body.path ?? "").includes("malo")) {
+            return json({ detail: { code: "pipeline_failed", message: "Step 2 (rename_columns): Columns not found: ['nope']", path: body.path } }, 422);
+          }
+          const entry = manifest!.pipelines.find((item) => item.id === body.pipeline_id);
+          const count = entry?.steps ?? 2;
+          for (let i = 0; i < count; i++) {
+            dataset.steps.push({ id: `st_${state.nextStep++}`, enabled: true, function: i ? "remove_empty_rows" : "clean_columns", args: [], kwargs: {} });
+          }
+          state.redo[dataset.id] = [];
+          state.project = { ...state.project!, dirty: true, redo: redoCounts() };
           return json(state.project);
         }
         case "POST /api/project/active-dataset":

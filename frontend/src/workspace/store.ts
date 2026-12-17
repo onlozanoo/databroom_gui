@@ -1,6 +1,14 @@
 import { create } from "zustand";
 
-export type WorkspaceDialog = { kind: "import" } | { kind: "remove"; datasetId: string; name: string } | null;
+import type { PipelineEntry } from "../api/types";
+
+export type WorkspaceDialog =
+  | { kind: "import" }
+  | { kind: "remove"; datasetId: string; name: string }
+  | { kind: "savePipeline"; datasetId: string }
+  /** Apply a project pipeline (``pipeline``) or, without it, a pipeline file chosen in the dialog. */
+  | { kind: "applyPipeline"; datasetId: string; pipeline?: PipelineEntry }
+  | null;
 
 interface WorkspaceDialogsState {
   dialog: WorkspaceDialog;
@@ -8,6 +16,9 @@ interface WorkspaceDialogsState {
   /** Folder of the last import, reused by the next one (this app session only). */
   importFolder: string | null;
   setImportFolder: (path: string) => void;
+  /** Folder last used to export or import a pipeline file (this app session only). */
+  pipelineFolder: string | null;
+  setPipelineFolder: (path: string) => void;
 }
 
 export const useWorkspaceDialogs = create<WorkspaceDialogsState>((set) => ({
@@ -15,4 +26,6 @@ export const useWorkspaceDialogs = create<WorkspaceDialogsState>((set) => ({
   show: (dialog) => set({ dialog }),
   importFolder: null,
   setImportFolder: (importFolder) => set({ importFolder }),
+  pipelineFolder: null,
+  setPipelineFolder: (pipelineFolder) => set({ pipelineFolder }),
 }));

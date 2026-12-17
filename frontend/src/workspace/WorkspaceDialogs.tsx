@@ -5,6 +5,7 @@ import { useImportDataset, useRemoveDataset } from "../api/datasets";
 import type { DataFileEntry } from "../api/types";
 import { errorText } from "../i18n/errors";
 import { FolderBrowser } from "../projects/FolderBrowser";
+import { ApplyPipelineDialog, SavePipelineDialog } from "./PipelineDialogs";
 import buttons from "../ui/buttons.module.css";
 import { Dialog } from "../ui/Dialog";
 import forms from "../ui/forms.module.css";
@@ -29,6 +30,10 @@ export function WorkspaceDialogs() {
   const close = () => show(null);
   if (dialog?.kind === "import") return <ImportDialog onClose={close} />;
   if (dialog?.kind === "remove") return <RemoveDialog datasetId={dialog.datasetId} name={dialog.name} onClose={close} />;
+  if (dialog?.kind === "savePipeline") return <SavePipelineDialog datasetId={dialog.datasetId} onClose={close} />;
+  if (dialog?.kind === "applyPipeline") {
+    return <ApplyPipelineDialog datasetId={dialog.datasetId} pipeline={dialog.pipeline} onClose={close} />;
+  }
   return null;
 }
 

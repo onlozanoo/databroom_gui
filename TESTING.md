@@ -123,9 +123,15 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     **Volver al final**. Pulsa **Deshacer** (o `Ctrl+Z` fuera de un campo de texto): desaparece el último paso
     y el proyecto queda *Sin guardar*; **Rehacer** (`Ctrl+Y` o `Ctrl+Shift+Z`) lo recupera. Aplicar un paso
     nuevo después de deshacer descarta lo deshecho.
-12. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
+12. Pipelines: **Exportar → Pasos como pipeline…** → *En el proyecto*: aparece en *Pipelines* con su número de
+    pasos y el archivo queda en `pipelines/`. Repite con el mismo nombre: pide confirmación para reemplazar.
+    Exporta otra vez eligiendo *Exportar a otra carpeta*. Importa un segundo dataset y aplica el pipeline (clic
+    en él en el panel, o **Importar → Pipeline…** y elige el `.json` exportado): sus pasos se añaden y la tabla
+    cambia. Un pipeline con un paso que no aplica (p. ej. renombrar una columna inexistente) muestra
+    *No se añadió ningún paso. Step k (…)* y el dataset queda igual.
+13. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
     reconstruye leyendo su origen y reaplicando sus pasos.
-13. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
+14. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.

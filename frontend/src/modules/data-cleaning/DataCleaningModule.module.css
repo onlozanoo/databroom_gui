@@ -92,6 +92,11 @@
   color: var(--on-accent);
 }
 
+.menuItem[data-disabled] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
 .emptyState {
   display: grid;
   place-content: center;

@@ -97,3 +97,44 @@
 .check input {
   margin-top: 3px;
 }
+
+.smallIcon:disabled,
+.smallIcon:disabled:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.itemButton:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.itemMeta {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.choice {
+  margin: var(--space-3) 0 var(--space-2);
+  padding: 0;
+  border: none;
+}
+
+.choice .check {
+  margin-bottom: var(--space-1);
+}
+
+.warning {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--warn);
+  background: var(--surface-alt);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}

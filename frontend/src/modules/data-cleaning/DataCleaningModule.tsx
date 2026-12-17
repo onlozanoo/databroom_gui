@@ -108,10 +108,27 @@ export function DataCleaningModule() {
               <Redo2 size={16} aria-hidden="true" />
             </button>
           </div>
-          <button type="button" className={styles.menuTrigger} onClick={() => show({ kind: "import" })}>
-            <FileUp size={14} aria-hidden="true" />
-            {t("modules.dataCleaning.menuImport")}
-          </button>
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger className={styles.menuTrigger}>
+              <FileUp size={14} aria-hidden="true" />
+              {t("modules.dataCleaning.menuImport")}
+              <ChevronDown size={14} aria-hidden="true" />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content className={styles.menu} align="start" sideOffset={4}>
+                <DropdownMenu.Item className={styles.menuItem} onSelect={() => show({ kind: "import" })}>
+                  {t("modules.dataCleaning.importData")}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={styles.menuItem}
+                  disabled={!ready || viewing}
+                  onSelect={() => show({ kind: "applyPipeline", datasetId: dataset.id })}
+                >
+                  {t("modules.dataCleaning.importPipeline")}
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
           {MENUS.map((menu) => {
             const groups = menuGroups(menu, operations.data ?? []);
             return (
@@ -143,6 +160,23 @@ export function DataCleaningModule() {
               </DropdownMenu.Root>
             );
           })}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger className={styles.menuTrigger}>
+              {t("modules.dataCleaning.menu_export")}
+              <ChevronDown size={14} aria-hidden="true" />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content className={styles.menu} align="end" sideOffset={4}>
+                <DropdownMenu.Item
+                  className={styles.menuItem}
+                  disabled={viewing || !dataset.steps.some((step) => step.enabled)}
+                  onSelect={() => show({ kind: "savePipeline", datasetId: dataset.id })}
+                >
+                  {t("modules.dataCleaning.exportPipeline")}
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
         </div>
       </div>
 
