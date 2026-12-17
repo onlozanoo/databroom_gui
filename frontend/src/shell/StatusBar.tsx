@@ -1,13 +1,18 @@
 import { CircleCheck, CircleX, LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { useActiveDataset, useDatasetPreview } from "../api/datasets";
 import { useHealth } from "../api/queries";
 import styles from "./StatusBar.module.css";
 
 export function StatusBar() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const health = useHealth();
+  const dataset = useActiveDataset();
+  const preview = useDatasetPreview(dataset?.id);
   const none = t("status.none");
+  const data = preview.data?.dataset_id === dataset?.id ? preview.data : undefined;
+  const number = new Intl.NumberFormat(i18n.language);
 
   let connection;
   if (health.isPending) {
@@ -33,13 +38,13 @@ export function StatusBar() {
   return (
     <footer className={styles.statusbar} aria-label={t("status.label")}>
       <span className={styles.item}>
-        {t("status.engine")}: {none}
+        {t("status.engine")}: {data ? t(`status.engine_${data.engine}`) : none}
       </span>
       <span className={styles.item}>
-        {t("status.rows")}: {none}
+        {t("status.rows")}: {data ? number.format(data.total_rows) : none}
       </span>
       <span className={styles.item}>
-        {t("status.columns")}: {none}
+        {t("status.columns")}: {data ? number.format(data.total_columns) : none}
       </span>
       <span className={styles.spacer} />
       {health.data && (

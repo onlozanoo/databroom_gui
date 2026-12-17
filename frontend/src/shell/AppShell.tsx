@@ -6,6 +6,7 @@ import { useProject } from "../api/projects";
 import type { ProjectState } from "../api/types";
 import { findModule } from "../modules/registry";
 import { useProjectActions } from "../projects/actions";
+import { WorkspaceDialogs } from "../workspace/WorkspaceDialogs";
 import styles from "./AppShell.module.css";
 import { SidePanel } from "./SidePanel";
 import { StatusBar } from "./StatusBar";
@@ -52,6 +53,7 @@ function Shell({ project }: { project: ProjectState }) {
         )}
       </main>
       <StatusBar />
+      <WorkspaceDialogs />
     </div>
   );
 }

@@ -1,4 +1,7 @@
-"""Folder listing for the in-app folder browser (directories only, never file contents)."""
+"""Folder listing for the in-app browser: subfolders and, on request, importable data files.
+
+Only names, sizes and types are listed; file contents are never read here.
+"""
 
 import os
 import string
@@ -9,6 +12,7 @@ from typing import Any, Dict, List, Optional
 from databroom_gui.config import default_projects_dir
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.manifest import MANIFEST_NAME
+from databroom_gui.services import core_adapter
 
 MAX_ENTRIES = 2000
 
@@ -31,7 +35,7 @@ def shortcuts() -> List[Dict[str, str]]:
     return [{"id": key, "path": str(path)} for key, path in items if path.is_dir()]
 
 
-def list_folder(path: Optional[str]) -> Dict[str, Any]:
+def list_folder(path: Optional[str], include_files: bool = False) -> Dict[str, Any]:
     if path:
         folder = Path(path).expanduser()
     else:
@@ -40,31 +44,41 @@ def list_folder(path: Optional[str]) -> Dict[str, Any]:
     if not folder.is_dir():
         raise ProjectError("not_found", "The folder does not exist", str(folder), 404)
 
-    entries = []
+    entries: List[Dict[str, Any]] = []
+    files: List[Dict[str, Any]] = []
+    extensions = core_adapter.importable_extensions() if include_files else {}
     truncated = False
     try:
         with os.scandir(folder) as iterator:
             for entry in iterator:
-                try:
-                    if not entry.is_dir() or _is_hidden(entry):
-                        continue
-                    is_project = os.path.isfile(os.path.join(entry.path, MANIFEST_NAME))
-                except OSError:
-                    continue
-                if len(entries) >= MAX_ENTRIES:
+                if len(entries) + len(files) >= MAX_ENTRIES:
                     truncated = True
                     break
-                entries.append({"name": entry.name, "path": entry.path, "is_project": is_project})
+                try:
+                    if _is_hidden(entry):
+                        continue
+                    if entry.is_dir():
+                        is_project = os.path.isfile(os.path.join(entry.path, MANIFEST_NAME))
+                        entries.append({"name": entry.name, "path": entry.path, "is_project": is_project})
+                    elif include_files and entry.is_file():
+                        file_type = extensions.get(os.path.splitext(entry.name)[1].lower())
+                        if file_type is not None:
+                            files.append({"name": entry.name, "path": entry.path, "file_type": file_type,
+                                          "size": entry.stat().st_size})
+                except OSError:
+                    continue
     except PermissionError as exc:
         raise ProjectError("permission_denied", "No permission to read this folder", str(folder), 403) from exc
 
     entries.sort(key=lambda item: item["name"].casefold())
+    files.sort(key=lambda item: item["name"].casefold())
     parent = folder.parent if folder.parent != folder else None
     return {
         "path": str(folder),
         "parent": str(parent) if parent else None,
         "is_project": (folder / MANIFEST_NAME).is_file(),
         "entries": entries,
+        "files": files,
         "truncated": truncated,
         "roots": roots(),
         "shortcuts": shortcuts(),

@@ -35,14 +35,13 @@ describe("AppShell", () => {
     }
   });
 
-  it("shows the Core version and the operations served by the backend", async () => {
+  it("shows the Core version and invites to import data in an empty project", async () => {
     installFakeApi({ project: makeProject("Ventas") });
     renderAt("/m/data-cleaning");
     expect(await screen.findByText("Core 0.6.0")).toBeInTheDocument();
     expect(await screen.findByText("Conectado")).toBeInTheDocument();
-    const selection = await screen.findByRole("region", { name: "Selección" });
-    expect(within(selection).getByText("drop_columns")).toBeInTheDocument();
-    expect(screen.getByText("2 operaciones")).toBeInTheDocument();
+    expect(screen.getByText("Todavía no hay datos")).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByRole("button", { name: "Importar datos" })).toBeInTheDocument();
   });
 
   it("renames the project, flags it unsaved and saves with Ctrl+S", async () => {
@@ -78,7 +77,7 @@ describe("AppShell", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
     await user.click(screen.getByRole("button", { name: "Ajustes" }));
     await user.click(await screen.findByRole("menuitemradio", { name: "English" }));
-    expect(await screen.findByRole("heading", { name: "Available operations" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Steps" })).toBeInTheDocument();
     expect(document.documentElement.lang).toBe("en");
     expect(localStorage.getItem("databroom.lang")).toBe("en");
   });

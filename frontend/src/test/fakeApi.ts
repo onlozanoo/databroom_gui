@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 
-import type { FolderListing, ProjectState, RecentProject } from "../api/types";
+import type { DatasetPreview, FolderListing, ProjectState, RecentProject } from "../api/types";
 
 export const HEALTH = { status: "ok", gui_version: "0.1.0.dev0", core_version: "0.6.0", languages: { en: "English", es: "Español" } };
 export const OPERATIONS = [
@@ -16,21 +16,42 @@ export function makeProject(name: string, extra: Partial<ProjectState> = {}): Pr
     summary: { id: "p1", name, datasets: 0, pipelines: 0, updated_at: null },
     manifest: {
       format: "databroom-project", version: 1, id: "p1", name,
-      datasets: [], pipelines: [], scripts: [], snapshots: [], ui: { active_module: "data-cleaning" },
+      sources: {}, datasets: [], pipelines: [], scripts: [], snapshots: [], ui: { active_module: "data-cleaning" },
     },
     ...extra,
   };
 }
 
-function listing(path: string, entries: FolderListing["entries"] = []): FolderListing {
+/** A project holding one dataset ("ventas", linked to C:\Data\ventas.csv) with the given steps. */
+export function makeProjectWithDataset(name: string, steps: ProjectState["manifest"]["datasets"][0]["steps"] = []) {
+  const project = makeProject(name);
+  project.manifest.sources = { ventas: { path: "C:\\Data\\ventas.csv", storage: "linked", file_type: "csv" } };
+  project.manifest.datasets = [{ id: "ds_1", name: "ventas", source: "ventas", steps }];
+  project.manifest.ui.active_dataset = "ds_1";
+  project.summary.datasets = 1;
+  return project;
+}
+
+/** 12 480 rows read with polars; the table receives the first two. */
+export function makePreview(datasetId: string, columns = ["order_id", "amount"]): DatasetPreview {
   return {
-    path, parent: "C:\\Docs", is_project: false, entries, truncated: false, roots: ["C:\\"],
+    dataset_id: datasetId, engine: "polars", total_rows: 12480, total_columns: columns.length, shown_rows: 2,
+    columns: columns.map((column, index) => ({ name: column, dtype: index ? "Float64" : "Int64", missing: index * 3 })),
+    rows: [[1, 125000.5], [2, null]].map((row) => row.slice(0, columns.length)),
+  };
+}
+
+function listing(path: string, entries: FolderListing["entries"] = [], files: FolderListing["files"] = []): FolderListing {
+  return {
+    path, parent: "C:\\Docs", is_project: false, entries, files, truncated: false, roots: ["C:\\"],
     shortcuts: [{ id: "home", path: "C:\\Users\\me" }], default_projects_dir: "C:\\Docs\\Databroom",
   };
 }
 
 interface FakeState {
   project: ProjectState | null;
+  /** Preview per dataset id; a missing one answers like a moved source file. */
+  previews: Record<string, DatasetPreview>;
   recent: RecentProject[];
   folders: Record<string, FolderListing>;
   calls: { method: string; url: string; body: unknown }[];
@@ -40,11 +61,17 @@ interface FakeState {
 export function installFakeApi(initial: Partial<FakeState> = {}) {
   const state: FakeState = {
     project: null,
+    previews: {},
     recent: [],
     folders: {
       default: listing("C:\\Docs\\Databroom", [
         { name: "Ventas", path: "C:\\Docs\\Databroom\\Ventas", is_project: true },
         { name: "Otros", path: "C:\\Docs\\Databroom\\Otros", is_project: false },
+        { name: "Data", path: "C:\\Data", is_project: false },
+      ]),
+      "C:\\Data": listing("C:\\Data", [], [
+        { name: "ventas.csv", path: "C:\\Data\\ventas.csv", file_type: "csv", size: 2048 },
+        { name: "libro.xlsx", path: "C:\\Data\\libro.xlsx", file_type: "excel", size: 4096 },
       ]),
     },
     calls: [],
@@ -64,6 +91,40 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         return fail("forbidden_client", 403);
       }
       const guard = () => state.project?.dirty && !body?.discard;
+      const manifest = state.project?.manifest;
+      const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps)?$/);
+      if (datasetRoute && manifest && datasetRoute[1] !== "import") {
+        const id = decodeURIComponent(datasetRoute[1]);
+        const dataset = manifest.datasets.find((item) => item.id === id);
+        if (!dataset) return fail("dataset_not_found", 404);
+        const route = `${method} ${datasetRoute[2] ?? ""}`;
+        if (route === "GET /preview") {
+          const preview = state.previews[id];
+          if (!preview) {
+            return json({ detail: { code: "source_missing", message: "missing", path: "C:\\Data\\moved.csv" } }, 409);
+          }
+          return json(preview);
+        }
+        if (route === "POST /steps") {
+          const mapping = body.kwargs.mapping as Record<string, string> | undefined;
+          if (mapping && Object.values(mapping).includes("fail")) {
+            return json({ detail: { code: "operation_failed", message: "Core said no", path: null } }, 422);
+          }
+          dataset.steps.push({ id: `st_${dataset.steps.length + 1}`, enabled: true, function: body.function, args: [], kwargs: body.kwargs });
+          if (mapping) {
+            const preview = state.previews[id];
+            preview.columns = preview.columns.map((column) => ({ ...column, name: mapping[column.name] ?? column.name }));
+          }
+          state.project = { ...state.project!, dirty: true };
+          return json(state.project);
+        }
+        if (route === "DELETE ") {
+          manifest.datasets = manifest.datasets.filter((item) => item.id !== id);
+          manifest.ui.active_dataset = manifest.datasets[0]?.id ?? null;
+          state.project = { ...state.project!, dirty: true };
+          return json(state.project);
+        }
+      }
       switch (`${method} ${path}`) {
         case "GET /api/health":
           return json(HEALTH);
@@ -74,9 +135,25 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         case "GET /api/projects/recent":
           return json(state.recent);
         case "GET /api/fs/folders": {
-          const requested = new URLSearchParams(query ?? "").get("path");
-          return json(requested ? (state.folders[requested] ?? listing(requested)) : state.folders.default);
+          const params = new URLSearchParams(query ?? "");
+          const requested = params.get("path");
+          const found = requested ? (state.folders[requested] ?? listing(requested)) : state.folders.default;
+          return json(params.get("files") === "true" ? found : { ...found, files: [] });
         }
+        case "POST /api/datasets/import": {
+          const id = `ds_${manifest!.datasets.length + 1}`;
+          const alias = `${body.name}_${id}`;
+          manifest!.sources[alias] = { path: body.path, storage: body.copy ? "copied" : "linked", file_type: "csv" };
+          manifest!.datasets.push({ id, name: body.name, source: alias, steps: [] });
+          manifest!.ui.active_dataset = id;
+          state.previews[id] = makePreview(id);
+          state.project = { ...state.project!, dirty: true };
+          return json(state.project);
+        }
+        case "POST /api/project/active-dataset":
+          manifest!.ui.active_dataset = body.dataset_id;
+          state.project = { ...state.project! };
+          return json(state.project);
         case "POST /api/projects":
           if (guard()) return fail("unsaved_changes", 409);
           if (body.name.includes("/")) return fail("invalid_name");

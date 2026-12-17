@@ -53,7 +53,7 @@ describe("Home", () => {
     expect(within(dialog).getByText("C:\\Docs\\Databroom\\Ventas 2026")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Crear proyecto" }));
 
-    expect(await screen.findByRole("heading", { name: "Operaciones disponibles" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Pasos" })).toBeInTheDocument();
     expect(api.calls.find((c) => c.url === "/api/projects")?.body).toEqual({
       parent: "C:\\Docs\\Databroom", name: "Ventas 2026", discard: false,
     });
@@ -83,7 +83,7 @@ describe("Home", () => {
     expect(open).toBeEnabled();
     await user.click(open);
     expect(await screen.findByRole("button", { name: /Ventas/ })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Operaciones disponibles" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Pasos" })).toBeInTheDocument();
   });
 
   it("starts a quick session that must be saved as a project", async () => {

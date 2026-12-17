@@ -14,21 +14,34 @@ export function useRecentProjects() {
   return useQuery({ queryKey: recentKey, queryFn: () => getJson<RecentProject[]>("/projects/recent") });
 }
 
-export function useFolders(path: string | null) {
-  const query = path ? `?path=${encodeURIComponent(path)}` : "";
+export function useFolders(path: string | null, files = false) {
+  const params = new URLSearchParams();
+  if (path) params.set("path", path);
+  if (files) params.set("files", "true");
+  const query = params.size ? `?${params}` : "";
   return useQuery({
-    queryKey: ["fs", "folders", path],
+    queryKey: ["fs", "folders", path, files],
     queryFn: () => getJson<FolderListing>(`/fs/folders${query}`),
     retry: false,
   });
 }
 
-/** Mutation whose result is the new project state (or null when closed). */
-function useProjectMutation<V, R extends ProjectState | null = ProjectState>(request: (variables: V) => Promise<R>) {
+/** Cached dataset previews; dropped whenever another project (or session) is loaded. */
+export const datasetsKey = ["datasets"] as const;
+
+/**
+ * Mutation whose result is the new project state (or null when closed).
+ * ``switchesProject``: the backend now holds another project, so cached dataset data is stale.
+ */
+export function useProjectMutation<V, R extends ProjectState | null = ProjectState>(
+  request: (variables: V) => Promise<R>,
+  switchesProject = false,
+) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: request,
     onSuccess: (state) => {
+      if (switchesProject) queryClient.removeQueries({ queryKey: datasetsKey });
       queryClient.setQueryData(projectKey, state);
       void queryClient.invalidateQueries({ queryKey: recentKey });
     },
@@ -37,12 +50,12 @@ function useProjectMutation<V, R extends ProjectState | null = ProjectState>(req
 
 export const useCreateProject = () =>
   useProjectMutation((v: { parent: string; name: string; discard?: boolean }) =>
-    sendJson<ProjectState>("POST", "/projects", v),
+    sendJson<ProjectState>("POST", "/projects", v), true,
   );
 export const useOpenProject = () =>
-  useProjectMutation((v: { path: string; discard?: boolean }) => sendJson<ProjectState>("POST", "/projects/open", v));
+  useProjectMutation((v: { path: string; discard?: boolean }) => sendJson<ProjectState>("POST", "/projects/open", v), true);
 export const useQuickSession = () =>
-  useProjectMutation((v: { discard?: boolean }) => sendJson<ProjectState>("POST", "/projects/quick-session", v));
+  useProjectMutation((v: { discard?: boolean }) => sendJson<ProjectState>("POST", "/projects/quick-session", v), true);
 export const useSaveProject = () =>
   useProjectMutation((_: void) => sendJson<ProjectState>("POST", "/project/save"));
 export const useSaveProjectAs = () =>
@@ -53,7 +66,7 @@ export const useCloseProject = () =>
   useProjectMutation<{ discard?: boolean }, null>(async (v) => {
     await sendJson<null>("POST", "/project/close", v);
     return null;
-  });
+  }, true);
 
 export function useRemoveRecent() {
   const queryClient = useQueryClient();

@@ -32,7 +32,7 @@ export async function getJson<T>(path: string): Promise<T> {
   return parse<T>(response);
 }
 
-export async function sendJson<T>(method: "POST" | "PATCH", path: string, body: unknown = {}): Promise<T> {
+export async function sendJson<T>(method: "POST" | "PATCH" | "DELETE", path: string, body: unknown = {}): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method,
     headers: { Accept: "application/json", "Content-Type": "application/json", ...CLIENT_HEADER },

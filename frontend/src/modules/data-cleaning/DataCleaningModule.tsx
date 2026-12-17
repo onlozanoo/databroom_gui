@@ -1,63 +1,92 @@
-import { useMemo } from "react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { ChevronDown, FileUp, LoaderCircle } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useOperations } from "../../api/queries";
-import type { Operation } from "../../api/types";
+import { ApiError } from "../../api/client";
+import { useActiveDataset, useDatasetPreview } from "../../api/datasets";
+import { errorText } from "../../i18n/errors";
+import buttons from "../../ui/buttons.module.css";
+import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./DataCleaningModule.module.css";
-
-function groupByCategory(operations: Operation[]): [string, Operation[]][] {
-  const groups = new Map<string, Operation[]>();
-  for (const operation of operations) {
-    const group = groups.get(operation.category_label) ?? [];
-    group.push(operation);
-    groups.set(operation.category_label, group);
-  }
-  return [...groups.entries()];
-}
+import { DataTable } from "./DataTable";
+import { MENUS, OperationDialog, type OperationId } from "./OperationDialog";
 
 export function DataCleaningModule() {
-  const { t, i18n } = useTranslation();
-  const operations = useOperations(i18n.language);
-  const groups = useMemo(() => groupByCategory(operations.data ?? []), [operations.data]);
+  const { t } = useTranslation();
+  const dataset = useActiveDataset();
+  const preview = useDatasetPreview(dataset?.id);
+  const show = useWorkspaceDialogs((state) => state.show);
+  const [operation, setOperation] = useState<OperationId | null>(null);
+
+  if (!dataset) {
+    return (
+      <div className={styles.emptyState}>
+        <div className={styles.title}>{t("modules.dataCleaning.emptyTitle")}</div>
+        <p className={styles.intro}>{t("modules.dataCleaning.emptyBody")}</p>
+        <button type="button" className={`${buttons.primary} ${buttons.large}`} onClick={() => show({ kind: "import" })}>
+          <FileUp size={16} aria-hidden="true" />
+          {t("datasets.import")}
+        </button>
+      </div>
+    );
+  }
+
+  const ready = preview.isSuccess && preview.data.dataset_id === dataset.id;
 
   return (
     <div className={styles.module}>
       <div className={styles.header}>
-        <h1 className={styles.title}>{t("modules.dataCleaning.previewTitle")}</h1>
-        {operations.data && (
-          <span className={styles.count}>{t("modules.dataCleaning.count", { count: operations.data.length })}</span>
-        )}
+        <h1 className={styles.title}>{dataset.name}</h1>
+        <div className={styles.toolbar} role="toolbar" aria-label={t("modules.dataCleaning.toolbar")}>
+          <button type="button" className={styles.menuTrigger} onClick={() => show({ kind: "import" })}>
+            <FileUp size={14} aria-hidden="true" />
+            {t("modules.dataCleaning.menuImport")}
+          </button>
+          {MENUS.map((menu) => (
+            <DropdownMenu.Root key={menu.id}>
+              <DropdownMenu.Trigger className={styles.menuTrigger} disabled={!ready}>
+                {t(`modules.dataCleaning.menu_${menu.id}`)}
+                <ChevronDown size={14} aria-hidden="true" />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content className={styles.menu} align="start" sideOffset={4}>
+                  {menu.operations.map((id) => (
+                    <DropdownMenu.Item key={id} className={styles.menuItem} onSelect={() => setOperation(id)}>
+                      {t(`operations.${id}.title`)}…
+                    </DropdownMenu.Item>
+                  ))}
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          ))}
+        </div>
       </div>
-      <p className={styles.intro}>{t("modules.dataCleaning.previewIntro")}</p>
 
-      {operations.isPending && (
+      {preview.isFetching && !ready && (
         <p role="status" className={styles.state}>
-          {t("modules.dataCleaning.loading")}
+          <LoaderCircle size={14} aria-hidden="true" /> {t("modules.dataCleaning.loadingData")}
         </p>
       )}
-      {operations.isError && (
-        <p role="alert" className={styles.error}>
-          {t("modules.dataCleaning.error", { message: operations.error.message })}
-        </p>
+      {preview.isError && (
+        <div role="alert" className={styles.problem}>
+          <p className={styles.problemTitle}>{t("modules.dataCleaning.loadError")}</p>
+          <p>{errorText(t, preview.error)}</p>
+          {preview.error instanceof ApiError && preview.error.path && (
+            <p className={styles.problemPath}>{preview.error.path}</p>
+          )}
+        </div>
       )}
+      {ready && <DataTable preview={preview.data} />}
 
-      <div className={styles.groups}>
-        {groups.map(([category, items]) => (
-          <section key={category} className={styles.group} aria-label={category}>
-            <h2 className={styles.groupTitle}>
-              {category} <span className={styles.groupCount}>{items.length}</span>
-            </h2>
-            <ul className={styles.list}>
-              {items.map((operation) => (
-                <li key={operation.name} className={styles.item}>
-                  <code className={styles.name}>{operation.name}</code>
-                  <span className={styles.summary}>{operation.summary}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+      {operation && ready && (
+        <OperationDialog
+          operation={operation}
+          dataset={dataset}
+          columns={preview.data.columns}
+          onClose={() => setOperation(null)}
+        />
+      )}
     </div>
   );
 }

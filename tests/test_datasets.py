@@ -1,0 +1,251 @@
+import json
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from databroom_gui.projects import manifest as mf
+
+# What the GUI sends for "Standardize column names"
+CLEAN_NAMES = {"remove_empty": False, "snake_case": True, "remove_accents": False}
+SALES = "Order ID;Client Name;Amount\n1;Ana;10.5\n2;Luis;\n;;\n3;Eva;7\n"
+
+
+@pytest.fixture
+def data_dir(tmp_path):
+    folder = tmp_path / "data"
+    folder.mkdir()
+    (folder / "sales.csv").write_bytes(SALES.encode())
+    (folder / "notes.md").write_text("not data", encoding="utf-8")
+    (folder / "model.pkl").write_bytes(b"\x80\x04N.")
+    (folder / "broken.json").write_text("{not json", encoding="utf-8")
+    return folder
+
+
+@pytest.fixture
+def project(api, tmp_path):
+    body = api.post("/api/projects", json={"parent": str(tmp_path / "work"), "name": "Demo"}).json()
+    return Path(body["path"])
+
+
+def import_sales(api, data_dir, **extra):
+    return api.post("/api/datasets/import", json={"path": str(data_dir / "sales.csv"), "sep": ";", **extra})
+
+
+def read_manifest(folder) -> dict:
+    return json.loads((Path(folder) / mf.MANIFEST_NAME).read_text(encoding="utf-8"))
+
+
+# -- file browser ----------------------------------------------------------------
+
+def test_file_listing_shows_only_importable_files(api, data_dir):
+    body = api.get("/api/fs/folders", params={"path": str(data_dir), "files": "true"}).json()
+    assert [(f["name"], f["file_type"]) for f in body["files"]] == [("broken.json", "json"), ("sales.csv", "csv")]
+    assert body["files"][1]["size"] == len(SALES.encode())
+    assert api.get("/api/fs/folders", params={"path": str(data_dir)}).json()["files"] == []
+
+
+# -- import ----------------------------------------------------------------------
+
+def test_import_links_file_and_marks_project_dirty(api, project, data_dir):
+    state = import_sales(api, data_dir).json()
+    assert state["dirty"] is True
+    manifest = state["manifest"]
+    (dataset,) = manifest["datasets"]
+    assert dataset["name"] == "sales" and dataset["steps"] == []
+    assert manifest["ui"]["active_dataset"] == dataset["id"]
+    assert manifest["sources"][dataset["source"]] == {
+        "path": str((data_dir / "sales.csv").resolve()), "storage": "linked",
+        "file_type": "csv", "read_options": {"sep": ";"}}
+    assert list((project / "datasets").iterdir()) == []
+
+
+def test_import_copy_puts_file_in_project(api, project, data_dir):
+    import_sales(api, data_dir, copy=True)
+    state = import_sales(api, data_dir, copy=True).json()
+    sources = state["manifest"]["sources"]
+    assert sorted(s["path"] for s in sources.values()) == ["datasets/sales (2).csv", "datasets/sales.csv"]
+    assert all(s["storage"] == "copied" for s in sources.values())
+    assert [d["name"] for d in state["manifest"]["datasets"]] == ["sales", "sales (2)"]
+    assert (project / "datasets" / "sales (2).csv").read_bytes() == SALES.encode()
+
+
+@pytest.mark.parametrize("name, code, status", [
+    ("missing.csv", "not_found", 404),
+    ("notes.md", "unsupported_file", 400),
+    ("model.pkl", "unsupported_file", 400),
+    ("broken.json", "load_failed", 422),
+])
+def test_import_rejects_bad_files(api, project, data_dir, name, code, status):
+    response = api.post("/api/datasets/import", json={"path": str(data_dir / name), "copy": True})
+    assert response.status_code == status
+    assert response.json()["detail"]["code"] == code
+    assert api.get("/api/project").json()["manifest"]["datasets"] == []
+    assert list((project / "datasets").iterdir()) == []
+
+
+def test_import_rejects_options_that_do_not_apply(api, project, data_dir):
+    response = import_sales(api, data_dir, sheet="Hoja1")
+    assert response.json()["detail"]["code"] == "invalid_options"
+    response = api.post("/api/datasets/import", json={"path": str(data_dir / "sales.csv"), "sep": "x"})
+    assert response.json()["detail"]["code"] == "invalid_options"
+
+
+def test_import_needs_an_open_project(api, data_dir):
+    assert import_sales(api, data_dir).json()["detail"]["code"] == "no_project"
+
+
+def test_import_excel_sheet(api, project, tmp_path):
+    path = tmp_path / "book.xlsx"
+    with pd.ExcelWriter(path) as writer:
+        pd.DataFrame({"a": [1]}).to_excel(writer, sheet_name="First", index=False)
+        pd.DataFrame({"b": [2, 3]}).to_excel(writer, sheet_name="Second", index=False)
+    state = api.post("/api/datasets/import", json={"path": str(path), "sheet": "Second"}).json()
+    dataset_id = state["manifest"]["datasets"][0]["id"]
+    preview = api.get(f"/api/datasets/{dataset_id}/preview").json()
+    assert [c["name"] for c in preview["columns"]] == ["b"] and preview["rows"] == [[2], [3]]
+
+
+# -- preview -----------------------------------------------------------------------
+
+def test_preview_reports_shape_columns_and_limited_rows(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    preview = api.get(f"/api/datasets/{dataset_id}/preview", params={"limit": 2}).json()
+    assert preview["engine"] == "pandas"
+    assert (preview["total_rows"], preview["total_columns"], preview["shown_rows"]) == (4, 3, 2)
+    assert [(c["name"], c["missing"]) for c in preview["columns"]] == [
+        ("Order ID", 1), ("Client Name", 1), ("Amount", 2)]
+    assert preview["rows"] == [[1.0, "Ana", 10.5], [2.0, "Luis", None]]
+
+
+def test_preview_unknown_dataset(api, project):
+    assert api.get("/api/datasets/ds_nope/preview").status_code == 404
+
+
+# -- steps -------------------------------------------------------------------------
+
+def apply(api, dataset_id, function, **kwargs):
+    return api.post(f"/api/datasets/{dataset_id}/steps", json={"function": function, "kwargs": kwargs})
+
+
+def test_steps_run_in_core_and_are_recorded(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    assert apply(api, dataset_id, "clean_columns", **CLEAN_NAMES).status_code == 200
+    apply(api, dataset_id, "rename_columns", mapping={"client_name": "client"})
+    apply(api, dataset_id, "select_columns", columns=["amount"], mode="drop")
+    state = apply(api, dataset_id, "remove_empty_rows", threshold=0.5).json()
+
+    steps = state["manifest"]["datasets"][0]["steps"]
+    assert [s["function"] for s in steps] == [
+        "clean_columns", "rename_columns", "select_columns", "remove_empty_rows"]
+    assert all(s["id"].startswith("st_") and s["enabled"] is True for s in steps)
+    assert steps[1]["kwargs"] == {"mapping": {"client_name": "client"}}
+    assert steps[2]["kwargs"]["columns"] == ["amount"] and steps[2]["kwargs"]["mode"] == "drop"
+
+    preview = api.get(f"/api/datasets/{dataset_id}/preview").json()
+    assert [c["name"] for c in preview["columns"]] == ["order_id", "client"]
+    assert preview["total_rows"] == 3
+
+
+def test_failed_step_is_not_recorded(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    response = apply(api, dataset_id, "rename_columns", mapping={"nope": "x"})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "operation_failed"
+    assert "nope" in response.json()["detail"]["message"]
+    assert apply(api, dataset_id, "no_such_op").json()["detail"]["code"] == "unknown_operation"
+    assert api.get("/api/project").json()["manifest"]["datasets"][0]["steps"] == []
+
+
+def test_saved_project_replays_steps_when_reopened(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir, copy=True).json()["manifest"]["datasets"][0]["id"]
+    apply(api, dataset_id, "clean_columns", **CLEAN_NAMES)
+    apply(api, dataset_id, "remove_empty_rows", threshold=0.5)
+    api.post("/api/project/save")
+    saved = read_manifest(project)
+    assert [s["function"] for s in saved["datasets"][0]["steps"]] == ["clean_columns", "remove_empty_rows"]
+
+    api.post("/api/project/close", json={})
+    api.post("/api/projects/open", json={"path": str(project)})
+    preview = api.get(f"/api/datasets/{dataset_id}/preview").json()
+    assert [c["name"] for c in preview["columns"]] == ["order_id", "client_name", "amount"]
+    assert preview["total_rows"] == 3
+
+
+def test_disabled_steps_are_skipped_on_replay(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    apply(api, dataset_id, "clean_columns", **CLEAN_NAMES)
+    api.post("/api/project/save")
+    manifest = read_manifest(project)
+    manifest["datasets"][0]["steps"][0]["enabled"] = False
+    mf.write(project, manifest)
+    api.post("/api/project/close", json={})
+    api.post("/api/projects/open", json={"path": str(project)})
+    preview = api.get(f"/api/datasets/{dataset_id}/preview").json()
+    assert preview["columns"][0]["name"] == "Order ID"
+
+
+def test_missing_source_and_failing_replay_are_reported(api, project, data_dir):
+    dataset_id = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    apply(api, dataset_id, "rename_columns", mapping={"Amount": "total"})
+    api.post("/api/project/save")
+    api.post("/api/project/close", json={})
+
+    (data_dir / "sales.csv").write_text("Other;Cols\n1;2\n", encoding="utf-8")
+    api.post("/api/projects/open", json={"path": str(project)})
+    detail = api.get(f"/api/datasets/{dataset_id}/preview").json()["detail"]
+    assert detail["code"] == "replay_failed" and detail["message"].startswith("Step 1 (rename_columns)")
+
+    api.post("/api/project/close", json={})
+    (data_dir / "sales.csv").unlink()
+    api.post("/api/projects/open", json={"path": str(project)})
+    response = api.get(f"/api/datasets/{dataset_id}/preview")
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "source_missing", "message": "The source file was not found",
+        "path": str((data_dir / "sales.csv").resolve())}
+
+
+def test_quick_session_copies_survive_save_as(api, tmp_path, data_dir):
+    api.post("/api/projects/quick-session", json={})
+    dataset_id = import_sales(api, data_dir, copy=True).json()["manifest"]["datasets"][0]["id"]
+    state = api.post("/api/project/save-as", json={"parent": str(tmp_path / "work"), "name": "Saved"}).json()
+    folder = Path(state["path"])
+    assert (folder / "datasets" / "sales.csv").is_file()
+    api.post("/api/project/close", json={})
+    api.post("/api/projects/open", json={"path": str(folder)})
+    assert api.get(f"/api/datasets/{dataset_id}/preview").json()["total_rows"] == 4
+
+
+# -- selection and removal ---------------------------------------------------------------
+
+def test_select_dataset_does_not_mark_project_dirty(api, project, data_dir):
+    first = import_sales(api, data_dir).json()["manifest"]["datasets"][0]["id"]
+    import_sales(api, data_dir)
+    api.post("/api/project/save")
+    state = api.post("/api/project/active-dataset", json={"dataset_id": first}).json()
+    assert state["manifest"]["ui"]["active_dataset"] == first and state["dirty"] is False
+    assert api.post("/api/project/active-dataset", json={"dataset_id": "ds_x"}).status_code == 404
+
+
+def test_remove_dataset_keeps_files_and_drops_unused_source(api, project, data_dir):
+    state = import_sales(api, data_dir, copy=True).json()
+    first = state["manifest"]["datasets"][0]["id"]
+    second = import_sales(api, data_dir).json()["manifest"]["datasets"][1]["id"]
+    state = api.delete(f"/api/datasets/{second}").json()
+    assert [d["id"] for d in state["manifest"]["datasets"]] == [first]
+    assert state["manifest"]["ui"]["active_dataset"] == first
+    assert [s["storage"] for s in state["manifest"]["sources"].values()] == ["copied"]
+    state = api.delete(f"/api/datasets/{first}").json()
+    assert state["manifest"]["sources"] == {} and state["manifest"]["ui"]["active_dataset"] is None
+    assert (project / "datasets" / "sales.csv").is_file() and (data_dir / "sales.csv").is_file()
+
+
+def test_dataset_writes_need_client_header(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from databroom_gui.api.app import create_app
+
+    with TestClient(create_app(static_dir=tmp_path / "static"), base_url="http://127.0.0.1") as client:
+        assert client.delete("/api/datasets/ds_x").json()["detail"]["code"] == "forbidden_client"
+        assert client.post("/api/datasets/import", json={"path": "x"}).status_code == 403

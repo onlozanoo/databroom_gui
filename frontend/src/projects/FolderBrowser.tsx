@@ -1,9 +1,9 @@
-import { ArrowUp, FileText, Folder, FolderCheck, HardDrive, House, Library } from "lucide-react";
+import { ArrowUp, FileSpreadsheet, FileText, Folder, FolderCheck, HardDrive, House, Library } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useFolders } from "../api/projects";
-import type { FolderEntry, FolderListing } from "../api/types";
+import type { DataFileEntry, FolderEntry, FolderListing } from "../api/types";
 import { errorText } from "../i18n/errors";
 import buttons from "../ui/buttons.module.css";
 import forms from "../ui/forms.module.css";
@@ -19,18 +19,47 @@ interface FolderBrowserProps {
   /** Folder shown; null = the server default (projects folder or home). */
   path: string | null;
   onNavigate: (path: string) => void;
-  /** "project": project folders are selectable; "folder": every click navigates. */
-  mode: "project" | "folder";
+  /**
+   * "project": project folders are selectable; "folder": every click navigates;
+   * "file": importable data files are listed and selectable.
+   */
+  mode: "project" | "folder" | "file";
   selected?: string | null;
   onSelect?: (entry: FolderEntry | null) => void;
   /** Double click / Enter on a project folder. */
   onActivate?: (entry: FolderEntry) => void;
   onListing?: (listing: FolderListing) => void;
+  /** "file" mode: path of the selected file, selection and double click / Enter. */
+  selectedFile?: string | null;
+  onSelectFile?: (file: DataFileEntry | null) => void;
+  onActivateFile?: (file: DataFileEntry) => void;
 }
 
-export function FolderBrowser({ path, onNavigate, mode, selected, onSelect, onActivate, onListing }: FolderBrowserProps) {
-  const { t } = useTranslation();
-  const folders = useFolders(path);
+function formatSize(bytes: number, locale: string): string {
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: unit ? 1 : 0 }).format(value)} ${units[unit]}`;
+}
+
+export function FolderBrowser({
+  path,
+  onNavigate,
+  mode,
+  selected,
+  onSelect,
+  onActivate,
+  onListing,
+  selectedFile,
+  onSelectFile,
+  onActivateFile,
+}: FolderBrowserProps) {
+  const { t, i18n } = useTranslation();
+  const folders = useFolders(path, mode === "file");
   const listing = folders.data;
   const [typed, setTyped] = useState(path ?? "");
 
@@ -43,6 +72,7 @@ export function FolderBrowser({ path, onNavigate, mode, selected, onSelect, onAc
 
   const go = (target: string) => {
     onSelect?.(null);
+    onSelectFile?.(null);
     onNavigate(target);
   };
 
@@ -119,7 +149,10 @@ export function FolderBrowser({ path, onNavigate, mode, selected, onSelect, onAc
           {listing && (
             <>
               {listing.is_project && <p className={styles.notice}>{t("folders.currentIsProject")}</p>}
-              <ul className={styles.list} aria-label={t("folders.list", { path: listing.path })}>
+              <ul
+                className={styles.list}
+                aria-label={t(mode === "file" ? "folders.listFiles" : "folders.list", { path: listing.path })}
+              >
                 {listing.entries.map((entry) => {
                   const isSelected = selected === entry.path;
                   return (
@@ -148,8 +181,35 @@ export function FolderBrowser({ path, onNavigate, mode, selected, onSelect, onAc
                     </li>
                   );
                 })}
+                {mode === "file" &&
+                  listing.files.map((file) => {
+                    const isSelected = selectedFile === file.path;
+                    return (
+                      <li key={file.path}>
+                        <button
+                          type="button"
+                          className={isSelected ? `${styles.entry} ${styles.selected}` : styles.entry}
+                          aria-pressed={isSelected}
+                          onClick={() => onSelectFile?.(file)}
+                          onDoubleClick={() => onActivateFile?.(file)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && isSelected && onActivateFile) {
+                              event.preventDefault();
+                              onActivateFile(file);
+                            }
+                          }}
+                        >
+                          <FileSpreadsheet size={16} aria-hidden="true" />
+                          <span className={styles.name}>{file.name}</span>
+                          <span className={styles.size}>{formatSize(file.size, i18n.language)}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
               </ul>
-              {listing.entries.length === 0 && <p className={forms.hint}>{t("folders.empty")}</p>}
+              {listing.entries.length === 0 && (mode !== "file" || listing.files.length === 0) && (
+                <p className={forms.hint}>{t(mode === "file" ? "folders.emptyFiles" : "folders.empty")}</p>
+              )}
               {listing.truncated && <p className={forms.hint}>{t("folders.truncated")}</p>}
             </>
           )}

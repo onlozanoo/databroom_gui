@@ -45,12 +45,55 @@ export interface ProjectManifest {
   version: number;
   id: string;
   name: string;
-  datasets: { id: string; name?: string; source?: string | null; steps: unknown[] }[];
+  sources: Record<string, DataSource>;
+  datasets: DatasetEntry[];
   pipelines: { id: string; name?: string; path: string }[];
   scripts: { id?: string; name?: string; path: string }[];
   snapshots: { id?: string; name?: string; path: string }[];
   ui: { active_dataset?: string | null; active_module?: string | null };
   [key: string]: unknown;
+}
+
+export interface DataSource {
+  path: string;
+  storage: "linked" | "copied";
+  file_type?: string;
+  read_options?: Record<string, unknown>;
+}
+
+/** A history step: Core pipeline v2 fields plus GUI fields. */
+export interface Step {
+  id: string;
+  enabled: boolean;
+  function: string;
+  args: unknown[];
+  kwargs: Record<string, unknown>;
+}
+
+export interface DatasetEntry {
+  id: string;
+  name: string;
+  source?: string | null;
+  steps: Step[];
+}
+
+export type CellValue = string | number | boolean | null;
+
+export interface ColumnInfo {
+  name: string;
+  dtype: string;
+  missing: number;
+}
+
+/** GET /api/datasets/{id}/preview: the first rows of the current state and its full shape. */
+export interface DatasetPreview {
+  dataset_id: string;
+  engine: "pandas" | "polars";
+  total_rows: number;
+  total_columns: number;
+  shown_rows: number;
+  columns: ColumnInfo[];
+  rows: CellValue[][];
 }
 
 export interface ProjectState {
@@ -75,11 +118,20 @@ export interface FolderEntry {
   is_project: boolean;
 }
 
+export interface DataFileEntry {
+  name: string;
+  path: string;
+  file_type: string;
+  size: number;
+}
+
 export interface FolderListing {
   path: string;
   parent: string | null;
   is_project: boolean;
   entries: FolderEntry[];
+  /** Importable data files (only when listed with files=true). */
+  files: DataFileEntry[];
   truncated: boolean;
   roots: string[];
   shortcuts: { id: "home" | "documents" | "projects"; path: string }[];
