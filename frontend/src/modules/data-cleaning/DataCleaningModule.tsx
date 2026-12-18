@@ -1,10 +1,10 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, FileUp, History, LoaderCircle, Redo2, Undo2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, FileUp, History, LoaderCircle, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client";
-import { useActiveDataset, useDatasetPreview, useRedo, useUndo } from "../../api/datasets";
+import { useActiveDataset, useDatasetIssue, useDatasetPreview, useRedo, useUndo } from "../../api/datasets";
 import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import { errorText } from "../../i18n/errors";
@@ -12,8 +12,8 @@ import buttons from "../../ui/buttons.module.css";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./DataCleaningModule.module.css";
 import { DataTable } from "./DataTable";
-import { useHistoryView, useViewedStep } from "./history";
-import type { Operation } from "../../api/types";
+import { useHistoryView, useStepEditor, useViewedStep } from "./history";
+import type { DatasetEntry, Operation } from "../../api/types";
 import { OperationDialog } from "./OperationDialog";
 import { menuGroups, type MenuId } from "./operations/menus";
 
@@ -24,6 +24,37 @@ function isOwnShortcut(event: KeyboardEvent): boolean {
   const target = event.target as HTMLElement | null;
   if (target?.closest("input, textarea, select, [contenteditable=true]")) return true;
   return Boolean(document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]'));
+}
+
+/** The modal of a recorded step opened from the steps panel, on the columns of the state before it. */
+function EditStepDialog({ dataset, stepId, onClose }: { dataset: DatasetEntry; stepId: string; onClose: () => void }) {
+  const { t, i18n } = useTranslation();
+  const operations = useOperations(i18n.language);
+  const index = dataset.steps.findIndex((step) => step.id === stepId);
+  const step = index >= 0 ? dataset.steps[index] : undefined;
+  const before = useDatasetPreview(step ? dataset.id : null, index);
+  const operation = operations.data?.find((item) => item.name === step?.function);
+  useEffect(() => {
+    if (!step) onClose(); // removed or undone meanwhile
+  }, [step, onClose]);
+  if (!step || !operation) return null;
+  if (before.isError) {
+    return (
+      <p role="alert" className={styles.problem}>
+        {errorText(t, before.error)}
+      </p>
+    );
+  }
+  if (!before.isSuccess || (before.data.at ?? null) !== index) return null;
+  return (
+    <OperationDialog
+      operation={operation}
+      dataset={dataset}
+      columns={before.data.columns}
+      edit={{ step, index }}
+      onClose={onClose}
+    />
+  );
 }
 
 export function DataCleaningModule() {
@@ -38,10 +69,15 @@ export function DataCleaningModule() {
   const redo = useRedo();
   const show = useWorkspaceDialogs((state) => state.show);
   const [operation, setOperation] = useState<Operation | null>(null);
+  const editing = useStepEditor((state) => state.editing);
+  const closeEditor = useStepEditor((state) => state.close);
+  const issue = useDatasetIssue(dataset);
 
   const viewing = viewed !== null;
   const busy = undo.isPending || redo.isPending;
-  const canUndo = Boolean(dataset && dataset.steps.length > 0 && !viewing && !busy);
+  // with no change remembered (a reopened project), undo removes the last step
+  const undoable = (project.data?.undo?.[dataset?.id ?? ""] ?? 0) > 0 || Boolean(dataset?.steps.length);
+  const canUndo = Boolean(dataset && undoable && !viewing && !busy);
   const canRedo = Boolean(dataset && (project.data?.redo?.[dataset.id] ?? 0) > 0 && !viewing && !busy);
   const runUndo = () => dataset && canUndo && void undo.run(dataset.id).catch(() => undefined);
   const runRedo = () => dataset && canRedo && void redo.run(dataset.id).catch(() => undefined);
@@ -79,6 +115,11 @@ export function DataCleaningModule() {
   }
 
   const ready = preview.isSuccess && preview.data.dataset_id === dataset.id && (preview.data.at ?? null) === viewed;
+  // a failing step: no new step can go after it (the steps panel offers to fix it)
+  const blocked = issue !== null;
+  const failingTitle = issue
+    ? (operations.data?.find((item) => item.name === issue.function)?.title ?? issue.function)
+    : "";
   const historyError = undo.error ?? redo.error;
 
   return (
@@ -121,7 +162,7 @@ export function DataCleaningModule() {
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
                   className={styles.menuItem}
-                  disabled={!ready || viewing}
+                  disabled={!ready || viewing || blocked}
                   onSelect={() => show({ kind: "applyPipeline", datasetId: dataset.id })}
                 >
                   {t("modules.dataCleaning.importPipeline")}
@@ -133,7 +174,10 @@ export function DataCleaningModule() {
             const groups = menuGroups(menu, operations.data ?? []);
             return (
               <DropdownMenu.Root key={menu}>
-                <DropdownMenu.Trigger className={styles.menuTrigger} disabled={!ready || viewing || groups.length === 0}>
+                <DropdownMenu.Trigger
+                  className={styles.menuTrigger}
+                  disabled={!ready || viewing || blocked || groups.length === 0}
+                >
                   {t(`modules.dataCleaning.menu_${menu}`)}
                   <ChevronDown size={14} aria-hidden="true" />
                 </DropdownMenu.Trigger>
@@ -201,6 +245,18 @@ export function DataCleaningModule() {
           </button>
         </div>
       )}
+      {issue && (
+        <div className={styles.issueBanner} role="alert">
+          <p className={styles.issueBannerTitle}>
+            <AlertTriangle size={16} aria-hidden="true" />
+            {t("steps.issueTitle", { n: issue.index + 1, title: failingTitle })}
+          </p>
+          <p className={styles.issueBannerBody}>
+            <span className={styles.issueBannerMessage}>{issue.message}</span>
+          </p>
+          <p className={styles.issueBannerBody}>{t("steps.issueHint", { n: issue.index })}</p>
+        </div>
+      )}
       {historyError && (
         <p role="alert" className={styles.problem}>
           {errorText(t, historyError)}
@@ -222,7 +278,10 @@ export function DataCleaningModule() {
       )}
       {ready && <DataTable key={dataset.id} preview={preview.data} revision={preview.dataUpdatedAt} />}
 
-      {operation && ready && !viewing && (
+      {editing && editing.datasetId === dataset.id && (
+        <EditStepDialog dataset={dataset} stepId={editing.stepId} onClose={closeEditor} />
+      )}
+      {operation && ready && !viewing && !blocked && (
         <OperationDialog
           operation={operation}
           dataset={dataset}

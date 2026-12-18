@@ -246,7 +246,6 @@
 
 .disabled {
   opacity: 0.6;
-  text-decoration: line-through;
 }
 
 .check {
@@ -276,4 +275,161 @@
   margin-top: var(--space-1) !important;
   font: var(--text-mono);
   word-break: break-all;
+}
+
+/* Steps panel (GUI 0.3): drag handle, step button and actions menu on one row */
+.stepRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stepRow .stepButton {
+  flex: 1;
+}
+
+.sortableStep {
+  position: relative;
+  border-radius: var(--radius-cell);
+  background: var(--surface);
+}
+
+.dragging {
+  z-index: 1;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.18);
+}
+
+.dragHandle,
+.stepMenuTrigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-cell);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.dragHandle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.dragging .dragHandle {
+  cursor: grabbing;
+}
+
+.dragHandle:hover,
+.stepMenuTrigger:hover,
+.stepMenuTrigger[data-state="open"] {
+  background: var(--surface-alt);
+  color: var(--ink);
+}
+
+.dragHandle:focus-visible,
+.stepMenuTrigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.dragHandle:disabled,
+.stepMenuTrigger:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* A disabled step: struck-through name, plus a visible label (not only the style) */
+.disabled .stepName,
+.disabled .stepDetail {
+  text-decoration: line-through;
+}
+
+.stepFlag {
+  display: block;
+  color: var(--muted);
+  font: var(--text-label);
+  text-transform: lowercase;
+}
+
+/* The failing step (D2): icon + label + message, not colour alone */
+.failing > .stepRow .stepButton {
+  border-color: var(--error);
+}
+
+.issueIcon {
+  margin-right: 4px;
+  color: var(--error);
+  vertical-align: -1px;
+}
+
+.issueText {
+  margin: 2px 0 var(--space-1) 24px;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.issueLabel {
+  color: var(--error);
+  font-weight: 700;
+}
+
+.stepsStatus,
+.stepsError {
+  margin: var(--space-2) 0 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.stepsStatus {
+  color: var(--muted);
+}
+
+.stepsError {
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+/* Banner over the table while a step fails */
+.issueBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--error);
+  border-radius: var(--radius-cell);
+  background: var(--surface-alt);
+}
+
+.issueBannerTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  font: var(--text-body-strong);
+}
+
+.issueBannerTitle svg {
+  color: var(--error);
+}
+
+.issueBannerBody {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.issueBannerMessage {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
 }

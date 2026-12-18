@@ -112,6 +112,35 @@ export interface DatasetPreview {
   at?: number | null;
   /** Steps of the dataset's history. */
   steps?: number;
+  /** The first failing step when known; the data shown is then the state before it. */
+  issue?: StepIssue | null;
+}
+
+/** A step of the history that fails when the history runs: it is kept, and the state before it is shown. */
+export interface StepIssue {
+  /** 0-based position in the dataset's steps. */
+  index: number;
+  function: string;
+  /** Core's message (English). */
+  message: string;
+}
+
+/** How one step behaves when the steps run on a sample (Core ``check_steps``). */
+export interface StepCheck {
+  index: number;
+  function: string | null;
+  status: "ok" | "error" | "disabled" | "not_run";
+  message: string | null;
+  columns: { name: string; dtype: string }[] | null;
+}
+
+export interface StepsCheck {
+  ok: boolean;
+  first_error: number | null;
+  total_rows: number;
+  sample_rows: number;
+  sampled: boolean;
+  steps: StepCheck[];
 }
 
 /**
@@ -133,7 +162,15 @@ export interface StepPreviewResult {
   result_columns: number;
   columns: ColumnInfo[];
   rows: CellValue[][];
+  /** Editing or inserting: the step's position (null when appending). */
+  at?: number | null;
+  mode?: StepTarget["mode"];
+  /** Editing or inserting: how the steps from ``at`` on behave with the change (on the same sample). */
+  later?: StepsCheck;
 }
+
+/** Where a step goes: a new last step, new parameters for the step at ``at``, or a new step at ``at``. */
+export type StepTarget = { mode: "append" } | { mode: "edit"; at: number } | { mode: "insert"; at: number };
 
 /** A window of rows of a dataset's current state (``GET /datasets/{id}/rows``). */
 export interface RowWindow {
@@ -149,8 +186,12 @@ export interface ProjectState {
   dirty: boolean;
   summary: ProjectSummary;
   manifest: ProjectManifest;
-  /** Undone steps that can be redone, per dataset id (this app session only). */
+  /** History changes that can be undone, per dataset id (this app session only). */
+  undo?: Record<string, number>;
+  /** Undone changes that can be redone, per dataset id (this app session only). */
   redo?: Record<string, number>;
+  /** Datasets whose state is built: their failing step, or null. */
+  issues?: Record<string, StepIssue | null>;
 }
 
 export interface RecentProject {

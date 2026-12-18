@@ -33,7 +33,7 @@ export async function getJson<T>(path: string): Promise<T> {
 }
 
 export async function sendJson<T>(
-  method: "POST" | "PATCH" | "DELETE",
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body: unknown = {},
   signal?: AbortSignal,

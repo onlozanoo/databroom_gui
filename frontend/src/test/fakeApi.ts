@@ -1,7 +1,9 @@
 import { vi } from "vitest";
 
 import { OPERATIONS } from "./operations";
-import type { DatasetPreview, FolderListing, ProjectState, RecentProject } from "../api/types";
+import type { DatasetPreview, FolderListing, ProjectState, RecentProject, StepIssue } from "../api/types";
+
+type Steps = ProjectState["manifest"]["datasets"][0]["steps"];
 
 export const HEALTH = { status: "ok", gui_version: "0.1.0.dev0", core_version: "0.6.0", languages: { en: "English", es: "Español" } };
 
@@ -52,8 +54,11 @@ interface FakeState {
   recent: RecentProject[];
   folders: Record<string, FolderListing>;
   calls: { method: string; url: string; body: unknown }[];
-  /** Undone steps per dataset id. */
-  redo: Record<string, ProjectState["manifest"]["datasets"][0]["steps"]>;
+  /** Earlier / undone step lists per dataset id (any history change can be undone). */
+  undo: Record<string, Steps[]>;
+  redo: Record<string, Steps[]>;
+  /** Failing step per dataset id (Core reports it when the history runs). */
+  issues: Record<string, StepIssue | null>;
   nextStep: number;
   /** Pipeline and data files written so far (full paths). */
   written: string[];
@@ -77,13 +82,28 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       ]),
     },
     calls: [],
+    undo: {},
     redo: {},
+    issues: {},
     nextStep: 100,
     written: [],
     ...initial,
   };
-  const redoCounts = () =>
-    Object.fromEntries(Object.entries(state.redo).filter(([, steps]) => steps.length).map(([key, steps]) => [key, steps.length]));
+  const counts = (stacks: Record<string, Steps[]>) =>
+    Object.fromEntries(Object.entries(stacks).filter(([, lists]) => lists.length).map(([key, lists]) => [key, lists.length]));
+  const redoCounts = () => counts(state.redo);
+  const copySteps = (steps: Steps): Steps => steps.map((step) => ({ ...step, kwargs: { ...step.kwargs } }));
+  /** A history change: the previous steps can be undone, and what was undone is dropped. */
+  const remember = (id: string, steps: Steps) => {
+    (state.undo[id] ??= []).push(copySteps(steps));
+    state.redo[id] = [];
+  };
+  const changed = () => {
+    state.project = {
+      ...state.project!, dirty: true, undo: counts(state.undo), redo: redoCounts(), issues: { ...state.issues },
+    };
+    return json(state.project);
+  };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const fail = (code: string, status = 400) => json({ detail: { code, message: code, path: null } }, status);
 
@@ -99,12 +119,15 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       }
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
-      const datasetRoute = path.match(/^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export)?$/);
+      const datasetRoute = path.match(
+        /^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/steps\/[^/]+(?:\/move)?)?$/,
+      );
       if (datasetRoute && manifest && !["import", "import-preview"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
         const dataset = manifest.datasets.find((item) => item.id === id);
         if (!dataset) return fail("dataset_not_found", 404);
-        const route = `${method} ${datasetRoute[2] ?? ""}`;
+        const stepRoute = datasetRoute[2]?.match(/^\/steps\/([^/]+)(\/move)?$/);
+        const route = stepRoute ? `${method} /steps/:id${stepRoute[2] ?? ""}` : `${method} ${datasetRoute[2] ?? ""}`;
         if (route === "GET /preview") {
           const preview = state.previews[id];
           if (!preview) {
@@ -113,11 +136,12 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           // an earlier state (?at=k) has 1 000 more rows per step not included
           const at = new URLSearchParams(query ?? "").get("at");
           const steps = dataset.steps.length;
+          const issue = state.issues[id] ?? null;
           if (at !== null && Number(at) < steps) {
             const total = preview.total_rows + (steps - Number(at)) * 1000;
-            return json({ ...preview, total_rows: total, at: Number(at), steps });
+            return json({ ...preview, total_rows: total, at: Number(at), steps, issue: issue && issue.index < Number(at) ? issue : null });
           }
-          return json({ ...preview, at: null, steps });
+          return json({ ...preview, at: null, steps, issue });
         }
         if (route === "GET /rows") {
           const preview = state.previews[id];
@@ -136,43 +160,91 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           if (Object.values(mapping).includes("fail")) {
             return json({ detail: { code: "preview_failed", message: "Core said no", path: null } }, 422);
           }
+          if (state.issues[id] && (body.mode ?? "append") === "append") return fail("step_failing", 409);
           const sample = Math.min(1000, preview.total_rows);
           const rowLocal = body.function !== "sort_rows";
           const rows = Array.from({ length: 100 }, (_, i) => [i + 1, (i + 1) * 10.5].slice(0, preview.columns.length));
-          return json({
+          const result = {
             dataset_id: id, function: body.function, total_rows: preview.total_rows, sample_rows: sample,
             sampled: sample < preview.total_rows, row_local: rowLocal, approximate: !rowLocal,
             result_rows: sample, result_columns: preview.columns.length,
             columns: preview.columns.map((column) => ({ ...column, name: mapping[column.name] ?? column.name })),
-            rows,
-          });
+            rows, at: body.at ?? null, mode: body.mode ?? "append",
+          };
+          if (body.mode === "edit" || body.mode === "insert") {
+            // the steps from ``at`` on; a mapping value "breaks" makes the next one fail
+            const at = body.at as number;
+            const total = dataset.steps.length + (body.mode === "insert" ? 1 : 0);
+            const breaks = Object.values(mapping).includes("breaks");
+            const later = Array.from({ length: total - at }, (_, i) => {
+              const index = at + i;
+              const status = breaks && index === at + 1 ? "error" : breaks && index > at + 1 ? "not_run" : "ok";
+              const step = body.mode === "insert" ? (index === at ? body : dataset.steps[index - 1]) : dataset.steps[index];
+              return { index, function: index === at ? body.function : step?.function ?? null, status,
+                message: status === "error" ? "Columns not found: ['amount']" : null, columns: null };
+            });
+            const firstError = later.find((check) => check.status === "error")?.index ?? null;
+            return json({ ...result, later: { ok: firstError === null, first_error: firstError, total_rows: preview.total_rows,
+              sample_rows: sample, sampled: sample < preview.total_rows, steps: later } });
+          }
+          return json(result);
         }
         if (route === "POST /steps") {
           const mapping = body.kwargs.mapping as Record<string, string> | undefined;
           if (mapping && Object.values(mapping).includes("fail")) {
             return json({ detail: { code: "operation_failed", message: "Core said no", path: null } }, 422);
           }
-          dataset.steps.push({ id: `st_${state.nextStep++}`, enabled: true, function: body.function, args: [], kwargs: body.kwargs });
-          state.redo[id] = [];
-          state.project = { ...state.project!, redo: redoCounts() };
+          const index = body.index ?? dataset.steps.length;
+          if (state.issues[id] && index > state.issues[id]!.index) return fail("step_failing", 409);
+          remember(id, dataset.steps);
+          dataset.steps.splice(index, 0, { id: `st_${state.nextStep++}`, enabled: true, function: body.function, args: [], kwargs: body.kwargs });
           if (mapping) {
             const preview = state.previews[id];
             preview.columns = preview.columns.map((column) => ({ ...column, name: mapping[column.name] ?? column.name }));
           }
-          state.project = { ...state.project!, dirty: true };
-          return json(state.project);
+          return changed();
         }
         if (route === "POST /undo" || route === "POST /redo") {
-          const stack = (state.redo[id] ??= []);
-          if (route === "POST /undo") {
-            if (!dataset.steps.length) return fail("nothing_to_undo", 409);
-            stack.push(dataset.steps.pop()!);
-          } else {
-            if (!stack.length) return fail("nothing_to_redo", 409);
-            dataset.steps.push(stack.pop()!);
+          const [from, to] = route === "POST /undo" ? [state.undo, state.redo] : [state.redo, state.undo];
+          const stack = (from[id] ??= []);
+          let next: Steps;
+          if (stack.length) next = stack.pop()!;
+          else if (route === "POST /undo" && dataset.steps.length) next = copySteps(dataset.steps.slice(0, -1));
+          else return fail(route === "POST /undo" ? "nothing_to_undo" : "nothing_to_redo", 409);
+          (to[id] ??= []).push(copySteps(dataset.steps));
+          dataset.steps = next;
+          state.issues[id] = null;
+          return changed();
+        }
+        if (stepRoute) {
+          // edit / enable / move / remove one step (Core history); the fake keeps the data as it is
+          const index = dataset.steps.findIndex((step) => step.id === decodeURIComponent(stepRoute[1]));
+          if (index < 0) return fail("step_not_found", 404);
+          const issue = state.issues[id];
+          const steps = copySteps(dataset.steps);
+          if (route === "PUT /steps/:id") {
+            if (issue && index > issue.index) return fail("step_failing", 409);
+            const mapping = (body.kwargs.mapping ?? {}) as Record<string, string>;
+            if (Object.values(mapping).includes("fail")) {
+              return json({ detail: { code: "operation_failed", message: "Core said no", path: null } }, 422);
+            }
+            steps[index] = { ...steps[index], function: body.function, kwargs: body.kwargs };
+            state.issues[id] = Object.values(mapping).includes("breaks")
+              ? { index: index + 1, function: steps[index + 1]?.function ?? "?", message: "Columns not found: ['amount']" }
+              : issue && issue.index === index ? null : issue ?? null;
+          } else if (route === "PATCH /steps/:id") {
+            steps[index] = { ...steps[index], enabled: body.enabled };
+            if (issue && issue.index === index && !body.enabled) state.issues[id] = null;
+          } else if (route === "POST /steps/:id/move") {
+            if (body.to < 0 || body.to >= steps.length) return fail("invalid_step_edit", 422);
+            steps.splice(body.to, 0, steps.splice(index, 1)[0]);
+          } else if (route === "DELETE /steps/:id") {
+            steps.splice(index, 1);
+            if (issue && issue.index === index) state.issues[id] = null;
           }
-          state.project = { ...state.project!, dirty: true, redo: redoCounts() };
-          return json(state.project);
+          remember(id, dataset.steps);
+          dataset.steps = steps;
+          return changed();
         }
         if (route === "POST /export") {
           // Core writes <folder>\<name>.<format>; a source file is protected, an existing file needs overwrite
@@ -207,7 +279,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         case "GET /api/operations":
           return json(OPERATIONS);
         case "GET /api/project":
-          return json(state.project);
+          // like the backend: failing steps of the datasets already built
+          return json(state.project && Object.keys(state.issues).length ? { ...state.project, issues: { ...state.issues } } : state.project);
         case "GET /api/projects/recent":
           return json(state.recent);
         case "GET /api/fs/folders": {

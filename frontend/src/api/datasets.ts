@@ -2,8 +2,17 @@ import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } f
 import { useEffect, useState } from "react";
 
 import { getJson, sendJson } from "./client";
-import { datasetsKey, useProject, useProjectMutation } from "./projects";
-import type { CellValue, DatasetEntry, DatasetPreview, ProjectState, RowWindow, StepPreviewResult } from "./types";
+import { datasetsKey, projectKey, useProject, useProjectMutation } from "./projects";
+import type {
+  CellValue,
+  DatasetEntry,
+  DatasetPreview,
+  ProjectState,
+  RowWindow,
+  StepIssue,
+  StepPreviewResult,
+  StepTarget,
+} from "./types";
 
 /** Rows per request of the virtualized table; the preview carries the first window. */
 export const PAGE_ROWS = 200;
@@ -26,12 +35,27 @@ export function useActiveDataset(): DatasetEntry | null {
   return manifest.datasets.find((dataset) => dataset.id === wanted) ?? manifest.datasets[0];
 }
 
-/** First rows and shape of the dataset's current state, or of the state after ``at`` steps (read-only view). */
+/**
+ * First rows and shape of the dataset's current state, or of the state after ``at`` steps (read-only view).
+ * What the answer says about a failing step is copied into the project state (``issues``), where the rest of
+ * the interface reads it.
+ */
 export function useDatasetPreview(datasetId: string | null | undefined, at: number | null = null) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: [...previewKey(datasetId ?? "none"), at ?? "current"] as const,
-    queryFn: () =>
-      getJson<DatasetPreview>(`/datasets/${encodeURIComponent(datasetId!)}/preview?limit=${PAGE_ROWS}${atParam(at)}`),
+    queryFn: async () => {
+      const data = await getJson<DatasetPreview>(
+        `/datasets/${encodeURIComponent(datasetId!)}/preview?limit=${PAGE_ROWS}${atParam(at)}`,
+      );
+      // the current state tells whether the history runs; an earlier one only reports a failure before it
+      if (data.issue !== undefined && (data.issue || (data.at ?? null) === null)) {
+        queryClient.setQueryData<ProjectState | null>(projectKey, (project) =>
+          project ? { ...project, issues: { ...project.issues, [data.dataset_id]: data.issue ?? null } } : project,
+        );
+      }
+      return data;
+    },
     enabled: Boolean(datasetId),
     staleTime: Infinity, // changes only through the mutations below, which refresh it
     retry: false,
@@ -93,24 +117,36 @@ export function useRowPages(preview: DatasetPreview, revision: number, first: nu
   };
 }
 
+/** Identity of a dataset's history: changes with any step change (new, edited, moved, enabled...). */
+export function historyRevision(dataset: DatasetEntry): string {
+  return JSON.stringify(dataset.steps.map((step) => [step.id, step.enabled, step.function, step.args, step.kwargs]));
+}
+
 /**
- * Effect of ``function(**kwargs)`` on the first rows of the dataset (Core runs it on a sample; nothing
- * changes). ``kwargs`` null = the form is not valid yet, nothing is requested. Requests wait until the
- * parameters settle; the result is keyed by dataset state and parameters, so a late answer for older
+ * Effect of ``function(**kwargs)`` on the first rows of a state of the dataset (Core runs it on a sample;
+ * nothing changes): the current state for a new step (``target`` append, the default), the state before the
+ * step being edited, or the state where a step is inserted (then the answer also checks the following steps).
+ * ``kwargs`` null = the form is not valid yet, nothing is requested. Requests wait until the parameters
+ * settle; the result is keyed by dataset history, target and parameters, so a late answer for older
  * parameters is never shown (and its request is aborted). While a new answer loads the previous one stays
  * visible with ``isPlaceholderData`` set.
  */
-export function useStepPreview(dataset: DatasetEntry, fn: string, kwargs: Record<string, unknown> | null) {
+export function useStepPreview(
+  dataset: DatasetEntry,
+  fn: string,
+  kwargs: Record<string, unknown> | null,
+  target: StepTarget = { mode: "append" },
+) {
   const wanted = kwargs ? JSON.stringify(kwargs) : null;
   const settled = useSettled(wanted, STEP_PREVIEW_DELAY_MS);
-  const revision = `${dataset.steps.length}:${dataset.steps.at(-1)?.id ?? ""}`;
+  const revision = historyRevision(dataset);
   const query = useQuery({
-    queryKey: [...datasetsKey, dataset.id, "preview-step", revision, fn, settled] as const,
+    queryKey: [...datasetsKey, dataset.id, "preview-step", revision, target, fn, settled] as const,
     queryFn: ({ signal }) =>
       sendJson<StepPreviewResult>(
         "POST",
         `/datasets/${encodeURIComponent(dataset.id)}/preview-step`,
-        { function: fn, kwargs: JSON.parse(settled!) },
+        { function: fn, kwargs: JSON.parse(settled!), ...(target.mode === "append" ? {} : target) },
         signal,
       ),
     enabled: settled !== null && settled === wanted,
@@ -189,6 +225,8 @@ export interface StepVariables {
   datasetId: string;
   function: string;
   kwargs: Record<string, unknown>;
+  /** Insert at this position (0-based); omitted = a new last step. */
+  index?: number;
 }
 
 /** Runs a Core operation on a dataset; on success its preview is fetched again. */
@@ -207,7 +245,7 @@ export function useApplyStep() {
   };
 }
 
-/** Undo (remove the last step, kept to be redone) or redo it; the dataset's tables are fetched again. */
+/** Undo the last history change (kept to be redone) or redo it; the dataset's tables are fetched again. */
 function useHistoryAction(action: "undo" | "redo") {
   const queryClient = useQueryClient();
   const mutation = useProjectMutation((datasetId: string) =>
@@ -225,6 +263,47 @@ function useHistoryAction(action: "undo" | "redo") {
 
 export const useUndo = () => useHistoryAction("undo");
 export const useRedo = () => useHistoryAction("redo");
+
+/** A change to one step of a dataset's history (Core ``history``); the backend runs the steps again. */
+export type StepChange =
+  | { kind: "edit"; datasetId: string; stepId: string; function: string; kwargs: Record<string, unknown> }
+  | { kind: "enable"; datasetId: string; stepId: string; enabled: boolean }
+  | { kind: "move"; datasetId: string; stepId: string; to: number }
+  | { kind: "remove"; datasetId: string; stepId: string };
+
+function sendStepChange(change: StepChange): Promise<ProjectState> {
+  const url = `/datasets/${encodeURIComponent(change.datasetId)}/steps/${encodeURIComponent(change.stepId)}`;
+  switch (change.kind) {
+    case "edit":
+      return sendJson<ProjectState>("PUT", url, { function: change.function, kwargs: change.kwargs });
+    case "enable":
+      return sendJson<ProjectState>("PATCH", url, { enabled: change.enabled });
+    case "move":
+      return sendJson<ProjectState>("POST", `${url}/move`, { to: change.to });
+    case "remove":
+      return sendJson<ProjectState>("DELETE", url);
+  }
+}
+
+/** Edits, enables / disables, moves or removes a step; the dataset's tables are fetched again. */
+export function useStepChange() {
+  const queryClient = useQueryClient();
+  const mutation = useProjectMutation(sendStepChange);
+  return {
+    ...mutation,
+    change: async (change: StepChange) => {
+      const state = await mutation.mutateAsync(change);
+      await queryClient.invalidateQueries({ queryKey: previewKey(change.datasetId) });
+      return state;
+    },
+  };
+}
+
+/** The dataset's failing step, if any (known once the backend has built the dataset). */
+export function useDatasetIssue(dataset: DatasetEntry | null | undefined): StepIssue | null {
+  const project = useProject();
+  return (dataset && project.data?.issues?.[dataset.id]) || null;
+}
 
 export function useRemoveDataset() {
   const queryClient = useQueryClient();

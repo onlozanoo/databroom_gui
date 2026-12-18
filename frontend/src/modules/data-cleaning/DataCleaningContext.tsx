@@ -1,12 +1,34 @@
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type Announcements,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { AlertTriangle, GripVertical, MoreHorizontal } from "lucide-react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useActiveDataset } from "../../api/datasets";
+import { useActiveDataset, useDatasetIssue, useStepChange, type StepChange } from "../../api/datasets";
 import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
-import type { Step } from "../../api/types";
+import type { DatasetEntry, Operation, Step, StepIssue } from "../../api/types";
+import { errorText } from "../../i18n/errors";
 import panel from "../../shell/SidePanel.module.css";
 import styles from "./DataCleaningModule.module.css";
-import { useHistoryView, useViewedStep } from "./history";
+import { useHistoryView, useStepEditor, useViewedStep } from "./history";
+import { isEditable } from "./operations/form";
 
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
@@ -29,18 +51,164 @@ export function stepDetail(step: Step): string {
   return entries.map(([key, value]) => `${key}: ${formatValue(value)}`).join(" · ");
 }
 
+interface StepRowProps {
+  dataset: DatasetEntry;
+  step: Step;
+  index: number;
+  title: string;
+  operation: Operation | undefined;
+  shown: number;
+  issue: StepIssue | null;
+  busy: boolean;
+  onChange: (change: StepChange) => void;
+}
+
+/** One step of the list: drag handle, the button that shows the state after it, and its actions menu. */
+function StepRow({ dataset, step, index, title, operation, shown, issue, busy, onChange }: StepRowProps) {
+  const { t } = useTranslation();
+  const show = useHistoryView((state) => state.show);
+  const edit = useStepEditor((state) => state.edit);
+  const sortable = useSortable({ id: step.id, disabled: busy });
+  const position = index + 1;
+  const count = dataset.steps.length;
+  const detail = stepDetail(step);
+  const failing = issue?.index === index;
+  const notRun = issue !== null && index > issue.index;
+  const editable = isEditable(step, operation) && !notRun;
+  const base = { datasetId: dataset.id, stepId: step.id };
+
+  const className = [
+    styles.step,
+    styles.sortableStep,
+    !step.enabled && styles.disabled,
+    position > shown && !failing && styles.later,
+    failing && styles.failing,
+    sortable.isDragging && styles.dragging,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <li
+      ref={sortable.setNodeRef}
+      className={className}
+      style={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }}
+      data-step-id={step.id}
+    >
+      <div className={styles.stepRow}>
+        <button
+          type="button"
+          className={styles.dragHandle}
+          aria-label={t("steps.move", { n: position, title })}
+          title={t("steps.moveHint")}
+          disabled={busy}
+          {...sortable.attributes}
+          {...sortable.listeners}
+        >
+          <GripVertical size={14} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={styles.stepButton}
+          aria-current={shown === position ? "step" : undefined}
+          title={t("modules.dataCleaning.viewStep")}
+          // the failing step and the ones after it did not run: their state is the one before the failure
+          onClick={() => show(dataset, issue && index >= issue.index ? issue.index : position)}
+        >
+          <span className={styles.stepName}>
+            {failing && <AlertTriangle size={12} className={styles.issueIcon} aria-hidden="true" />}
+            {title}
+          </span>
+          {detail && (
+            <span className={styles.stepDetail} title={detail}>
+              {detail}
+            </span>
+          )}
+          {!step.enabled && <span className={styles.stepFlag}>{t("steps.disabledFlag")}</span>}
+          {notRun && <span className={styles.stepFlag}>{t("steps.notRun")}</span>}
+        </button>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger
+            className={styles.stepMenuTrigger}
+            aria-label={t("steps.actions", { n: position, title })}
+            title={t("steps.actionsHint")}
+            disabled={busy}
+          >
+            <MoreHorizontal size={14} aria-hidden="true" />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className={styles.menu} align="start" side="right" sideOffset={4}>
+              <DropdownMenu.Item
+                className={styles.menuItem}
+                disabled={!editable}
+                title={editable ? undefined : t(notRun ? "steps.editAfterIssue" : "steps.notEditable")}
+                onSelect={() => edit(dataset.id, step.id)}
+              >
+                {t("steps.edit")}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={styles.menuItem}
+                onSelect={() => onChange({ kind: "enable", ...base, enabled: !step.enabled })}
+              >
+                {t(step.enabled ? "steps.disable" : "steps.enable")}
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className={styles.menuSeparator} />
+              <DropdownMenu.Item
+                className={styles.menuItem}
+                disabled={index === 0}
+                onSelect={() => onChange({ kind: "move", ...base, to: index - 1 })}
+              >
+                {t("steps.up")}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={styles.menuItem}
+                disabled={index === count - 1}
+                onSelect={() => onChange({ kind: "move", ...base, to: index + 1 })}
+              >
+                {t("steps.down")}
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className={styles.menuSeparator} />
+              <DropdownMenu.Item className={styles.menuItem} onSelect={() => onChange({ kind: "remove", ...base })}>
+                {t("steps.remove")}
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      </div>
+      {failing && (
+        <p className={styles.issueText}>
+          <span className={styles.issueLabel}>{t("steps.fails")}</span> {issue.message}
+        </p>
+      )}
+    </li>
+  );
+}
+
 /**
  * Steps of the active dataset (contextual section of the side panel), numbered from 0 (the source).
- * Clicking one shows the state after it, read-only; clicking the last one goes back to the end.
+ * Clicking one shows the state after it, read-only; clicking the last one goes back to the end. Each step
+ * can be edited, disabled, moved (drag, keyboard or Up / Down) or removed; every change can be undone.
+ * A step that fails is kept and marked, with the steps after it shown as not run (decision D2).
  */
 export function DataCleaningContext() {
   const { t, i18n } = useTranslation();
   const project = useProject();
   const operations = useOperations(i18n.language);
-  const titles = new Map((operations.data ?? []).map((operation) => [operation.name, operation.title]));
+  const byName = useMemo(
+    () => new Map((operations.data ?? []).map((operation) => [operation.name, operation])),
+    [operations.data],
+  );
   const dataset = useActiveDataset();
   const viewed = useViewedStep(dataset);
   const show = useHistoryView((state) => state.show);
+  const issue = useDatasetIssue(dataset);
+  const stepChange = useStepChange();
+  // While a move is being sent, the list keeps the order it was dropped in
+  const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const source = dataset?.source ? project.data?.manifest.sources[dataset.source] : undefined;
 
   if (!dataset) {
@@ -54,56 +222,105 @@ export function DataCleaningContext() {
     );
   }
 
-  const shown = viewed ?? dataset.steps.length;
-  const itemClass = (index: number, enabled = true) =>
-    [styles.step, !enabled && styles.disabled, index > shown && styles.later].filter(Boolean).join(" ");
+  const titleOf = (step: Step | undefined) => (step ? (byName.get(step.function)?.title ?? step.function) : "");
+  const stepsById = new Map(dataset.steps.map((step) => [step.id, step]));
+  const ordered =
+    pendingOrder && pendingOrder.length === dataset.steps.length && pendingOrder.every((id) => stepsById.has(id))
+      ? pendingOrder.map((id) => stepsById.get(id)!)
+      : dataset.steps;
+  const ids = ordered.map((step) => step.id);
+  // the state in the table: the one viewed, else the end of the history (the last valid one when a step fails)
+  const shown = viewed ?? (issue ? issue.index : dataset.steps.length);
+  const busy = stepChange.isPending;
+
+  const run = (change: StepChange) => {
+    stepChange.reset();
+    void stepChange.change(change).catch(() => undefined);
+  };
+
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return;
+    const to = ids.indexOf(String(over.id));
+    const from = ids.indexOf(String(active.id));
+    if (to < 0 || from < 0) return;
+    const order = [...ids];
+    order.splice(to, 0, order.splice(from, 1)[0]);
+    setPendingOrder(order);
+    stepChange.reset();
+    void stepChange
+      .change({ kind: "move", datasetId: dataset.id, stepId: String(active.id), to })
+      .catch(() => undefined)
+      .finally(() => setPendingOrder(null));
+  };
+
+  const name = (id: string | number) => titleOf(stepsById.get(String(id)));
+  const place = (id: string | number | undefined) => (id === undefined ? 0 : ids.indexOf(String(id)) + 1);
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => t("steps.dnd.picked", { title: name(active.id), n: place(active.id) }),
+    onDragOver: ({ active, over }) =>
+      over ? t("steps.dnd.over", { title: name(active.id), n: place(over.id) }) : t("steps.dnd.outside"),
+    onDragEnd: ({ active, over }) =>
+      over ? t("steps.dnd.dropped", { title: name(active.id), n: place(over.id) }) : t("steps.dnd.cancelled"),
+    onDragCancel: () => t("steps.dnd.cancelled"),
+  };
 
   return (
     <section className={panel.section} aria-labelledby="dc-steps">
       <h2 id="dc-steps" className={panel.heading}>
         {t("modules.dataCleaning.steps")}
       </h2>
-      <ol className={styles.steps} aria-labelledby="dc-steps" start={0}>
-        <li className={itemClass(0)}>
-          <button
-            type="button"
-            className={styles.stepButton}
-            aria-current={shown === 0 ? "step" : undefined}
-            title={t("modules.dataCleaning.viewStep")}
-            onClick={() => show(dataset, 0)}
-          >
-            <span className={styles.stepName}>{t("modules.dataCleaning.origin")}</span>
-            {source && (
-              <span className={styles.stepDetail} title={source.path}>
-                {fileName(source.path)}
-                {source.storage === "copied" ? ` · ${t("modules.dataCleaning.copied")}` : ""}
-              </span>
-            )}
-          </button>
-        </li>
-        {dataset.steps.map((step, index) => {
-          const detail = stepDetail(step);
-          const position = index + 1;
-          return (
-            <li key={step.id} className={itemClass(position, step.enabled)}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragEnd={onDragEnd}
+        accessibility={{ announcements, screenReaderInstructions: { draggable: t("steps.dnd.instructions") } }}
+      >
+        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+          <ol className={styles.steps} aria-labelledby="dc-steps" start={0}>
+            <li className={styles.step}>
               <button
                 type="button"
                 className={styles.stepButton}
-                aria-current={shown === position ? "step" : undefined}
+                aria-current={shown === 0 ? "step" : undefined}
                 title={t("modules.dataCleaning.viewStep")}
-                onClick={() => show(dataset, position)}
+                onClick={() => show(dataset, 0)}
               >
-                <span className={styles.stepName}>{titles.get(step.function) ?? step.function}</span>
-                {detail && (
-                  <span className={styles.stepDetail} title={detail}>
-                    {detail}
+                <span className={styles.stepName}>{t("modules.dataCleaning.origin")}</span>
+                {source && (
+                  <span className={styles.stepDetail} title={source.path}>
+                    {fileName(source.path)}
+                    {source.storage === "copied" ? ` · ${t("modules.dataCleaning.copied")}` : ""}
                   </span>
                 )}
               </button>
             </li>
-          );
-        })}
-      </ol>
+            {ordered.map((step, index) => (
+              <StepRow
+                key={step.id}
+                dataset={dataset}
+                step={step}
+                index={index}
+                title={titleOf(step)}
+                operation={byName.get(step.function)}
+                shown={shown}
+                issue={pendingOrder ? null : issue}
+                busy={busy}
+                onChange={run}
+              />
+            ))}
+          </ol>
+        </SortableContext>
+      </DndContext>
+      {busy && (
+        <p role="status" className={styles.stepsStatus}>
+          {t("steps.updating")}
+        </p>
+      )}
+      {stepChange.isError && (
+        <p role="alert" className={styles.stepsError}>
+          {errorText(t, stepChange.error)}
+        </p>
+      )}
     </section>
   );
 }

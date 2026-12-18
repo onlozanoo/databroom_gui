@@ -76,6 +76,24 @@ export function initialValues(operation: Operation, columns: string[]): FormValu
   return Object.fromEntries(operation.params.map((param) => [param.name, initialValue(param, columns)]));
 }
 
+/**
+ * Fields filled with the parameters of a recorded step (editing it); a parameter the step does not set
+ * keeps its Core default. Columns the data before the step does not have are left out, like defaults.
+ */
+export function valuesFromKwargs(operation: Operation, kwargs: Record<string, unknown>, columns: string[]): FormValues {
+  return Object.fromEntries(
+    operation.params.map((param) => [
+      param.name,
+      initialValue(param.name in kwargs ? { ...param, default: kwargs[param.name] } : param, columns),
+    ]),
+  );
+}
+
+/** A recorded step can be edited in its form: a known, offered operation recorded with named parameters. */
+export function isEditable(step: { function: string; args: unknown[] }, operation: Operation | undefined): boolean {
+  return Boolean(operation && isOffered(operation) && (step.args ?? []).length === 0);
+}
+
 const OMIT = Symbol("omit");
 type Parsed = unknown | typeof OMIT;
 

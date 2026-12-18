@@ -126,22 +126,32 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     **Volver al final**. Pulsa **Deshacer** (o `Ctrl+Z` fuera de un campo de texto): desaparece el último paso
     y el proyecto queda *Sin guardar*; **Rehacer** (`Ctrl+Y` o `Ctrl+Shift+Z`) lo recupera. Aplicar un paso
     nuevo después de deshacer descarta lo deshecho.
-12. Pipelines: **Exportar → Pasos como pipeline…** → *En el proyecto*: aparece en *Pipelines* con su número de
+12. Gestión de pasos (0.3): con tres o más pasos, abre el menú **⋯** de un paso → **Editar…**: el modal se abre
+    con sus parámetros y la vista previa usa el estado anterior al paso. Debajo indica si los pasos siguientes
+    siguen funcionando. Cambia un parámetro para romper un paso posterior (p. ej. desactiva *snake_case* en el
+    paso que limpia los nombres de columna cuando un filtro posterior usa el nombre ya limpio, como `amount`): el modal avisa *Con este cambio fallará el paso
+    k…*; **Guardar cambios** lo acepta, el paso queda marcado (*Falla:*), los siguientes *no ejecutado*, la
+    tabla muestra el estado anterior y Limpiar / Transformar quedan desactivados. `Ctrl+Z` lo deshace.
+    Arrastra un paso por su asa (⋮⋮) a otra posición, o enfoca el asa y usa Espacio, flechas y Espacio.
+    **Desactivar** tacha el paso (*desactivado*) y la tabla cambia; **Activar** lo recupera. **Subir / Bajar**
+    y **Eliminar**. Cada cambio se deshace con **Deshacer** y se rehace con **Rehacer**; tras guardar y reabrir
+    el proyecto, el orden y los pasos desactivados se conservan.
+13. Pipelines: **Exportar → Pasos como pipeline…** → *En el proyecto*: aparece en *Pipelines* con su número de
     pasos y el archivo queda en `pipelines/`. Repite con el mismo nombre: pide confirmación para reemplazar.
     Exporta otra vez eligiendo *Exportar a otra carpeta*. Importa un segundo dataset y aplica el pipeline (clic
     en él en el panel, o **Importar → Pipeline…** y elige el `.json` exportado): sus pasos se añaden y la tabla
     cambia. Un pipeline con un paso que no aplica (p. ej. renombrar una columna inexistente) muestra
     *No se añadió ningún paso. Step k (…)* y el dataset queda igual.
-13. Exportar datos: **Exportar → Datos…**, elige carpeta, nombre y formato (CSV, Excel, JSON o Parquet) y pulsa
+14. Exportar datos: **Exportar → Datos…**, elige carpeta, nombre y formato (CSV, Excel, JSON o Parquet) y pulsa
     **Exportar**: indica filas y columnas escritas y la ruta. Repite con el mismo nombre: pide confirmación para
     reemplazar. Intenta exportar con el nombre y la carpeta del archivo de origen: no se permite. Haz clic en un
     paso anterior y exporta: el diálogo dice qué paso se exporta. El proyecto no queda *Sin guardar*.
-14. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
+15. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
     reconstruye leyendo su origen y reaplicando sus pasos.
-15. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
+16. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
-(POST/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.
+(POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.
 
 ## 5. Pruebas automáticas
 

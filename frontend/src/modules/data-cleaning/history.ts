@@ -24,3 +24,17 @@ export function useViewedStep(dataset: DatasetEntry | null | undefined): number 
   if (!dataset || !view || view.datasetId !== dataset.id || view.at >= dataset.steps.length) return null;
   return view.at;
 }
+
+interface StepEditorState {
+  /** The step whose parameters are being edited in its operation modal. */
+  editing: { datasetId: string; stepId: string } | null;
+  edit: (datasetId: string, stepId: string) => void;
+  close: () => void;
+}
+
+/** Opens a step's modal from the steps panel; the Data Cleaning module shows it. */
+export const useStepEditor = create<StepEditorState>((set) => ({
+  editing: null,
+  edit: (datasetId, stepId) => set({ editing: { datasetId, stepId } }),
+  close: () => set({ editing: null }),
+}));

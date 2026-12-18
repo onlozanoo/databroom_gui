@@ -1,8 +1,11 @@
 import { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
+
 import { useStepPreview } from "../../../api/datasets";
-import type { CellValue, DatasetEntry } from "../../../api/types";
+import { useOperations } from "../../../api/queries";
+import type { CellValue, DatasetEntry, StepsCheck, StepTarget } from "../../../api/types";
 import { errorText } from "../../../i18n/errors";
 import styles from "./StepPreview.module.css";
 
@@ -11,6 +14,42 @@ interface StepPreviewProps {
   operation: string;
   /** Parameters to preview; null while the form is not valid. */
   kwargs: Record<string, unknown> | null;
+  /** A new last step (default), or new parameters / a new step at a position of the history. */
+  target?: StepTarget;
+}
+
+/**
+ * Editing or inserting a step: how the steps after it behave with the change, on the same sample. A step
+ * that would fail is named; it is kept (and marked) if the change is applied.
+ */
+function LaterSteps({ later, at }: { later: StepsCheck; at: number }) {
+  const { t, i18n } = useTranslation();
+  const operations = useOperations(i18n.language);
+  const titles = new Map((operations.data ?? []).map((operation) => [operation.name, operation.title]));
+  const following = later.steps.filter((check) => check.index > at);
+  if (following.length === 0) return null;
+  const failing = following.find((check) => check.status === "error");
+  if (!failing) {
+    return (
+      <p className={styles.laterOk}>
+        <CheckCircle2 size={14} aria-hidden="true" />
+        {t("operations.preview.laterOk", { count: following.length })}
+      </p>
+    );
+  }
+  return (
+    <div className={styles.laterError}>
+      <p className={styles.laterTitle}>
+        <AlertTriangle size={14} aria-hidden="true" />
+        {t("operations.preview.laterError", {
+          n: failing.index + 1,
+          title: (failing.function && titles.get(failing.function)) ?? failing.function ?? "?",
+        })}
+      </p>
+      <p className={styles.laterMessage}>{failing.message}</p>
+      <p>{t("operations.preview.laterKept")}</p>
+    </div>
+  );
 }
 
 function Cell({ value }: { value: CellValue }) {
@@ -22,10 +61,10 @@ function Cell({ value }: { value: CellValue }) {
  * Right column of the operation modal: the step run by Core on the first rows of the current state.
  * Always says what it was computed on (exact, or an approximate sample) and never changes the dataset.
  */
-export function StepPreview({ dataset, operation, kwargs }: StepPreviewProps) {
+export function StepPreview({ dataset, operation, kwargs, target }: StepPreviewProps) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
-  const preview = useStepPreview(dataset, operation, kwargs);
+  const preview = useStepPreview(dataset, operation, kwargs, target);
   const headingId = useId();
   const data = kwargs ? preview.data : undefined;
   const updating = Boolean(kwargs) && (preview.settling || preview.isFetching);
@@ -99,6 +138,7 @@ export function StepPreview({ dataset, operation, kwargs }: StepPreviewProps) {
             <p className={styles.limit}>{t("operations.preview.shown", { shown: number.format(data.rows.length) })}</p>
           )}
           {data.sampled && !data.row_local && <p className={styles.notice}>{t("operations.preview.global")}</p>}
+          {data.later && data.at !== null && data.at !== undefined && <LaterSteps later={data.later} at={data.at} />}
         </div>
       )}
     </section>

@@ -139,3 +139,46 @@
   color: var(--muted);
   font-style: italic;
 }
+
+/* Editing / inserting a step: the steps after it, checked on the same sample */
+.laterOk,
+.laterTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.laterOk {
+  color: var(--muted);
+}
+
+.laterError {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--warn);
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.laterError p {
+  margin: 0 0 var(--space-1);
+}
+
+.laterError p:last-child {
+  margin-bottom: 0;
+}
+
+.laterTitle {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.laterMessage {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}

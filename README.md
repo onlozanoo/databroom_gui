@@ -4,7 +4,8 @@ Local, modular workspace to explore, clean and transform data with
 [Databroom](https://github.com/onlozanoo/databroom). React + TypeScript + Vite frontend served by a local
 FastAPI backend that consumes Databroom Core through its public Python API.
 
-**Status:** **v0.2.0 — Data Cleaning**. Not published on PyPI yet. Parity with the legacy Streamlit GUI:
+**Status:** **v0.2.0 — Data Cleaning**; v0.3.0 (Advanced Editing) in progress on `main` (step management
+done). Not published on PyPI yet. Parity with the legacy Streamlit GUI:
 [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -17,7 +18,9 @@ The planning documents (roadmap, design guide) live outside this repo in `../Bas
 
 GUI 0.2.x needs Core 0.7.1 (form metadata, `row_local`, `execution.run_steps` / `preview_step`). The
 planning table targets Core 0.8 for GUI 0.2; Core 0.8.0 is held until all its *History & Execution* items are
-done, so 0.2.x stays on the 0.7 line (documented deviation).
+done, so 0.2.x stays on the 0.7 line (documented deviation). GUI 0.3.x will require Core `>=0.8,<0.9`, as in
+the planning table; during development it runs against the editable Core checkout (`history`, `check_steps`,
+`run_steps(start=)`).
 
 ## Architecture
 
@@ -105,10 +108,28 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
 - **History:** the *Pasos* panel numbers the source 0 and the steps 1..n. Clicking a step shows the state after
   it in the table, read-only (banner *Viendo paso k de n · Volver al final*; adding steps, undo and redo are
   disabled until back at the end). That state is rebuilt with Core `run_steps(until=k)`; the backend keeps only
-  the current state and one viewed state in memory. **Deshacer** (`Ctrl+Z`) removes the last step and keeps it
-  to be redone; **Rehacer** (`Ctrl+Y` / `Ctrl+Shift+Z`) runs it again with the same step id. Undone steps live
-  in the backend session only: a new step, removing the dataset, closing or reopening the project drops them.
-  Undo and redo mark the project unsaved. Inside a text field or a dialog the shortcuts keep their usual meaning.
+  the current state and one viewed state in memory.
+- **Step management (0.3):** each step has a drag handle and a **⋯** menu: **Editar…** opens the operation's
+  modal filled with the step's parameters, on the columns of the state before it; its preview runs there and
+  also checks the following steps on the same sample (Core `check_steps`), naming the first one that would
+  fail. **Desactivar / Activar** keeps a step without running it. **Subir / Bajar**, dragging, or the keyboard
+  (Space, arrows, Space; announced to screen readers) reorder steps. **Eliminar** removes one. Every change is
+  done with Core `history` (`replace_step`, `set_enabled`, `move_step`, `remove_step`): the backend brings the
+  current state back to the first affected step with Core's own history (`step_back`, no source read) and runs
+  the rest with `run_steps(start=k)`. An edit is validated on the full data before it is recorded (a disabled
+  step on a 1 000-row sample); Core's message is shown otherwise and nothing changes.
+- **Failing steps (decision D2):** a change that makes a later step fail is accepted. That step is kept and
+  marked (icon, *Falla:* and Core's message), the steps after it read *no ejecutado*, the table shows the last
+  valid state (the step before it is the current entry) and a banner explains how to go on. New steps, the
+  Limpiar / Transformar menus and applying pipelines are blocked until it is fixed, disabled or removed
+  (`step_failing`, 409); inserting before it or editing it is allowed. The same applies when a reopened project
+  no longer runs (for example, its source changed): the project opens and shows the state before the failing
+  step instead of an error.
+- **Undo / redo:** **Deshacer** (`Ctrl+Z`) undoes the last history change of the dataset (a new step, an edit,
+  enabling, moving, removing, an applied pipeline) and **Rehacer** (`Ctrl+Y` / `Ctrl+Shift+Z`) redoes it; steps
+  keep their ids. Changes are remembered in the backend session only (up to 200 per dataset): another change
+  drops what was undone, and after reopening a project undo removes the last step. Undo and redo mark the
+  project unsaved. Inside a text field or a dialog the shortcuts keep their usual meaning.
 - **Pipelines:** **Exportar → Pasos como pipeline…** (or **+** in the *Pipelines* section) writes the active
   dataset's enabled steps as a Core pipeline v2 document (`pipeline_io.build_document`): in the project's
   `pipelines/` folder (listed in the manifest and in the side panel) or exported to any folder (not listed). An
@@ -126,8 +147,9 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   (`export_failed`) leaves any previous file untouched. Excel is the slowest writer (about 16 s for 48 614 rows
   × 24 columns, openpyxl); the others take well under a second for that size.
 - **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
-  by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source (`source_missing`) or a step
-  that no longer applies (`replay_failed`) is reported in the table area.
+  by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source
+  (`source_missing`) is reported in the table area, and a step that no longer applies is kept and marked as
+  described above.
 
 Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM_GUI_PROJECTS_DIR`
 (default `Documents/Databroom`).
@@ -138,21 +160,25 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 |---|---|
 | `GET /api/health` | status, GUI and Core versions, languages |
 | `GET /api/operations?lang=es` | Core operation registry (`OperationSpec.describe()`) plus translated `title`/`description` (Core guides), parameter `help` and `deprecated_by` |
-| `GET /api/project` | open project (path, temporary, dirty, summary, manifest) or `null` |
+| `GET /api/project` | open project (path, temporary, dirty, summary, manifest, `undo` / `redo` counts per dataset, `issues`: failing step `{index, function, message}` or `null` per dataset already built) or `null` |
 | `POST /api/projects` · `/api/projects/open` · `/api/projects/quick-session` | create / open / start (body may include `discard`) |
 | `PATCH /api/project` · `POST /api/project/save` · `/save-as` · `/close` | rename, save, save quick session as project, close |
 | `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
 | `GET /api/fs/folders?path=&files=true&kind=` | subfolders (projects flagged), with `files=true` its importable data files (`kind=data`, default) or pipeline files (`kind=pipeline`, `*.json`), roots, shortcuts |
 | `POST /api/datasets/import-preview` | the first 50 rows of a file `{path, sep?, sheet?, encoding?}` read by Core (nothing added): `columns`, `rows`, `shown_rows`, `limit`; delimited text adds `separator`, `detected_separator`, `encoding`; Excel adds `sheets`, `sheet` |
 | `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet, encoding}` to the open project |
-| `GET /api/datasets/{id}/preview?limit=200&at=` | first rows, full shape, column name / dtype / missing, engine; `at=k` = the state after the first k steps (read-only) |
+| `GET /api/datasets/{id}/preview?limit=200&at=` | first rows, full shape, column name / dtype / missing, engine, `issue` (failing step or `null`); `at=k` = the state after the first k steps (read-only) |
 | `GET /api/datasets/{id}/rows?offset=&limit=&at=` | a window of rows (`limit` ≤ 1000) of the current state (or of `at`), with the row count |
-| `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate` |
-| `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs}` and record it |
+| `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate`. With `mode: "edit", at: i` it runs on the state before step `i`, with `mode: "insert", at: i` on the state after `i` steps; both add `later` (Core `check_steps`: `ok` / `error` / `disabled` / `not_run` per step from `i`) |
+| `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs, index?}` and record it at the end, or inserted at `index` (the steps after it run again) |
+| `PUT /api/datasets/{id}/steps/{step_id}` | new parameters `{function, args, kwargs}` for a step, validated on the state before it; later steps run again |
+| `PATCH /api/datasets/{id}/steps/{step_id}` | `{enabled}`: enable or disable a step |
+| `POST /api/datasets/{id}/steps/{step_id}/move` | `{to}`: move a step (0-based position); `invalid_step_edit` (422) when out of range |
+| `DELETE /api/datasets/{id}/steps/{step_id}` | remove a step (undoable) |
 | `POST /api/datasets/{id}/export` | write `{folder, name, format: csv\|xlsx\|json\|parquet, at?, overwrite?}` with Core to `<folder>/<name>.<ext>` (current state, or the state after `at` steps); not added to the project; `file_exists` (409) unless `overwrite`, `protected_file` (409), `export_failed` (422); returns `written`, `rows`, `columns`, `at`, `steps` |
 | `POST /api/pipelines` | save `{dataset_id, name, folder?, overwrite?}` as `<name>.json`: in the project's `pipelines/` (no `folder`) or exported; `file_exists` (409) unless `overwrite`; the response adds `written` (path) |
 | `POST /api/pipelines/apply` | append `{dataset_id, pipeline_id \| path}` to the dataset, run on the full data, all or nothing (`pipeline_failed`, `invalid_pipeline`, `no_steps`) |
-| `POST /api/datasets/{id}/undo` · `/redo` | remove the last step (kept to be redone) · run the last undone step again; the project state carries `redo: {dataset_id: count}` |
+| `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `GET /api/docs` | OpenAPI UI |
 
