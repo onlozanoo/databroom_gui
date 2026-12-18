@@ -108,6 +108,19 @@ def rows(dataset_id: str, request: Request, offset: int = Query(0, ge=0),
     return _session(request).rows(dataset_id, offset, limit, at)
 
 
+@router.get("/datasets/{dataset_id}/copy")
+def copy_range(dataset_id: str, request: Request, offset: int = Query(0, ge=0), limit: int = Query(..., ge=1),
+               columns: str = Query(..., description="0-based column positions, comma separated"),
+               header: bool = False, at: Optional[int] = Query(None, ge=0)) -> Dict[str, Any]:
+    """Rows ``offset .. offset + limit`` of the columns at ``columns`` (current state, or the state after ``at``
+    steps) as tab-separated text for the clipboard; ``header`` adds the column names. Read-only."""
+    try:
+        positions = [int(part) for part in columns.split(",") if part.strip() != ""]
+    except ValueError:
+        positions = []
+    return _session(request).copy_range(dataset_id, offset, limit, positions, header, at)
+
+
 @router.post("/datasets/{dataset_id}/preview-step")
 def preview_step(dataset_id: str, body: PreviewStepBody, request: Request) -> Dict[str, Any]:
     """Run a Core operation on the first PREVIEW_STEP_SAMPLE rows of a state of the dataset without changing

@@ -250,6 +250,43 @@ def rows(frame, offset: int, limit: int) -> Dict[str, Any]:
     return {"total_rows": total, "offset": start, "rows": data}
 
 
+def _tsv_value(value: Any) -> str:
+    """One cell as spreadsheets paste it: empty for null, quoted when it holds a tab, a newline or a quote."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        text = "true" if value else "false"
+    elif isinstance(value, float) and value.is_integer() and abs(value) < 1e21:
+        text = str(int(value))  # as the table shows it (JavaScript prints 7.0 as 7)
+    else:
+        text = str(value)
+    if any(char in text for char in ('\t', '\n', '\r', '"')):
+        return '"' + text.replace('"', '""') + '"'
+    return text
+
+
+def copy_text(frame, offset: int, limit: int, positions: List[int], header: bool) -> Dict[str, Any]:
+    """Rows ``offset .. offset + limit`` of the columns at ``positions`` (0-based) as tab-separated text, the
+    values as the table shows them (JSON values: dates in ISO format). ``header`` adds the column names."""
+    from databroom.core import engine as eng
+
+    df = frame.get_df()
+    total, width = eng.shape(df)
+    if any(position < 0 or position >= width for position in positions):
+        raise CoreOperationError("invalid_request", "A selected column does not exist")
+    start = min(max(offset, 0), total)
+    window = _window(df, start, max(limit, 0))
+    names = [eng.columns(df)[position] for position in positions]
+    if eng.is_polars(window):
+        window = window.select(names)
+    else:
+        window = window.iloc[:, positions]
+    data = _json_rows(window)
+    lines = ["\t".join(_tsv_value(str(name)) for name in names)] if header else []
+    lines.extend("\t".join(_tsv_value(value) for value in row) for row in data)
+    return {"text": "\n".join(lines), "rows": len(data), "columns": len(positions), "offset": start}
+
+
 def _columns(df) -> List[Dict[str, Any]]:
     from databroom.core import engine as eng
 

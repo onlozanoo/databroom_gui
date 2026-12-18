@@ -20,6 +20,7 @@ from databroom_gui.services.core_adapter import CoreOperationError
 TEMP_PREFIX = "databroom-session-"
 MAX_UNDO = 200  # history changes kept per dataset to be undone (this app session only)
 PREVIEW_SAMPLE_ROWS = 1000  # rows a disabled step is validated on when its parameters change
+MAX_COPY_CELLS = 1_000_000  # cells one copy to the clipboard may hold
 MAX_NAME_LENGTH = 100
 _FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -408,6 +409,24 @@ class ProjectSession:
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
             data = core_adapter.rows(self._frame_at(dataset, at), offset, limit)
+            data.update(self._shown(dataset, at))
+            return data
+
+    def copy_range(self, dataset_id: str, offset: int, limit: int, columns: List[int], header: bool = False,
+                   at: Optional[int] = None) -> Dict[str, Any]:
+        """A rectangle of the current state (or of the state after ``at`` steps) as tab-separated text, to put
+        on the clipboard. At most MAX_COPY_CELLS cells (``selection_too_large`` otherwise)."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            if not columns or limit < 1:
+                raise ProjectError("invalid_request", "Select at least one cell", status_code=422)
+            if limit * len(columns) > MAX_COPY_CELLS:
+                raise ProjectError("selection_too_large",
+                                   f"At most {MAX_COPY_CELLS} cells can be copied at once", status_code=413)
+            try:
+                data = core_adapter.copy_text(self._frame_at(dataset, at), offset, limit, columns, header)
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, status_code=422) from exc
             data.update(self._shown(dataset, at))
             return data
 
