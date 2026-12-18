@@ -21,6 +21,8 @@ TEMP_PREFIX = "databroom-session-"
 MAX_UNDO = 200  # history changes kept per dataset to be undone (this app session only)
 PREVIEW_SAMPLE_ROWS = 1000  # rows a disabled step is validated on when its parameters change
 MAX_COPY_CELLS = 1_000_000  # cells one copy to the clipboard may hold
+MAX_EDIT_CELLS = 10_000  # cells one edit, paste or clear may change (each one is stored in the project)
+GRID_EDIT = "grid"  # ``source`` of edit_cells steps made in the table: consecutive ones are merged
 MAX_NAME_LENGTH = 100
 _FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -429,6 +431,97 @@ class ProjectSession:
                 raise ProjectError(exc.code, exc.message, status_code=422) from exc
             data.update(self._shown(dataset, at))
             return data
+
+    @staticmethod
+    def _same_value(a: Any, b: Any) -> bool:
+        return (a is None and b is None) or (type(a) is type(b) and a == b)
+
+    def edit_cells(self, dataset_id: str, row: int, column: int, mode: str, text: str = "",
+                   height: int = 1, width: int = 1) -> Dict[str, Any]:
+        """Change cells of the current state from the table, recorded as a Core ``edit_cells`` step.
+
+        ``row`` / ``column`` (positions) are the top-left cell and ``height`` x ``width`` the selection.
+        ``mode`` ``edit``: ``text`` goes in that one cell. ``paste``: ``text`` is tab-separated; one value fills
+        the selection, several are written from the top-left cell and must fit in the data (rows and columns
+        are never added). ``clear``: the selection is emptied. Each text is converted to the column type; if
+        one does not fit nothing changes (``invalid_value``). Cells that keep their value are left out; when
+        nothing changes the history is not touched. When the last step is also an edit made in the table
+        both become one step (the value each cell had before the first edit is kept)."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            self._guard_issue(dataset)
+            frame = self._frame(dataset)
+            total_rows, total_columns = core_adapter.shape(frame)
+            if mode not in ("edit", "paste", "clear") or min(row, column) < 0 or min(height, width) < 1 \
+                    or row + height > total_rows or column + width > total_columns:
+                raise ProjectError("invalid_request", "Give a cell range inside the data", status_code=422)
+            if mode == "edit":
+                grid: List[List[Optional[str]]] = [[text]]
+            elif mode == "clear":
+                grid = [[""] * width for _ in range(height)]
+            else:
+                grid = core_adapter.parse_tsv(text)
+                if not grid:
+                    raise ProjectError("invalid_request", "There is nothing to paste", status_code=422)
+                if len(grid) == 1 and len(grid[0]) == 1:
+                    grid = [[grid[0][0]] * width for _ in range(height)]
+                need_rows, need_columns = len(grid), max(len(line) for line in grid)
+                if row + need_rows > total_rows or column + need_columns > total_columns:
+                    raise ProjectError(
+                        "paste_out_of_bounds",
+                        f"The pasted block has {need_rows} x {need_columns} cells and does not fit from this cell",
+                        status_code=422,
+                        details={"rows": need_rows, "columns": need_columns,
+                                 "available_rows": total_rows - row, "available_columns": total_columns - column})
+            cells = sum(len(line) for line in grid)
+            if cells > MAX_EDIT_CELLS:
+                raise ProjectError("edit_too_large", f"At most {MAX_EDIT_CELLS} cells can be changed at once",
+                                   status_code=413, details={"cells": cells, "limit": MAX_EDIT_CELLS})
+            names = core_adapter.column_names(frame)
+            targets = [(row + r, names[column + c], value)
+                       for r, line in enumerate(grid) for c, value in enumerate(line)]
+            values, errors = core_adapter.parse_cells(frame, targets)
+            if errors:
+                first = errors[0]
+                raise ProjectError(
+                    "invalid_value", f"Row {first['row'] + 1}, column '{first['column']}': {first['message']}",
+                    status_code=422,
+                    details={"row": first["row"], "column": first["column"], "value": first["value"],
+                             "category": first["category"], "count": len(errors)})
+            edits = []
+            for (r, name, _), new in zip(targets, values):
+                old = core_adapter.cell_value(frame, r, name)
+                if not self._same_value(old, new):
+                    edits.append({"row": r, "column": name, "old": old, "new": new})
+            if not edits:
+                return self.state()
+            return self._record_edits(dataset, frame, edits)
+
+    def _record_edits(self, dataset: Dict[str, Any], frame, edits: List[Dict[str, Any]]) -> Dict[str, Any]:
+        steps = dataset["steps"]
+        last = steps[-1] if steps else None
+        if last is None or last.get("function") != "edit_cells" or last.get("source") != GRID_EDIT \
+                or last.get("enabled", True) is False:
+            try:
+                step = core_adapter.apply_step(frame, "edit_cells", [], {"edits": edits})
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, status_code=422) from exc
+            new_steps = copy.deepcopy(steps) + [{**ds.new_step(step), "source": GRID_EDIT}]
+            return self._commit(dataset, new_steps, frame, None, copy.deepcopy(steps))
+        merged = {(e["row"], e["column"]): dict(e) for e in last.get("kwargs", {}).get("edits", [])}
+        for e in edits:
+            key = (e["row"], e["column"])
+            if key in merged:
+                merged[key]["new"] = e["new"]
+            else:
+                merged[key] = dict(e)
+        combined = [e for e in merged.values() if not self._same_value(e["old"], e["new"])]
+        index = len(steps) - 1
+        if not combined:  # every cell is back to its value before the edits: the step goes away
+            return self._change(dataset, copy.deepcopy(steps[:index]), index)
+        frame, step = self._run_new_step(dataset, index, "edit_cells", [], {"edits": combined})
+        replaced = {**ds.new_step(step), "id": last["id"], "source": GRID_EDIT}
+        return self._commit(dataset, copy.deepcopy(steps[:index]) + [replaced], frame, None, copy.deepcopy(steps))
 
     def preview_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any],
                      sample_rows: int, shown_rows: int, at: Optional[int] = None,

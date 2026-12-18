@@ -287,6 +287,93 @@ def copy_text(frame, offset: int, limit: int, positions: List[int], header: bool
     return {"text": "\n".join(lines), "rows": len(data), "columns": len(positions), "offset": start}
 
 
+def parse_tsv(text: str) -> List[List[str]]:
+    """Tab-separated text as spreadsheets put it on the clipboard: rows of cells. A cell that starts with a
+    quote is quoted (it may hold tabs, newlines and doubled quotes); one final line break is ignored."""
+    rows: List[List[str]] = []
+    row: List[str] = []
+    cell: List[str] = []
+    i, n = 0, len(text)
+    at_start = True  # at the start of a cell
+    while i < n:
+        char = text[i]
+        if at_start and char == '"':
+            i += 1
+            while i < n:
+                if text[i] == '"':
+                    if i + 1 < n and text[i + 1] == '"':
+                        cell.append('"')
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                cell.append(text[i])
+                i += 1
+            at_start = False
+            continue
+        if char == "\t":
+            row.append("".join(cell))
+            cell, at_start = [], True
+        elif char in "\r\n":
+            if char == "\r" and i + 1 < n and text[i + 1] == "\n":
+                i += 1
+            row.append("".join(cell))
+            rows.append(row)
+            row, cell, at_start = [], [], True
+        else:
+            cell.append(char)
+            at_start = False
+        i += 1
+    if cell or row or not at_start:
+        row.append("".join(cell))
+        rows.append(row)
+    return rows
+
+
+def column_names(frame) -> List[str]:
+    from databroom.core import engine as eng
+
+    return [str(name) for name in eng.columns(frame.get_df())]
+
+
+def shape(frame) -> Tuple[int, int]:
+    from databroom.core import engine as eng
+
+    return eng.shape(frame.get_df())
+
+
+def parse_cells(frame, cells: List[Tuple[int, str, str]]) -> Tuple[List[Any], List[Dict[str, Any]]]:
+    """Typed values of the column of each ``(row, column, text)`` (Core ``cell_parser``).
+
+    Returns ``(values, errors)``: ``errors`` lists the cells whose text does not fit the column type, as
+    ``{"row", "column", "value", "category", "message"}`` (``message`` from Core, English)."""
+    from databroom.core.ops.editing import cell_parser
+    from databroom.core.registry import OperationError
+
+    df = frame.get_df()
+    parsers: Dict[str, Any] = {}
+    values: List[Any] = []
+    errors: List[Dict[str, Any]] = []
+    for row, column, text in cells:
+        parse = parsers.get(column)
+        if parse is None:
+            parse = parsers[column] = cell_parser(df, column)
+        try:
+            values.append(parse(text))
+        except OperationError as exc:
+            values.append(None)
+            errors.append({"row": row, "column": column, "value": text, "category": parse.category,
+                           "message": str(exc)})
+    return values, errors
+
+
+def cell_value(frame, row: int, column: str) -> Any:
+    """Exact value of one cell as a JSON scalar (Core ``cell_value``)."""
+    from databroom.core.ops.editing import cell_value as core_cell_value
+
+    return core_cell_value(frame.get_df(), row, column)
+
+
 def _columns(df) -> List[Dict[str, Any]]:
     from databroom.core import engine as eng
 

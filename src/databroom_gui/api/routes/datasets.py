@@ -73,6 +73,15 @@ class ExportBody(BaseModel):
     overwrite: bool = False
 
 
+class EditCellsBody(BaseModel):
+    row: int = Field(ge=0)  # top-left cell of the selection (positions)
+    column: int = Field(ge=0)
+    height: int = Field(1, ge=1)
+    width: int = Field(1, ge=1)
+    mode: Literal["edit", "paste", "clear"]
+    text: str = ""
+
+
 class SelectBody(BaseModel):
     dataset_id: Optional[str] = None
 
@@ -119,6 +128,14 @@ def copy_range(dataset_id: str, request: Request, offset: int = Query(0, ge=0), 
     except ValueError:
         positions = []
     return _session(request).copy_range(dataset_id, offset, limit, positions, header, at)
+
+
+@router.post("/datasets/{dataset_id}/edit-cells")
+def edit_cells(dataset_id: str, body: EditCellsBody, request: Request) -> Dict[str, Any]:
+    """Edit one cell, paste tab-separated text or clear a selection of the current state, recorded as a Core
+    ``edit_cells`` step (consecutive edits in the table become one step). Returns the project state."""
+    return _session(request).edit_cells(dataset_id, body.row, body.column, body.mode, body.text, body.height,
+                                        body.width)
 
 
 @router.post("/datasets/{dataset_id}/preview-step")
