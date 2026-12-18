@@ -16,6 +16,8 @@ interface StepPreviewProps {
   kwargs: Record<string, unknown> | null;
   /** A new last step (default), or new parameters / a new step at a position of the history. */
   target?: StepTarget;
+  /** Report how the following steps behave (editing / inserting); off when they will not run after it. */
+  showLater?: boolean;
 }
 
 /**
@@ -61,7 +63,7 @@ function Cell({ value }: { value: CellValue }) {
  * Right column of the operation modal: the step run by Core on the first rows of the current state.
  * Always says what it was computed on (exact, or an approximate sample) and never changes the dataset.
  */
-export function StepPreview({ dataset, operation, kwargs, target }: StepPreviewProps) {
+export function StepPreview({ dataset, operation, kwargs, target, showLater = true }: StepPreviewProps) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const preview = useStepPreview(dataset, operation, kwargs, target);
@@ -138,7 +140,7 @@ export function StepPreview({ dataset, operation, kwargs, target }: StepPreviewP
             <p className={styles.limit}>{t("operations.preview.shown", { shown: number.format(data.rows.length) })}</p>
           )}
           {data.sampled && !data.row_local && <p className={styles.notice}>{t("operations.preview.global")}</p>}
-          {data.later && data.at !== null && data.at !== undefined && <LaterSteps later={data.later} at={data.at} />}
+          {showLater && data.later && data.at !== null && data.at !== undefined && <LaterSteps later={data.later} at={data.at} />}
         </div>
       )}
     </section>

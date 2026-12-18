@@ -417,9 +417,9 @@ describe("Data Cleaning", () => {
     expect(api.calls.some((call) => call.url === "/api/datasets/ds_1/preview?limit=200&at=1")).toBe(true);
     expect(within(steps).getByRole("button", { name: /^Renombrar variables/ })).toHaveAttribute("aria-current", "step");
     expect(statusBar()).toHaveTextContent("13.480");
-    // read-only: no new steps, no undo / redo
-    expect(screen.getByRole("button", { name: "Limpiar" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Transformar" })).toBeDisabled();
+    // no undo / redo; operations start from this state (GUI 0.3: insert, replace the later steps or branch)
+    expect(screen.getByRole("button", { name: "Limpiar" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Transformar" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Deshacer (Ctrl+Z)" })).toBeDisabled();
     await user.keyboard("{Control>}z{/Control}");
     expect(api.calls.some((call) => call.url.endsWith("/undo"))).toBe(false);

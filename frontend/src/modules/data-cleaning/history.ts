@@ -38,3 +38,17 @@ export const useStepEditor = create<StepEditorState>((set) => ({
   edit: (datasetId, stepId) => set({ editing: { datasetId, stepId } }),
   close: () => set({ editing: null }),
 }));
+
+interface BranchDialogState {
+  /** A new dataset from the state after ``at`` steps of a dataset is being named. */
+  branching: { datasetId: string; at: number } | null;
+  open: (datasetId: string, at: number) => void;
+  close: () => void;
+}
+
+/** Opens "New dataset from here" from the steps panel or the viewing banner; the module shows it. */
+export const useBranchDialog = create<BranchDialogState>((set) => ({
+  branching: null,
+  open: (datasetId, at) => set({ branching: { datasetId, at } }),
+  close: () => set({ branching: null }),
+}));

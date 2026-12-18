@@ -122,10 +122,16 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     operación depende de todas las filas. Un parámetro inválido muestra el error de Core en la vista previa y
     cerrar el diálogo no registra ningún paso.
 11. Historial: en *Pasos*, haz clic en un paso intermedio o en *Origen*: la tabla muestra ese estado y aparece
-    *Viendo paso k de n · Volver al final*; Limpiar, Transformar, Deshacer y Rehacer quedan desactivados.
+    *Viendo paso k de n · Volver al final*; Deshacer y Rehacer quedan desactivados.
     **Volver al final**. Pulsa **Deshacer** (o `Ctrl+Z` fuera de un campo de texto): desaparece el último paso
     y el proyecto queda *Sin guardar*; **Rehacer** (`Ctrl+Y` o `Ctrl+Shift+Z`) lo recupera. Aplicar un paso
     nuevo después de deshacer descarta lo deshecho.
+    Desde ese estado (0.3), abre una operación de Limpiar o Transformar: arriba del modal elige
+    **Insertar como paso k+1** (la vista pasa al paso nuevo), **Reemplazar los pasos siguientes** (el primer clic
+    nombra los pasos que se quitarán; *Sí, reemplazar* lo confirma y `Ctrl+Z` lo deshace) o **Crear un dataset
+    nuevo** (elige el nombre: aparece en *Datasets* con los pasos 1..k y el paso nuevo, y el original no cambia).
+    **Nuevo dataset desde aquí…** en el aviso, o **Nuevo dataset hasta este paso…** en el menú **⋯** de un paso,
+    crea el dataset sin paso nuevo.
 12. Gestión de pasos (0.3): con tres o más pasos, abre el menú **⋯** de un paso → **Editar…**: el modal se abre
     con sus parámetros y la vista previa usa el estado anterior al paso. Debajo indica si los pasos siguientes
     siguen funcionando. Cambia un parámetro para romper un paso posterior (p. ej. desactiva *snake_case* en el

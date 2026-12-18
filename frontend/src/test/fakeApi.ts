@@ -120,7 +120,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -197,12 +197,31 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           const index = body.index ?? dataset.steps.length;
           if (state.issues[id] && index > state.issues[id]!.index) return fail("step_failing", 409);
           remember(id, dataset.steps);
+          if (body.replace) dataset.steps.splice(index);
           dataset.steps.splice(index, 0, { id: `st_${state.nextStep++}`, enabled: true, function: body.function, args: [], kwargs: body.kwargs });
           if (mapping) {
             const preview = state.previews[id];
             preview.columns = preview.columns.map((column) => ({ ...column, name: mapping[column.name] ?? column.name }));
           }
           return changed();
+        }
+        if (route === "POST /branch") {
+          // a new dataset with the same source and a copy of the first ``at`` steps (plus ``step``)
+          if (body.at > dataset.steps.length) return fail("invalid_request", 422);
+          const mapping = body.step?.kwargs?.mapping as Record<string, string> | undefined;
+          if (mapping && Object.values(mapping).includes("fail")) {
+            return json({ detail: { code: "operation_failed", message: "Core said no", path: null } }, 422);
+          }
+          const branchId = `ds_${manifest.datasets.length + 1}`;
+          const steps = copySteps(dataset.steps.slice(0, body.at)).map((step) => ({ ...step, id: `st_${state.nextStep++}` }));
+          if (body.step) {
+            steps.push({ id: `st_${state.nextStep++}`, enabled: true, function: body.step.function, args: [], kwargs: body.step.kwargs });
+          }
+          manifest.datasets.splice(manifest.datasets.indexOf(dataset) + 1, 0, { id: branchId, name: body.name, source: dataset.source, steps });
+          manifest.ui = { ...manifest.ui, active_dataset: branchId };
+          state.previews[branchId] = { ...state.previews[id], dataset_id: branchId };
+          state.issues[branchId] = null;
+          return json({ ...JSON.parse(await changed().text()), dataset_id: branchId });
         }
         if (route === "POST /undo" || route === "POST /redo") {
           const [from, to] = route === "POST /undo" ? [state.undo, state.redo] : [state.redo, state.undo];

@@ -4,8 +4,8 @@ Local, modular workspace to explore, clean and transform data with
 [Databroom](https://github.com/onlozanoo/databroom). React + TypeScript + Vite frontend served by a local
 FastAPI backend that consumes Databroom Core through its public Python API.
 
-**Status:** **v0.2.0 — Data Cleaning**; v0.3.0 (Advanced Editing) in progress on `main` (step management
-done). Not published on PyPI yet. Parity with the legacy Streamlit GUI:
+**Status:** **v0.2.0 — Data Cleaning**; v0.3.0 (Advanced Editing) in progress on `main` (step management and
+historical states done). Not published on PyPI yet. Parity with the legacy Streamlit GUI:
 [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -106,9 +106,18 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   warning when the operation is not row-local (sorting, grouping, deduplicating…: the full result may differ
   even for the sampled rows). **Aplicar paso** still runs on the whole dataset.
 - **History:** the *Pasos* panel numbers the source 0 and the steps 1..n. Clicking a step shows the state after
-  it in the table, read-only (banner *Viendo paso k de n · Volver al final*; adding steps, undo and redo are
-  disabled until back at the end). That state is rebuilt with Core `run_steps(until=k)`; the backend keeps only
-  the current state and one viewed state in memory.
+  it in the table (banner *Viendo paso k de n · Nuevo dataset desde aquí… · Volver al final*; undo, redo and
+  applying pipelines wait until back at the end). That state is rebuilt with Core `run_steps(until=k)`; the
+  backend keeps only the current state and one viewed state in memory.
+- **From an earlier state (0.3):** while step k is viewed, Limpiar / Transformar open the operation on that
+  state and the modal asks where the step goes: **Insertar como paso k+1** (the later steps run again and
+  the preview checks them; the view moves to the new step), **Reemplazar los pasos siguientes** (they are named
+  and a second click, *Sí, reemplazar*, confirms; one undoable change) or **Crear un dataset nuevo** (decision
+  D3: same source, a copy of steps 1..k with new ids plus this step, built from the source; the original does
+  not change and the new dataset becomes the active one). **Nuevo dataset desde aquí…** in the banner, or
+  **Nuevo dataset hasta este paso…** in a step's menu, does the same without a new step. A new dataset shares
+  the source entry (no data is copied); its creation is not undone with Deshacer (remove the dataset instead).
+  States after a failing step do not exist yet: from them nothing is offered.
 - **Step management (0.3):** each step has a drag handle and a **⋯** menu: **Editar…** opens the operation's
   modal filled with the step's parameters, on the columns of the state before it; its preview runs there and
   also checks the following steps on the same sample (Core `check_steps`), naming the first one that would
@@ -170,7 +179,8 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `GET /api/datasets/{id}/preview?limit=200&at=` | first rows, full shape, column name / dtype / missing, engine, `issue` (failing step or `null`); `at=k` = the state after the first k steps (read-only) |
 | `GET /api/datasets/{id}/rows?offset=&limit=&at=` | a window of rows (`limit` ≤ 1000) of the current state (or of `at`), with the row count |
 | `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate`. With `mode: "edit", at: i` it runs on the state before step `i`, with `mode: "insert", at: i` on the state after `i` steps; both add `later` (Core `check_steps`: `ok` / `error` / `disabled` / `not_run` per step from `i`) |
-| `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs, index?}` and record it at the end, or inserted at `index` (the steps after it run again) |
+| `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs, index?, replace?}` and record it at the end, or inserted at `index` (the steps after it run again); with `replace` the steps from `index` on are removed instead (one undoable change) |
+| `POST /api/datasets/{id}/branch` | `{at, name?, step?: {function, args, kwargs}}`: a new dataset with the same source and a copy of the first `at` steps (plus `step`), placed after the original and made active; the response adds `dataset_id`; nothing is added when `step` fails (422) |
 | `PUT /api/datasets/{id}/steps/{step_id}` | new parameters `{function, args, kwargs}` for a step, validated on the state before it; later steps run again |
 | `PATCH /api/datasets/{id}/steps/{step_id}` | `{enabled}`: enable or disable a step |
 | `POST /api/datasets/{id}/steps/{step_id}/move` | `{to}`: move a step (0-based position); `invalid_step_edit` (422) when out of range |

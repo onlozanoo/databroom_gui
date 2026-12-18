@@ -12,8 +12,9 @@ import buttons from "../../ui/buttons.module.css";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./DataCleaningModule.module.css";
 import { DataTable } from "./DataTable";
-import { useHistoryView, useStepEditor, useViewedStep } from "./history";
-import type { DatasetEntry, Operation } from "../../api/types";
+import { BranchDialog } from "./BranchDialog";
+import { useBranchDialog, useHistoryView, useStepEditor, useViewedStep } from "./history";
+import type { DatasetEntry, Operation, Step } from "../../api/types";
 import { OperationDialog } from "./OperationDialog";
 import { menuGroups, type MenuId } from "./operations/menus";
 
@@ -72,6 +73,9 @@ export function DataCleaningModule() {
   const editing = useStepEditor((state) => state.editing);
   const closeEditor = useStepEditor((state) => state.close);
   const issue = useDatasetIssue(dataset);
+  const branching = useBranchDialog((state) => state.branching);
+  const openBranch = useBranchDialog((state) => state.open);
+  const closeBranch = useBranchDialog((state) => state.close);
 
   const viewing = viewed !== null;
   const busy = undo.isPending || redo.isPending;
@@ -115,8 +119,10 @@ export function DataCleaningModule() {
   }
 
   const ready = preview.isSuccess && preview.data.dataset_id === dataset.id && (preview.data.at ?? null) === viewed;
-  // a failing step: no new step can go after it (the steps panel offers to fix it)
-  const blocked = issue !== null;
+  // a failing step: no new step can go after it (the steps panel offers to fix it); from a state before it
+  // (an earlier step being viewed) a step can still be inserted, replace the rest or start a new dataset
+  const blocked = issue !== null && (viewed === null || viewed > issue.index);
+  const stepTitle = (step: Step) => operations.data?.find((item) => item.name === step.function)?.title ?? step.function;
   const failingTitle = issue
     ? (operations.data?.find((item) => item.name === issue.function)?.title ?? issue.function)
     : "";
@@ -176,7 +182,7 @@ export function DataCleaningModule() {
               <DropdownMenu.Root key={menu}>
                 <DropdownMenu.Trigger
                   className={styles.menuTrigger}
-                  disabled={!ready || viewing || blocked || groups.length === 0}
+                  disabled={!ready || blocked || groups.length === 0}
                 >
                   {t(`modules.dataCleaning.menu_${menu}`)}
                   <ChevronDown size={14} aria-hidden="true" />
@@ -240,6 +246,14 @@ export function DataCleaningModule() {
               : t("modules.dataCleaning.viewing", { k: viewed, n: dataset.steps.length })}
           </span>
           <span className={styles.viewingHint}>{t("modules.dataCleaning.readOnly")}</span>
+          <button
+            type="button"
+            className={buttons.button}
+            disabled={blocked}
+            onClick={() => viewed !== null && openBranch(dataset.id, viewed)}
+          >
+            {t("modules.dataCleaning.branchHere")}
+          </button>
           <button type="button" className={buttons.button} onClick={backToEnd}>
             {t("modules.dataCleaning.backToEnd")}
           </button>
@@ -281,13 +295,18 @@ export function DataCleaningModule() {
       {editing && editing.datasetId === dataset.id && (
         <EditStepDialog dataset={dataset} stepId={editing.stepId} onClose={closeEditor} />
       )}
-      {operation && ready && !viewing && !blocked && (
+      {operation && ready && !blocked && (
         <OperationDialog
           operation={operation}
           dataset={dataset}
           columns={preview.data.columns}
+          at={viewed}
+          stepTitle={stepTitle}
           onClose={() => setOperation(null)}
         />
+      )}
+      {branching && branching.datasetId === dataset.id && (
+        <BranchDialog dataset={dataset} at={branching.at} onClose={closeBranch} />
       )}
     </div>
   );

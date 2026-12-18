@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useApplyStep, useStepChange } from "../../api/datasets";
+import { useApplyStep, useBranchDataset, useStepChange } from "../../api/datasets";
 import type { ColumnInfo, DatasetEntry, Operation, Step, StepTarget } from "../../api/types";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
+import { branchName } from "./BranchDialog";
+import { useHistoryView } from "./history";
 import { buildKwargs, initialValues, valuesFromKwargs, type FieldValue, type FormValues } from "./operations/form";
 import styles from "./operations/OperationForm.module.css";
 import { ParamField } from "./operations/ParamField";
@@ -20,18 +22,33 @@ interface OperationDialogProps {
   onClose: () => void;
   /** Editing a recorded step: its form starts with the step's parameters and "Save" replaces them. */
   edit?: { step: Step; index: number };
+  /** An earlier state is being viewed (the state after ``at`` steps): the step is applied from there. */
+  at?: number | null;
+  /** Title of each recorded step, to name the steps a replacement removes. */
+  stepTitle?: (step: Step) => string;
 }
+
+/** From an earlier state: insert the step there, replace the steps after it, or make a new dataset (D3). */
+type FromChoice = "insert" | "replace" | "branch";
 
 /**
  * Form of any Core operation, built from its parameter schema, with a preview of its effect on the first
  * rows. "Apply step" runs it in Core on the whole dataset; editing a step, "Save changes" gives it the new
  * parameters and runs the following steps again. Cancel or Esc leave the dataset unchanged.
  */
-export function OperationDialog({ operation, dataset, columns, onClose, edit }: OperationDialogProps) {
+export function OperationDialog({ operation, dataset, columns, onClose, edit, at = null, stepTitle }: OperationDialogProps) {
   const { t } = useTranslation();
   const step = useApplyStep();
   const stepChange = useStepChange();
-  const mutation = edit ? stepChange : step;
+  const branch = useBranchDataset();
+  const show = useHistoryView((state) => state.show);
+  const backToEnd = useHistoryView((state) => state.backToEnd);
+  // from an earlier state (not when editing): where the new step goes
+  const from = !edit && at !== null && at < dataset.steps.length ? at : null;
+  const [choice, setChoice] = useState<FromChoice>("insert");
+  const [confirming, setConfirming] = useState(false);
+  const [newName, setNewName] = useState(() => (from === null ? "" : branchName(t, dataset, from + 1)));
+  const mutation = edit ? stepChange : choice === "branch" && from !== null ? branch : step;
   const names = useMemo(() => columns.map((column) => column.name), [columns]);
   const [values, setValues] = useState<FormValues>(() =>
     edit ? valuesFromKwargs(operation, edit.step.kwargs ?? {}, names) : initialValues(operation, names),
@@ -39,7 +56,11 @@ export function OperationDialog({ operation, dataset, columns, onClose, edit }: 
   const [attempts, setAttempts] = useState(0);
   const paramsRef = useRef<HTMLDivElement>(null);
   const { kwargs, errors } = useMemo(() => buildKwargs(operation, values), [operation, values]);
-  const target = useMemo<StepTarget>(() => (edit ? { mode: "edit", at: edit.index } : { mode: "append" }), [edit]);
+  const target = useMemo<StepTarget>(
+    () => (edit ? { mode: "edit", at: edit.index } : from !== null ? { mode: "insert", at: from } : { mode: "append" }),
+    [edit, from],
+  );
+  const later = from === null ? 0 : dataset.steps.length - from; // steps after the viewed state
 
   // After a rejected submit, move focus to the first field to fix
   useEffect(() => {
@@ -56,8 +77,25 @@ export function OperationDialog({ operation, dataset, columns, onClose, edit }: 
         await stepChange.change({
           kind: "edit", datasetId: dataset.id, stepId: edit.step.id, function: operation.name, kwargs,
         });
-      } else {
+      } else if (from === null) {
         await step.apply({ datasetId: dataset.id, function: operation.name, kwargs });
+      } else if (choice === "insert") {
+        const state = await step.apply({ datasetId: dataset.id, function: operation.name, kwargs, index: from });
+        const updated = state.manifest.datasets.find((item) => item.id === dataset.id);
+        if (updated) show(updated, from + 1); // the state after the new step: go on inserting from there
+      } else if (choice === "replace") {
+        if (!confirming) {
+          setConfirming(true);
+          return;
+        }
+        await step.apply({ datasetId: dataset.id, function: operation.name, kwargs, index: from, replace: true });
+        backToEnd();
+      } else {
+        if (!newName.trim()) return;
+        await branch.mutateAsync({
+          datasetId: dataset.id, at: from, name: newName.trim(), step: { function: operation.name, kwargs },
+        });
+        backToEnd();
       }
       onClose();
     } catch {
@@ -67,9 +105,23 @@ export function OperationDialog({ operation, dataset, columns, onClose, edit }: 
 
   const set = (name: string) => (value: FieldValue) => setValues((current) => ({ ...current, [name]: value }));
   const example = operation.example;
-  const submitLabel = edit
-    ? mutation.isPending ? t("operations.saving") : t("operations.save")
-    : mutation.isPending ? t("operations.applying") : t("operations.apply");
+  const pending = mutation.isPending;
+  let submitLabel: string;
+  if (edit) submitLabel = pending ? t("operations.saving") : t("operations.save");
+  else if (from === null) submitLabel = pending ? t("operations.applying") : t("operations.apply");
+  else if (choice === "insert") submitLabel = pending ? t("operations.applying") : t("operations.from.submitInsert");
+  else if (choice === "replace") {
+    submitLabel = pending
+      ? t("operations.applying")
+      : confirming ? t("operations.from.submitConfirm") : t("operations.from.submitReplace");
+  } else submitLabel = pending ? t("operations.from.creating") : t("operations.from.submitBranch");
+  const choose = (next: FromChoice) => {
+    setChoice(next);
+    setConfirming(false);
+    step.reset();
+    branch.reset();
+  };
+  const removed = from === null ? [] : dataset.steps.slice(from);
 
   return (
     <Dialog
@@ -83,12 +135,72 @@ export function OperationDialog({ operation, dataset, columns, onClose, edit }: 
           <button type="button" className={buttons.button} onClick={onClose}>
             {t("common.cancel")}
           </button>
-          <button type="button" className={buttons.primary} disabled={mutation.isPending} onClick={() => void submit()}>
+          <button
+            type="button"
+            className={confirming && choice === "replace" ? buttons.danger : buttons.primary}
+            disabled={pending || (from !== null && choice === "branch" && !newName.trim())}
+            onClick={() => void submit()}
+          >
             {submitLabel}
           </button>
         </>
       }
     >
+      {from !== null && (
+        <fieldset className={styles.from}>
+          <legend className={styles.fromLegend}>
+            {from === 0 ? t("operations.from.legendSource") : t("operations.from.legend", { k: from })}
+          </legend>
+          <label className={styles.fromOption}>
+            <input type="radio" name="from" checked={choice === "insert"} onChange={() => choose("insert")} />
+            <span>
+              <span className={styles.fromLabel}>{t("operations.from.insert", { n: from + 1 })}</span>
+              <span className={styles.fromHint}>{t("operations.from.insertHint", { count: later })}</span>
+            </span>
+          </label>
+          <label className={styles.fromOption}>
+            <input type="radio" name="from" checked={choice === "replace"} onChange={() => choose("replace")} />
+            <span>
+              <span className={styles.fromLabel}>{t("operations.from.replace", { count: later })}</span>
+              <span className={styles.fromHint}>
+                {t("operations.from.replaceHint", { count: later, from: from + 1, to: dataset.steps.length })}
+              </span>
+            </span>
+          </label>
+          <label className={styles.fromOption}>
+            <input type="radio" name="from" checked={choice === "branch"} onChange={() => choose("branch")} />
+            <span>
+              <span className={styles.fromLabel}>{t("operations.from.branch")}</span>
+              <span className={styles.fromHint}>
+                {from === 0
+                  ? t("operations.from.branchHintSource", { name: dataset.name })
+                  : t("operations.from.branchHint", { k: from, name: dataset.name })}
+              </span>
+            </span>
+          </label>
+          {choice === "branch" && (
+            <label className={`${forms.field} ${styles.fromName}`}>
+              <span className={forms.label}>{t("operations.from.branchName")}</span>
+              <input
+                className={forms.input}
+                value={newName}
+                maxLength={100}
+                onChange={(event) => setNewName(event.target.value)}
+              />
+            </label>
+          )}
+          {choice === "replace" && confirming && (
+            <p role="alert" className={styles.fromConfirm} ref={(node) => node?.scrollIntoView?.({ block: "nearest" })}>
+              {t("operations.from.confirmReplace", {
+                count: later,
+                from: from + 1,
+                to: dataset.steps.length,
+                titles: removed.map((item) => (stepTitle ? stepTitle(item) : item.function)).join(", "),
+              })}
+            </p>
+          )}
+        </fieldset>
+      )}
       <form
         className={styles.layout}
         noValidate
@@ -117,7 +229,13 @@ export function OperationDialog({ operation, dataset, columns, onClose, edit }: 
           <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </div>
         <aside className={styles.side} aria-label={t("operations.form.aboutLabel")}>
-          <StepPreview dataset={dataset} operation={operation.name} kwargs={kwargs} target={target} />
+          <StepPreview
+            dataset={dataset}
+            operation={operation.name}
+            kwargs={kwargs}
+            target={target}
+            showLater={from === null || choice === "insert"}
+          />
           <p>{t(edit ? "operations.form.fullDataEdit" : "operations.form.fullData")}</p>
           {example && (
             <details className={styles.exampleBox}>

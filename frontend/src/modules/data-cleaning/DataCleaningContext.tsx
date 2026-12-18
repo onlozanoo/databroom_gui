@@ -27,7 +27,7 @@ import type { DatasetEntry, Operation, Step, StepIssue } from "../../api/types";
 import { errorText } from "../../i18n/errors";
 import panel from "../../shell/SidePanel.module.css";
 import styles from "./DataCleaningModule.module.css";
-import { useHistoryView, useStepEditor, useViewedStep } from "./history";
+import { useBranchDialog, useHistoryView, useStepEditor, useViewedStep } from "./history";
 import { isEditable } from "./operations/form";
 
 function fileName(path: string): string {
@@ -68,6 +68,7 @@ function StepRow({ dataset, step, index, title, operation, shown, issue, busy, o
   const { t } = useTranslation();
   const show = useHistoryView((state) => state.show);
   const edit = useStepEditor((state) => state.edit);
+  const openBranch = useBranchDialog((state) => state.open);
   const sortable = useSortable({ id: step.id, disabled: busy });
   const position = index + 1;
   const count = dataset.steps.length;
@@ -168,6 +169,15 @@ function StepRow({ dataset, step, index, title, operation, shown, issue, busy, o
                 {t("steps.down")}
               </DropdownMenu.Item>
               <DropdownMenu.Separator className={styles.menuSeparator} />
+              <DropdownMenu.Item
+                className={styles.menuItem}
+                disabled={failing || notRun}
+                title={failing || notRun ? t("steps.branchAfterIssue") : undefined}
+                onSelect={() => openBranch(dataset.id, position)}
+              >
+                {t("steps.branch")}
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className={styles.menuSeparator} />
               <DropdownMenu.Item className={styles.menuItem} onSelect={() => onChange({ kind: "remove", ...base })}>
                 {t("steps.remove")}
               </DropdownMenu.Item>
@@ -186,8 +196,9 @@ function StepRow({ dataset, step, index, title, operation, shown, issue, busy, o
 
 /**
  * Steps of the active dataset (contextual section of the side panel), numbered from 0 (the source).
- * Clicking one shows the state after it, read-only; clicking the last one goes back to the end. Each step
- * can be edited, disabled, moved (drag, keyboard or Up / Down) or removed; every change can be undone.
+ * Clicking one shows the state after it (operations then start from there); clicking the last one goes back
+ * to the end. Each step can be edited, disabled, moved (drag, keyboard or Up / Down), removed or used to start
+ * a new dataset; every change to the history can be undone.
  * A step that fails is kept and marked, with the steps after it shown as not run (decision D2).
  */
 export function DataCleaningContext() {

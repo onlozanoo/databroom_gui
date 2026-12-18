@@ -227,6 +227,8 @@ export interface StepVariables {
   kwargs: Record<string, unknown>;
   /** Insert at this position (0-based); omitted = a new last step. */
   index?: number;
+  /** With ``index``: remove the steps from there on instead of running them again after the new step. */
+  replace?: boolean;
 }
 
 /** Runs a Core operation on a dataset; on success its preview is fetched again. */
@@ -244,6 +246,24 @@ export function useApplyStep() {
     },
   };
 }
+
+export interface BranchVariables {
+  datasetId: string;
+  /** The new dataset starts from the state after this many steps (0 = the source). */
+  at: number;
+  name: string;
+  /** A new step added to it. */
+  step?: { function: string; kwargs: Record<string, unknown> };
+}
+
+/**
+ * A new dataset with the same source and a copy of the first ``at`` steps (decision D3); it becomes the
+ * active dataset and the original does not change.
+ */
+export const useBranchDataset = () =>
+  useProjectMutation(({ datasetId, ...body }: BranchVariables) =>
+    sendJson<ProjectState & { dataset_id: string }>("POST", `/datasets/${encodeURIComponent(datasetId)}/branch`, body),
+  );
 
 /** Undo the last history change (kept to be redone) or redo it; the dataset's tables are fetched again. */
 function useHistoryAction(action: "undo" | "redo") {

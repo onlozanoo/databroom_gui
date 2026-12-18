@@ -157,3 +157,63 @@
     border-left: none;
   }
 }
+
+/* From an earlier state: insert there, replace the later steps or create a new dataset */
+.from {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.fromLegend {
+  padding: 0 var(--space-1);
+  font: var(--text-label);
+  color: var(--ink);
+}
+
+.fromOption {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.fromOption input {
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+.fromLabel {
+  display: block;
+  font: var(--text-body-strong);
+  color: var(--ink);
+}
+
+.fromHint {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.fromName,
+.fromConfirm {
+  grid-column: 1 / -1;
+}
+
+.fromName {
+  max-width: 360px;
+  margin: 0;
+}
+
+.fromConfirm {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--error);
+  background: var(--surface-alt);
+  color: var(--ink);
+}
