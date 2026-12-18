@@ -451,9 +451,10 @@ class ProjectSession:
             return data
 
     def apply_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any],
-                   index: Optional[int] = None) -> Dict[str, Any]:
+                   index: Optional[int] = None, replace: bool = False) -> Dict[str, Any]:
         """Run one Core operation on the dataset and record it as a new step: at the end (``index`` None), or
-        inserted at ``index`` (the steps after it run again from there)."""
+        inserted at ``index`` (the steps after it run again from there). With ``replace`` the steps from
+        ``index`` on are removed instead and the new step becomes the last one (one change, undoable)."""
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
             steps = dataset["steps"]
@@ -470,9 +471,48 @@ class ProjectSession:
                 raise ProjectError("invalid_request", "Give a valid step position", status_code=422)
             self._guard_issue(dataset, index)
             frame, step = self._run_new_step(dataset, index, function, args, kwargs)
+            if replace:
+                kept, _ = core_adapter.edit_history("truncate", steps, index)
+                return self._commit(dataset, kept + [ds.new_step(step)], frame, None, copy.deepcopy(steps))
             new_steps, _ = core_adapter.edit_history("insert_step", steps, index, ds.new_step(step))
             issue = core_adapter.resume(frame, new_steps, index + 1)
             return self._commit(dataset, new_steps, frame, issue, copy.deepcopy(steps))
+
+    def branch_dataset(self, dataset_id: str, at: int, name: Optional[str] = None, function: Optional[str] = None,
+                       args: Optional[List[Any]] = None, kwargs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """A new, independent dataset from the state after ``at`` steps (decision D3): the same source and a
+        copy of ``steps[:at]`` (new step ids), plus one new step when ``function`` is given. It is built from
+        the source and placed after the original, which does not change; it becomes the active dataset. When
+        the new step fails nothing is added. Creating it is not undone with undo (remove the dataset)."""
+        with self._lock:
+            manifest = self._require()
+            dataset = ds.find(manifest, dataset_id)
+            steps = dataset["steps"]
+            if not 0 <= at <= len(steps):
+                raise ProjectError("invalid_request", "Give a valid step position", status_code=422)
+            self._frame(dataset)
+            self._guard_issue(dataset, at)
+            new_steps = [dict(copy.deepcopy(step), id=mf.new_id("st")) for step in steps[:at]]
+            frame, issue = self._build(dataset, None, new_steps)
+            if issue is not None:  # the same steps run in the original: only if the source changed meanwhile
+                raise ProjectError("step_failing", issue["message"], status_code=409)
+            if function is not None:
+                try:
+                    step = core_adapter.apply_step(frame, function, args or [], kwargs or {})
+                except CoreOperationError as exc:
+                    raise ProjectError(exc.code, exc.message, status_code=422) from exc
+                new_steps.append(ds.new_step(step))
+            branch = ds.new_dataset(ds.unique_name(manifest, name or f"{dataset['name']} - step {at}"),
+                                    dataset["source"])
+            branch["steps"] = new_steps
+            manifest["datasets"].insert(manifest["datasets"].index(dataset) + 1, branch)
+            manifest["ui"]["active_dataset"] = branch["id"]
+            self._frames[branch["id"]] = frame
+            self._issues[branch["id"]] = None
+            self.dirty = True
+            state = self.state()
+            state["dataset_id"] = branch["id"]
+            return state
 
     def edit_step(self, dataset_id: str, step_id: str, function: str, args: List[Any],
                   kwargs: Dict[str, Any]) -> Dict[str, Any]:

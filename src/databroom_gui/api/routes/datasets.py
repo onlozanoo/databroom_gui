@@ -43,6 +43,13 @@ class StepBody(BaseModel):
 
 class NewStepBody(StepBody):
     index: Optional[int] = Field(None, ge=0)  # insert at this position; None = append
+    replace: bool = False  # remove the steps from ``index`` on instead of keeping them after the new step
+
+
+class BranchBody(BaseModel):
+    at: int = Field(ge=0)  # the new dataset starts from the state after this many steps
+    name: Optional[str] = None
+    step: Optional[StepBody] = None  # a new step to add to it
 
 
 class PreviewStepBody(StepBody):
@@ -112,8 +119,19 @@ def preview_step(dataset_id: str, body: PreviewStepBody, request: Request) -> Di
 
 @router.post("/datasets/{dataset_id}/steps")
 def apply_step(dataset_id: str, body: NewStepBody, request: Request) -> Dict[str, Any]:
-    """Run a Core operation on the dataset and record it in the project, at the end or at ``index``."""
-    return _session(request).apply_step(dataset_id, body.function, body.args, body.kwargs, body.index)
+    """Run a Core operation on the dataset and record it in the project, at the end or at ``index``
+    (``replace``: the steps from ``index`` on are removed)."""
+    return _session(request).apply_step(dataset_id, body.function, body.args, body.kwargs, body.index,
+                                        body.replace)
+
+
+@router.post("/datasets/{dataset_id}/branch")
+def branch(dataset_id: str, body: BranchBody, request: Request) -> Dict[str, Any]:
+    """A new dataset with the same source and a copy of the first ``at`` steps (plus ``step``); it becomes
+    the active one and the response names it (``dataset_id``)."""
+    step = body.step
+    return _session(request).branch_dataset(dataset_id, body.at, body.name, step.function if step else None,
+                                            step.args if step else None, step.kwargs if step else None)
 
 
 @router.put("/datasets/{dataset_id}/steps/{step_id}")
