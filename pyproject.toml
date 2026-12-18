@@ -6,14 +6,23 @@ build-backend = "setuptools.build_meta"
 name = "databroom-gui"
 version = "0.3.0"
 description = "Local, modular workspace to explore, clean and transform data with Databroom"
-readme = "README.md"
+readme = "README_PYPI.md"
 license = "MIT"
 authors = [{name = "Oliver Lozano", email = "onlozanoo@gmail.com"}]
 requires-python = ">=3.10"
+keywords = ["data-cleaning", "dataframe", "pandas", "polars", "gui", "data-preparation", "databroom"]
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
     "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 dependencies = [
@@ -33,7 +42,10 @@ dev = [
 databroom-gui = "databroom_gui.cli:main"
 
 [project.urls]
+Homepage = "https://github.com/onlozanoo/databroom_gui"
 Repository = "https://github.com/onlozanoo/databroom_gui"
+Issues = "https://github.com/onlozanoo/databroom_gui/issues"
+"Databroom Core" = "https://pypi.org/project/databroom/"
 
 [tool.setuptools.packages.find]
 where = ["src"]

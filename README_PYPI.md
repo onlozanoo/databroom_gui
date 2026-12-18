@@ -1,0 +1,54 @@
+# Databroom GUI
+
+A local workspace to explore, clean and transform data with
+[Databroom](https://pypi.org/project/databroom/). It runs on your machine: a small local server opens the app
+in your browser, your files never leave your computer, and every change is recorded as a reproducible
+Databroom step.
+
+```bash
+pip install databroom-gui
+databroom-gui                       # opens http://127.0.0.1:8765/
+databroom-gui --port 9000 --no-browser
+```
+
+Python 3.10 or newer. The package ships the compiled web app: Node.js is not needed.
+
+## What you can do (0.3)
+
+- **Projects**: a folder with a `project.broom.json` manifest that keeps references and steps, never copies
+  of your data (unless you choose to copy the files in). Quick sessions for one-off work.
+- **Import** CSV / TSV / TXT (separator and encoding, with a preview), Excel (sheet), JSON and Parquet.
+- **Explore** large tables (virtualized grid, type and missing values per column), select ranges, copy
+  them to Excel or Sheets.
+- **Clean and transform** with the cleaning and transformation operations of the Databroom catalog,
+  through forms with a live preview on a sample before running on all rows.
+- **Edit cells directly and paste** from a spreadsheet: each change is a reproducible `edit_cells` step that
+  fails loudly, instead of editing the wrong cell, when earlier steps change the data.
+- **Manage the history**: edit, reorder (drag or keyboard), disable, insert or remove steps; view any
+  earlier state and replace the later steps or start a new dataset from it. A change that breaks a later
+  step keeps and marks that step: nothing is lost silently. Undo / redo.
+- **Combine datasets** (join, concat): the other dataset is frozen as a Parquet snapshot (checked by
+  SHA-256), with an *outdated* warning and an undoable update when its source changes.
+- **Pipelines**: save the steps as a Databroom pipeline (snapshots travel with it) and apply them to other
+  data; export the result as CSV, Excel, JSON or Parquet.
+- Spanish and English, light and dark themes.
+
+## Compatibility
+
+| databroom-gui | databroom (Core) |
+|---|---|
+| 0.3.x | `>=0.8,<0.9` |
+
+GUI 0.3 writes projects in format v2 (projects from 0.1 / 0.2 open and are migrated).
+
+## Privacy and security
+
+The server binds to `127.0.0.1` only, accepts loopback `Host` headers only (blocks DNS rebinding) and
+requires a custom header on every write, so other web pages cannot drive it. No telemetry.
+
+## Links
+
+- Source, documentation and issues: <https://github.com/onlozanoo/databroom_gui>
+- Databroom Core (engine, API, CLI, code generation): <https://github.com/onlozanoo/databroom>
+
+MIT license.
