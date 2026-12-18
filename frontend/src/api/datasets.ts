@@ -275,6 +275,37 @@ export function useApplyStep() {
   };
 }
 
+/** Cells one edit, paste or clear may change (as the backend). */
+export const MAX_EDIT_CELLS = 10_000;
+
+export interface EditCellsVariables {
+  datasetId: string;
+  /** Top-left cell of the selection (positions) and its size. */
+  row: number;
+  column: number;
+  height?: number;
+  width?: number;
+  /** edit: ``text`` goes in the cell; paste: ``text`` is tab-separated; clear: the selection is emptied. */
+  mode: "edit" | "paste" | "clear";
+  text?: string;
+}
+
+/** Edits cells of the current state (a Core edit_cells step; consecutive edits become one step). */
+export function useEditCells() {
+  const queryClient = useQueryClient();
+  const mutation = useProjectMutation(({ datasetId, ...body }: EditCellsVariables) =>
+    sendJson<ProjectState>("POST", `/datasets/${encodeURIComponent(datasetId)}/edit-cells`, body),
+  );
+  return {
+    ...mutation,
+    edit: async (variables: EditCellsVariables) => {
+      const state = await mutation.mutateAsync(variables);
+      await queryClient.invalidateQueries({ queryKey: previewKey(variables.datasetId) });
+      return state;
+    },
+  };
+}
+
 export interface BranchVariables {
   datasetId: string;
   /** The new dataset starts from the state after this many steps (0 = the source). */

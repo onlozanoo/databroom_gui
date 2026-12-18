@@ -99,6 +99,22 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   state shown (current or viewed), so rows that are not loaded are included (at most 1 000 000 cells:
   `selection_too_large`). Values are as the table shows them. Ctrl + arrow goes to the edge of the grid, not
   to the edge of the data block as in Excel.
+- **Direct editing, paste and context menus (0.3):** in the current state (not while an earlier step is viewed
+  or a step fails) Enter, F2, a double click or typing opens an editor over the cell; Enter / Shift+Enter save
+  and move down / up, Tab / Shift+Tab right / left, Esc cancels. The value is checked against the column type
+  (whole numbers, numbers with a dot as decimal separator, true/false · yes/no · 1/0, ISO dates; empty =
+  null) before it is sent. `Delete` empties the selection; `Ctrl+V` pastes tab-separated text (Excel, Sheets)
+  from the top-left cell of the selection: one value fills the selection, a block never adds rows or columns
+  (`paste_out_of_bounds`) and is rejected whole when one value does not fit (`invalid_value`, with the first
+  bad cell). Each change is a Core `edit_cells` step that records the row position, the column, the old and
+  the new value (D1): when an earlier step changes and the cell no longer holds the old value the step fails
+  (D2) instead of editing the wrong cell. Consecutive edits made in the table are merged into one step
+  (`"source": "grid"` in the manifest; undo goes back one edit at a time; editing a cell back to its value
+  removes it from the step). At most 10 000 cells per change (`edit_too_large`). The context menu (right
+  click, Shift+F10 or the menu key) copies, pastes, edits and empties cells and opens operations filled for
+  the cell (keep / remove the rows with this value, replace it, fill missing values), for the selected
+  columns (sort, rename, change type, fill missing values, remove duplicates, remove the columns); the form
+  opens for review, nothing runs before **Apply step**. `edit_cells` steps are not edited in a form.
 - **Steps:** the **Limpiar** menu (selection, cleaning, standardization, structure) and the **Transformar** menu
   (transformation, aggregation, time series) list every Core operation of kind `transform`, grouped by category,
   catalog operations before the original (legacy) ones. Obsolete operations are not offered (old steps still
@@ -191,6 +207,7 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `GET /api/datasets/{id}/copy?offset=&limit=&columns=0,2&header=&at=` | a rectangle of the current state (or of `at`) as tab-separated text for the clipboard: `text`, `rows`, `columns`; at most 1 000 000 cells (`selection_too_large`, 413) |
 | `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate`. With `mode: "edit", at: i` it runs on the state before step `i`, with `mode: "insert", at: i` on the state after `i` steps; both add `later` (Core `check_steps`: `ok` / `error` / `disabled` / `not_run` per step from `i`) |
 | `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs, index?, replace?}` and record it at the end, or inserted at `index` (the steps after it run again); with `replace` the steps from `index` on are removed instead (one undoable change) |
+| `POST /api/datasets/{id}/edit-cells` | `{row, column, height?, width?, mode: edit \| paste \| clear, text?}` (positions): edit one cell, paste tab-separated text from the top-left cell (one value fills the selection) or empty the selection, as a Core `edit_cells` step on the current state (merged into a last step made in the table); errors `invalid_value` / `paste_out_of_bounds` (422) and `edit_too_large` (413) carry `details` |
 | `POST /api/datasets/{id}/branch` | `{at, name?, step?: {function, args, kwargs}}`: a new dataset with the same source and a copy of the first `at` steps (plus `step`), placed after the original and made active; the response adds `dataset_id`; nothing is added when `step` fails (422) |
 | `PUT /api/datasets/{id}/steps/{step_id}` | new parameters `{function, args, kwargs}` for a step, validated on the state before it; later steps run again |
 | `PATCH /api/datasets/{id}/steps/{step_id}` | `{enabled}`: enable or disable a step |

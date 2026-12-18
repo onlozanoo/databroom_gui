@@ -118,6 +118,14 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     última fila), `Ctrl+Inicio`, `Esc`. `Ctrl+C` y pega en Excel o en un editor: valores separados por
     tabuladores; `Ctrl+Mayús+C` añade los nombres de columna. Copiar una columna entera incluye filas que no
     se han cargado.
+    Edición (0.3): selecciona una celda y escribe un valor (o `F2`, `Intro` o doble clic); `Intro` guarda y baja.
+    En una columna numérica escribe `abc`: aparece el aviso y no se guarda; `Esc` cancela. En el panel de
+    pasos aparece *Editar celdas a mano* con *N celdas · columnas*; edita otra celda: el mismo paso crece.
+    `Ctrl+Z` deshace la última edición. Copia en Excel un bloque de 2 × 2, selecciona una celda y `Ctrl+V`;
+    pégalo en la última fila: aviso de que no cabe y no cambia nada. `Supr` vacía la selección. Clic derecho
+    en una celda, en un encabezado o en un número de fila (o `Mayús+F10`): copiar, pegar, editar, vaciar y
+    operaciones ya rellenadas (filtrar por el valor, ordenar, renombrar…) que se revisan antes de aplicar.
+    Mientras ves un paso anterior la tabla es de solo lectura.
 10. Menús **Limpiar** y **Transformar**: las operaciones de Core agrupadas por categoría. Abre varias: el
     formulario se genera desde el esquema de parámetros (ayuda traducida de Core debajo de cada campo).
     **Aplicar paso** sin rellenar un obligatorio marca el campo y lleva el foco a él. Aplica un paso: aparece en

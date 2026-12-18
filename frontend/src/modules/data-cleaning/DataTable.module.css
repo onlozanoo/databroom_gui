@@ -238,3 +238,99 @@
 .corner {
   cursor: pointer;
 }
+
+/* Inline cell editor: over the cell, scrolls with the data */
+.editor {
+  position: absolute;
+  z-index: 1;
+}
+
+.editorInput {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 var(--space-2);
+  border: 2px solid var(--accent);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--text-mono);
+  outline: none;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+
+.editorInput[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.editorError {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface);
+  color: var(--error);
+  border: 1px solid var(--error);
+  border-top: 0;
+  font: var(--text-label);
+  white-space: normal;
+}
+
+/* Context menu of cells, column headers and row numbers */
+.menu {
+  min-width: 240px;
+  max-width: 360px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  padding: var(--space-1);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  z-index: 50;
+  font: var(--text-body);
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-cell);
+  cursor: pointer;
+  outline: none;
+}
+
+.menuItem[data-highlighted] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.menuItem[data-disabled] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.menuHint {
+  color: var(--muted);
+  font: var(--text-label);
+}
+
+.menuItem[data-highlighted] .menuHint {
+  color: inherit;
+}
+
+.menuLabel {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--muted);
+  font: var(--text-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuSeparator {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--line);
+}

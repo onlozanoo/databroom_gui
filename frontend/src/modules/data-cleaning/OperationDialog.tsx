@@ -26,6 +26,8 @@ interface OperationDialogProps {
   at?: number | null;
   /** Title of each recorded step, to name the steps a replacement removes. */
   stepTitle?: (step: Step) => string;
+  /** A new step whose form starts filled with these parameters (from a menu of the table). */
+  initial?: Record<string, unknown>;
 }
 
 /** From an earlier state: insert the step there, replace the steps after it, or make a new dataset (D3). */
@@ -36,7 +38,9 @@ type FromChoice = "insert" | "replace" | "branch";
  * rows. "Apply step" runs it in Core on the whole dataset; editing a step, "Save changes" gives it the new
  * parameters and runs the following steps again. Cancel or Esc leave the dataset unchanged.
  */
-export function OperationDialog({ operation, dataset, columns, onClose, edit, at = null, stepTitle }: OperationDialogProps) {
+export function OperationDialog({
+  operation, dataset, columns, onClose, edit, at = null, stepTitle, initial,
+}: OperationDialogProps) {
   const { t } = useTranslation();
   const step = useApplyStep();
   const stepChange = useStepChange();
@@ -51,7 +55,11 @@ export function OperationDialog({ operation, dataset, columns, onClose, edit, at
   const mutation = edit ? stepChange : choice === "branch" && from !== null ? branch : step;
   const names = useMemo(() => columns.map((column) => column.name), [columns]);
   const [values, setValues] = useState<FormValues>(() =>
-    edit ? valuesFromKwargs(operation, edit.step.kwargs ?? {}, names) : initialValues(operation, names),
+    edit
+      ? valuesFromKwargs(operation, edit.step.kwargs ?? {}, names)
+      : initial
+        ? valuesFromKwargs(operation, initial, names)
+        : initialValues(operation, names),
   );
   const [attempts, setAttempts] = useState(0);
   const paramsRef = useRef<HTMLDivElement>(null);

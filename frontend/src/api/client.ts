@@ -5,6 +5,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string = "unknown",
     readonly path: string | null = null,
+    /** Structured data of some errors, used to build a translated message (errors.<code>). */
+    readonly details: Record<string, unknown> | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -20,7 +22,13 @@ async function parse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const detail = body && typeof body === "object" ? body.detail : null;
     if (detail && typeof detail === "object" && typeof detail.code === "string") {
-      throw new ApiError(detail.message ?? detail.code, response.status, detail.code, detail.path ?? null);
+      throw new ApiError(
+        detail.message ?? detail.code,
+        response.status,
+        detail.code,
+        detail.path ?? null,
+        detail.details && typeof detail.details === "object" ? detail.details : null,
+      );
     }
     throw new ApiError(`${response.status} ${response.statusText}`.trim(), response.status);
   }

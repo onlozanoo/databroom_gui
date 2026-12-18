@@ -23,10 +23,14 @@ export const SUPPORTED_KINDS = new Set([
   "condition", "expression", "any",
 ]);
 
+/** Operations made by other means than their form: edit_cells comes from editing the table itself. */
+export const TABLE_ONLY = new Set(["edit_cells"]);
+
 /** Operations offered in the toolbar menus: data transformations whose parameters all have a field. */
 export function isOffered(operation: Operation): boolean {
   return (
     operation.kind === "transform" &&
+    !TABLE_ONLY.has(operation.name) &&
     !operation.deprecated_by &&
     operation.params.every((param) => SUPPORTED_KINDS.has(param.kind))
   );

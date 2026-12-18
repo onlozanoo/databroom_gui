@@ -120,7 +120,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -215,6 +215,34 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           if (mapping) {
             const preview = state.previews[id];
             preview.columns = preview.columns.map((column) => ({ ...column, name: mapping[column.name] ?? column.name }));
+          }
+          return changed();
+        }
+        if (route === "POST /edit-cells") {
+          // like the backend: "bad" does not fit the column type; edits merge into a last edit made in the table
+          if (state.issues[id]) return fail("step_failing", 409);
+          if (body.text === "bad") {
+            return json({ detail: { code: "invalid_value", message: "bad", path: null, details: {
+              row: body.row, column: state.previews[id].columns[body.column].name, value: "bad",
+              category: "integer", count: 3 } } }, 422);
+          }
+          if (body.text === "big") {
+            return json({ detail: { code: "paste_out_of_bounds", message: "big", path: null, details: {
+              rows: 3, columns: 2, available_rows: 1, available_columns: 2 } } }, 422);
+          }
+          const name = state.previews[id].columns[body.column].name;
+          const cells = body.mode === "edit" ? 1 : (body.height ?? 1) * (body.width ?? 1);
+          const edits = Array.from({ length: cells }, (_, i) => ({
+            row: body.row + Math.floor(i / (body.width ?? 1)), column: name, old: null,
+            new: body.mode === "clear" ? null : body.text,
+          }));
+          remember(id, dataset.steps);
+          const last = dataset.steps[dataset.steps.length - 1];
+          if (last?.function === "edit_cells" && last.source === "grid") {
+            last.kwargs = { edits: [...(last.kwargs.edits as unknown[]), ...edits] };
+          } else {
+            dataset.steps.push({ id: `st_${state.nextStep++}`, enabled: true, function: "edit_cells", args: [],
+              kwargs: { edits }, source: "grid" });
           }
           return changed();
         }

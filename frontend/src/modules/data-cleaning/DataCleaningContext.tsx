@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import {
   DndContext,
   KeyboardSensor,
@@ -44,6 +45,13 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
+/** Cells changed by an edit_cells step and their columns: "3 cells · amount, name". */
+export function editCellsDetail(t: TFunction, step: Step): string {
+  const edits = (step.kwargs?.edits ?? []) as { column?: unknown }[];
+  const columns = [...new Set(edits.map((edit) => String(edit.column)))];
+  return t("steps.editCells", { count: edits.length, columns: columns.join(", ") });
+}
+
 /** Short, readable parameters of a step (the full step is in the manifest). */
 export function stepDetail(step: Step): string {
   const entries = Object.entries(step.kwargs ?? {});
@@ -72,7 +80,7 @@ function StepRow({ dataset, step, index, title, operation, shown, issue, busy, o
   const sortable = useSortable({ id: step.id, disabled: busy });
   const position = index + 1;
   const count = dataset.steps.length;
-  const detail = stepDetail(step);
+  const detail = step.function === "edit_cells" ? editCellsDetail(t, step) : stepDetail(step);
   const failing = issue?.index === index;
   const notRun = issue !== null && index > issue.index;
   const editable = isEditable(step, operation) && !notRun;

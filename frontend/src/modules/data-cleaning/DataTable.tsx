@@ -1,10 +1,22 @@
+import * as ContextMenu from "@radix-ui/react-context-menu";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 
-import { fetchCopy, MAX_COPY_CELLS, useRowPages } from "../../api/datasets";
+import { fetchCopy, MAX_COPY_CELLS, MAX_EDIT_CELLS, useEditCells, useRowPages, type EditCellsVariables } from "../../api/datasets";
 import type { CellValue, ColumnInfo, DatasetPreview } from "../../api/types";
 import { errorText } from "../../i18n/errors";
+import { dtypeCategory, editText, equalsCondition, invalidReason } from "./cellText";
 import styles from "./DataTable.module.css";
 import {
   clampSelection,
@@ -44,6 +56,21 @@ function Cell({ value }: { value: CellValue }) {
 
 type Notice = { kind: "ok" | "error" | "busy"; text: string };
 
+/** The inline editor of one cell: what is typed, what the cell held, and the message of an invalid value. */
+interface Editor {
+  row: number;
+  col: number;
+  text: string;
+  initial: string;
+  error: string | null;
+}
+
+/** Where the context menu was opened: a cell, a column header, a row number or the corner. */
+type MenuTarget = { kind: "cell"; row: number; col: number } | { kind: "column"; col: number } | { kind: "row"; row: number } | { kind: "all" };
+
+/** A new step opened from the table: the operation and the parameters its form starts with. */
+export type TableAction = { operation: string; kwargs: Record<string, unknown> };
+
 /** The cell, column header or row number under a pointer event (from the data-* attributes of the grid). */
 function hit(target: EventTarget | null): { row?: number; col?: number; corner?: boolean } | null {
   const element = (target as HTMLElement | null)?.closest?.<HTMLElement>("[data-row], [data-col], [data-corner]");
@@ -65,8 +92,25 @@ function hit(target: EventTarget | null): { row?: number; col?: number; corner?:
  * Keyboard: arrows, Shift + arrows, Ctrl + arrows (grid edge), Home / End, Page Up / Page Down, Esc. Ctrl+C
  * copies the selection as tab-separated text (Ctrl+Shift+C with the column names), built by the backend so
  * rows that are not loaded are included.
+ *
+ * Editing (``editable``: the current state, no failing step): Enter, F2, a double click or typing opens the
+ * cell editor (Enter / Tab save and move, Esc cancels); Delete empties the selection; Ctrl+V pastes
+ * tab-separated text from the top-left cell (one value fills the selection; rows and columns are never
+ * added). Each change is a Core edit_cells step. The context menu (right click, Shift+F10 or the menu key)
+ * offers copy / paste / edit and opens operations filled for the cell, column or rows (``onAction``).
  */
-export function DataTable({ preview, revision }: { preview: DatasetPreview; revision: number }) {
+export function DataTable({
+  preview,
+  revision,
+  editable = false,
+  onAction,
+}: {
+  preview: DatasetPreview;
+  revision: number;
+  editable?: boolean;
+  /** Opens an operation's form filled with parameters; omitted when no step can be added (a failing step). */
+  onAction?: (action: TableAction) => void;
+}) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -78,6 +122,12 @@ export function DataTable({ preview, revision }: { preview: DatasetPreview; revi
   const selection = clampSelection(rawSelection, total, columns.length);
   const [notice, setNotice] = useState<Notice | null>(null);
   const dragging = useRef<"cells" | "columns" | "rows" | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const editorRef = useRef<HTMLInputElement>(null);
+  const editorClosing = useRef(false);
+  const [menuTarget, setMenuTarget] = useState<MenuTarget | null>(null);
+  const editCells = useEditCells();
+  const categories = useMemo(() => columns.map((column) => dtypeCategory(column.dtype)), [columns]);
 
   const widths = useMemo(
     () => columns.map((column, index) => columnWidth(column, preview.rows, index)),
@@ -181,6 +231,108 @@ export function DataTable({ preview, revision }: { preview: DatasetPreview; revi
     }
   };
 
+  /** Send one change to the backend (a Core edit_cells step); the table is fetched again when it is done. */
+  const send = async (variables: Omit<EditCellsVariables, "datasetId">, done?: string) => {
+    setNotice({ kind: "busy", text: t("table.saving") });
+    try {
+      await editCells.edit({ datasetId: preview.dataset_id, ...variables });
+      setNotice(done ? { kind: "ok", text: done } : null);
+    } catch (error) {
+      setNotice({ kind: "error", text: errorText(t, error) });
+    }
+  };
+
+  const startEdit = (cell: CellPos, typed?: string) => {
+    if (!editable) return;
+    const initial = editText(pages.row(cell.row)?.[cell.col]);
+    reveal(cell);
+    editorClosing.current = false;
+    setEditor({ row: cell.row, col: cell.col, text: typed ?? initial, initial, error: null });
+  };
+
+  const closeEditor = () => {
+    editorClosing.current = true;
+    setEditor(null);
+    gridRef.current?.focus({ preventScroll: true });
+  };
+
+  /** Save the editor (when the value changed and fits the column type) and move the active cell. */
+  const commitEdit = (move: { row: number; col: number } | null) => {
+    if (!editor) return;
+    const reason = invalidReason(editor.text, categories[editor.col]);
+    if (reason) {
+      setEditor({ ...editor, error: t(`cells.invalid_${reason}`) });
+      editorRef.current?.focus();
+      return;
+    }
+    const { row, col, text, initial } = editor;
+    closeEditor();
+    if (move) {
+      const next = {
+        row: Math.min(Math.max(row + move.row, 0), total - 1),
+        col: Math.min(Math.max(col + move.col, 0), columns.length - 1),
+      };
+      choose(single(next));
+    }
+    if (text !== initial) void send({ row, column: col, mode: "edit", text });
+  };
+
+  const selectionSize = (current: GridSelection) => {
+    const area = rectOf(current);
+    return { area, cells: rectRows(area) * rectColumns(area) };
+  };
+
+  const clear = () => {
+    if (!editable || !selection) return;
+    const { area, cells } = selectionSize(selection);
+    if (cells > MAX_EDIT_CELLS) {
+      setNotice({ kind: "error", text: t("errors.edit_too_large", { limit: number.format(MAX_EDIT_CELLS) }) });
+      return;
+    }
+    void send(
+      { row: area.top, column: area.left, height: rectRows(area), width: rectColumns(area), mode: "clear" },
+      t("table.cleared", { count: cells, value: number.format(cells) }),
+    );
+  };
+
+  const paste = (text: string) => {
+    if (!selection) return;
+    if (!editable) {
+      setNotice({ kind: "error", text: t("table.readOnly") });
+      return;
+    }
+    if (!text) return;
+    const { area } = selectionSize(selection);
+    void send(
+      { row: area.top, column: area.left, height: rectRows(area), width: rectColumns(area), mode: "paste", text },
+      t("table.pasted"),
+    );
+  };
+
+  const pasteFromClipboard = async () => {
+    try {
+      paste(await navigator.clipboard.readText());
+    } catch {
+      setNotice({ kind: "error", text: t("table.pasteDenied") });
+    }
+  };
+
+  /** Open the context menu at the active cell (Shift+F10 / the menu key): the same as a right click there. */
+  const openMenuAtActive = (current: GridSelection) => {
+    const cell = current.anchor;
+    reveal(cell);
+    const element = gridRef.current?.querySelector<HTMLElement>(`[data-row="${cell.row}"][data-col="${cell.col}"]`);
+    const box = element?.getBoundingClientRect();
+    (element ?? gridRef.current)?.dispatchEvent(
+      new window.MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: box ? box.left + box.width / 2 : 0,
+        clientY: box ? box.top + box.height / 2 : 0,
+      }),
+    );
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
     if (total < 1 || columns.length < 1) return;
     const ctrl = event.ctrlKey || event.metaKey;
@@ -194,6 +346,25 @@ export function DataTable({ preview, revision }: { preview: DatasetPreview; revi
     if (ctrl && !event.altKey && key.toLowerCase() === "c") {
       event.preventDefault();
       void copy(event.shiftKey);
+      return;
+    }
+    if (ctrl || event.altKey) {
+      // Ctrl+V: the paste event brings the clipboard text (see onPaste)
+    } else if (key === "ContextMenu" || (key === "F10" && event.shiftKey)) {
+      event.preventDefault();
+      openMenuAtActive(current);
+      return;
+    } else if (editable && (key === "Enter" || key === "F2")) {
+      event.preventDefault();
+      startEdit(current.anchor);
+      return;
+    } else if (editable && (key === "Delete" || key === "Backspace")) {
+      event.preventDefault();
+      clear();
+      return;
+    } else if (editable && key.length === 1) {
+      event.preventDefault();
+      startEdit(current.anchor, key);
       return;
     }
     if (key === "Escape" && selection && (selection.anchor.row !== selection.focus.row || selection.anchor.col !== selection.focus.col)) {
@@ -247,6 +418,116 @@ export function DataTable({ preview, revision }: { preview: DatasetPreview; revi
     }
   };
 
+  const onDoubleClick = (event: MouseEvent<HTMLTableElement>) => {
+    const target = hit(event.target);
+    if (target?.row !== undefined && target.col !== undefined) startEdit({ row: target.row, col: target.col });
+  };
+
+  /** Right click: what was clicked becomes the menu's target (and the selection, unless it is inside it). */
+  const onContextMenu = (event: MouseEvent<HTMLTableElement>) => {
+    const target = hit(event.target);
+    gridRef.current?.focus({ preventScroll: true });
+    if (!target || total < 1 || columns.length < 1) {
+      setMenuTarget({ kind: "all" });
+      return;
+    }
+    const area = selection ? rectOf(selection) : null;
+    if (target.corner) {
+      choose(selectAll(total, columns.length), { row: 0, col: 0 });
+      setMenuTarget({ kind: "all" });
+    } else if (target.row !== undefined && target.col !== undefined) {
+      if (!area || !inRect(area, target.row, target.col)) choose(single({ row: target.row, col: target.col }));
+      setMenuTarget({ kind: "cell", row: target.row, col: target.col });
+    } else if (target.col !== undefined) {
+      const whole = area !== null && area.top === 0 && area.bottom === total - 1;
+      if (!whole || target.col < area.left || target.col > area.right) {
+        choose(selectColumns(target.col, target.col, total), { row: selection?.focus.row ?? 0, col: target.col });
+      }
+      setMenuTarget({ kind: "column", col: target.col });
+    } else if (target.row !== undefined) {
+      const whole = area !== null && area.left === 0 && area.right === columns.length - 1;
+      if (!whole || target.row < area.top || target.row > area.bottom) {
+        choose(selectRows(target.row, target.row, columns.length), { row: target.row, col: selection?.focus.col ?? 0 });
+      }
+      setMenuTarget({ kind: "row", row: target.row });
+    }
+  };
+
+  const onPaste = (event: ClipboardEvent<HTMLTableElement>) => {
+    event.preventDefault();
+    paste(event.clipboardData.getData("text/plain"));
+  };
+
+  /** Columns a header action applies to: the selected whole columns, or the one clicked. */
+  const menuColumns = (col: number): string[] => {
+    const area = selection ? rectOf(selection) : null;
+    if (area && area.top === 0 && area.bottom === total - 1 && col >= area.left && col <= area.right) {
+      return columns.slice(area.left, area.right + 1).map((column) => column.name);
+    }
+    return [columns[col].name];
+  };
+
+  const act = (operation: string, kwargs: Record<string, unknown>) => onAction?.({ operation, kwargs });
+
+  const menuItems = () => {
+    const item = (key: string, label: string, onSelect: () => void, options: { disabled?: boolean; hint?: string } = {}) => (
+      <ContextMenu.Item key={key} className={styles.menuItem} disabled={options.disabled} onSelect={onSelect}>
+        <span>{label}</span>
+        {options.hint && <span className={styles.menuHint}>{options.hint}</span>}
+      </ContextMenu.Item>
+    );
+    const separator = (key: string) => <ContextMenu.Separator key={key} className={styles.menuSeparator} />;
+    const target = menuTarget ?? { kind: "all" as const };
+    const items = [
+      item("copy", t("table.menu.copy"), () => void copy(false), { hint: "Ctrl+C", disabled: !selection }),
+      item("copyHeader", t("table.menu.copyHeader"), () => void copy(true), { hint: "Ctrl+Shift+C", disabled: !selection }),
+    ];
+    if (editable) {
+      items.push(item("paste", t("table.menu.paste"), () => void pasteFromClipboard(), { hint: "Ctrl+V", disabled: !selection }));
+    }
+    if (target.kind === "cell" && editable) {
+      items.push(item("edit", t("table.menu.edit"), () => startEdit({ row: target.row, col: target.col }), { hint: "F2" }));
+    }
+    if (editable) items.push(item("clear", t("table.menu.clear"), clear, { hint: t("table.menu.deleteKey"), disabled: !selection }));
+    if (!onAction) return items;
+    if (target.kind === "cell") {
+      const column = columns[target.col].name;
+      const value = pages.row(target.row)?.[target.col];
+      if (value !== undefined) {
+        const where = equalsCondition(column, value, categories[target.col]);
+        items.push(
+          separator("ops"),
+          <ContextMenu.Label key="label" className={styles.menuLabel}>
+            {`${column} = ${value === null ? "null" : editText(value)}`}
+          </ContextMenu.Label>,
+          item("keep", t("table.menu.keepEqual"), () => act("filter_rows", { where, keep: true })),
+          item("drop", t("table.menu.dropEqual"), () => act("filter_rows", { where, keep: false })),
+        );
+        if (value === null) {
+          items.push(item("fill", t("table.menu.fillMissing"), () => act("handle_missing", { strategy: "value", columns: [column] })));
+        } else {
+          const text = editText(value);
+          items.push(item("replace", t("table.menu.replaceValue"), () => act("replace_values", { columns: [column], mapping: { [text]: text } })));
+        }
+      }
+    } else if (target.kind === "column") {
+      const names = menuColumns(target.col);
+      const label = names.length === 1 ? names[0] : t("table.menu.columns", { count: names.length });
+      items.push(
+        separator("ops"),
+        <ContextMenu.Label key="label" className={styles.menuLabel}>{label}</ContextMenu.Label>,
+        item("asc", t("table.menu.sortAscending"), () => act("sort_rows", { by: names, descending: false })),
+        item("desc", t("table.menu.sortDescending"), () => act("sort_rows", { by: names, descending: true })),
+        item("rename", t("table.menu.rename"), () => act("rename_columns", { mapping: Object.fromEntries(names.map((name) => [name, name])) })),
+        item("cast", t("table.menu.changeType"), () => act("cast_types", { types: Object.fromEntries(names.map((name) => [name, ""])) })),
+        item("fill", t("table.menu.fillMissing"), () => act("handle_missing", { strategy: "value", columns: names })),
+        item("dups", t("table.menu.dropDuplicates"), () => act("drop_duplicates", { subset: names })),
+        item("dropColumns", t("table.menu.dropColumns", { count: names.length }), () => act("select_columns", { columns: names, mode: "drop" })),
+      );
+    }
+    return items;
+  };
+
   const header = (column: ColumnInfo) =>
     t("table.missing", {
       count: column.missing,
@@ -298,132 +579,189 @@ export function DataTable({ preview, revision }: { preview: DatasetPreview; revi
       <p id={`${idPrefix}-keys`} className="visually-hidden">
         {t("table.keys")}
       </p>
-      <div
-        ref={scrollRef}
-        className={styles.scroll}
-        role="region"
-        aria-labelledby={`${idPrefix}-caption`}
-        data-virtual-scroll=""
-      >
-        <table
-          ref={gridRef}
-          className={styles.table}
-          style={{ width: rowWidth }}
-          role="grid"
-          tabIndex={0}
-          aria-labelledby={`${idPrefix}-caption`}
-          aria-describedby={`${idPrefix}-keys`}
-          aria-multiselectable="true"
-          aria-readonly="true"
-          aria-rowcount={total + 1}
-          aria-colcount={columns.length + 1}
-          aria-activedescendant={activeRendered && active ? cellId(active.row, active.col) : undefined}
-          onKeyDown={onKeyDown}
-          onPointerDown={onPointerDown}
-          onPointerOver={onPointerOver}
-          onFocus={(event) => {
-            if (event.target === event.currentTarget && !selection && total > 0 && columns.length > 0) {
-              setSelection(single({ row: 0, col: 0 }));
-            }
-          }}
-        >
-          <thead className={styles.head} style={{ height: HEADER_HEIGHT }}>
-            <tr className={styles.row} style={{ width: rowWidth }} aria-rowindex={1}>
-              <th
-                scope="col"
-                className={`${styles.index} ${styles.corner}`}
-                style={{ width: indexWidth }}
-                aria-colindex={1}
-                data-corner=""
-                title={t("table.selectAll")}
-              >
-                <span className="visually-hidden">{t("table.rowNumber")}</span>
-              </th>
-              {padLeft > 0 && <th aria-hidden="true" role="presentation" style={{ width: padLeft }} />}
-              {virtualColumns.map((virtual) => {
-                const column = columns[virtual.index];
-                const marked = rect !== null && virtual.index >= rect.left && virtual.index <= rect.right;
-                return (
+      <ContextMenu.Root modal={false}>
+        <ContextMenu.Trigger asChild>
+          <div
+            ref={scrollRef}
+            className={styles.scroll}
+            role="region"
+            aria-labelledby={`${idPrefix}-caption`}
+            data-virtual-scroll=""
+          >
+            <table
+              ref={gridRef}
+              className={styles.table}
+              style={{ width: rowWidth }}
+              role="grid"
+              tabIndex={0}
+              aria-labelledby={`${idPrefix}-caption`}
+              aria-describedby={`${idPrefix}-keys`}
+              aria-multiselectable="true"
+              aria-readonly={editable ? undefined : true}
+              aria-rowcount={total + 1}
+              aria-colcount={columns.length + 1}
+              aria-activedescendant={activeRendered && active ? cellId(active.row, active.col) : undefined}
+              onKeyDown={onKeyDown}
+              onPointerDown={onPointerDown}
+              onPointerOver={onPointerOver}
+              onDoubleClick={onDoubleClick}
+              onContextMenu={onContextMenu}
+              onPaste={onPaste}
+              onFocus={(event) => {
+                if (event.target === event.currentTarget && !selection && total > 0 && columns.length > 0) {
+                  setSelection(single({ row: 0, col: 0 }));
+                }
+              }}
+            >
+              <thead className={styles.head} style={{ height: HEADER_HEIGHT }}>
+                <tr className={styles.row} style={{ width: rowWidth }} aria-rowindex={1}>
                   <th
-                    key={virtual.key}
                     scope="col"
-                    className={[styles.header, marked && (wholeColumns ? styles.headerFull : styles.headerMarked)]
-                      .filter(Boolean)
-                      .join(" ")}
-                    style={{ width: virtual.size }}
-                    aria-colindex={virtual.index + 2}
-                    aria-selected={marked && wholeColumns ? true : undefined}
-                    title={column.name}
-                    data-col={virtual.index}
-                  >
-                    <span className={styles.name}>{column.name}</span>
-                    <span className={styles.dtype}>{column.dtype}</span>
-                    <span className={column.missing ? styles.missing : styles.complete}>{header(column)}</span>
-                  </th>
-                );
-              })}
-              {padRight > 0 && <th aria-hidden="true" role="presentation" style={{ width: padRight }} />}
-            </tr>
-          </thead>
-          <tbody className={styles.body} style={{ height: rowVirtualizer.getTotalSize() }}>
-            {virtualRows.map((virtual) => {
-              const row = pages.row(virtual.index);
-              const rowMarked = rect !== null && virtual.index >= rect.top && virtual.index <= rect.bottom;
-              return (
-                <tr
-                  key={virtual.key}
-                  className={styles.row}
-                  style={{ width: rowWidth, height: ROW_HEIGHT, transform: `translateY(${virtual.start - HEADER_HEIGHT}px)` }}
-                  aria-rowindex={virtual.index + 2}
-                  aria-busy={row ? undefined : true}
-                >
-                  <th
-                    scope="row"
-                    className={[styles.index, rowMarked && (wholeRows ? styles.indexFull : styles.indexMarked)]
-                      .filter(Boolean)
-                      .join(" ")}
+                    className={`${styles.index} ${styles.corner}`}
                     style={{ width: indexWidth }}
                     aria-colindex={1}
-                    aria-selected={rowMarked && wholeRows ? true : undefined}
-                    data-row={virtual.index}
+                    data-corner=""
+                    title={t("table.selectAll")}
                   >
-                    {number.format(virtual.index + 1)}
+                    <span className="visually-hidden">{t("table.rowNumber")}</span>
                   </th>
-                  {padLeft > 0 && <td aria-hidden="true" role="presentation" style={{ width: padLeft }} />}
-                  {virtualColumns.map((column) => {
-                    const value = row ? row[column.index] : undefined;
-                    const numeric = typeof value === "number";
-                    const selected = rect !== null && inRect(rect, virtual.index, column.index);
-                    const isActive = active !== null && active.row === virtual.index && active.col === column.index;
+                  {padLeft > 0 && <th aria-hidden="true" role="presentation" style={{ width: padLeft }} />}
+                  {virtualColumns.map((virtual) => {
+                    const column = columns[virtual.index];
+                    const marked = rect !== null && virtual.index >= rect.left && virtual.index <= rect.right;
                     return (
-                      <td
-                        key={column.key}
-                        id={cellId(virtual.index, column.index)}
-                        role="gridcell"
-                        className={[
-                          row ? (numeric ? styles.numeric : undefined) : styles.pending,
-                          selected && styles.selected,
-                          isActive && styles.active,
-                        ]
+                      <th
+                        key={virtual.key}
+                        scope="col"
+                        className={[styles.header, marked && (wholeColumns ? styles.headerFull : styles.headerMarked)]
                           .filter(Boolean)
-                          .join(" ") || undefined}
-                        style={{ width: column.size }}
-                        aria-colindex={column.index + 2}
-                        aria-selected={selected}
-                        data-row={virtual.index}
-                        data-col={column.index}
+                          .join(" ")}
+                        style={{ width: virtual.size }}
+                        aria-colindex={virtual.index + 2}
+                        aria-selected={marked && wholeColumns ? true : undefined}
+                        title={column.name}
+                        data-col={virtual.index}
                       >
-                        {row && <Cell value={value ?? null} />}
-                      </td>
+                        <span className={styles.name}>{column.name}</span>
+                        <span className={styles.dtype}>{column.dtype}</span>
+                        <span className={column.missing ? styles.missing : styles.complete}>{header(column)}</span>
+                      </th>
                     );
                   })}
-                  {padRight > 0 && <td aria-hidden="true" role="presentation" style={{ width: padRight }} />}
+                  {padRight > 0 && <th aria-hidden="true" role="presentation" style={{ width: padRight }} />}
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody className={styles.body} style={{ height: rowVirtualizer.getTotalSize() }}>
+                {virtualRows.map((virtual) => {
+                  const row = pages.row(virtual.index);
+                  const rowMarked = rect !== null && virtual.index >= rect.top && virtual.index <= rect.bottom;
+                  return (
+                    <tr
+                      key={virtual.key}
+                      className={styles.row}
+                      style={{ width: rowWidth, height: ROW_HEIGHT, transform: `translateY(${virtual.start - HEADER_HEIGHT}px)` }}
+                      aria-rowindex={virtual.index + 2}
+                      aria-busy={row ? undefined : true}
+                    >
+                      <th
+                        scope="row"
+                        className={[styles.index, rowMarked && (wholeRows ? styles.indexFull : styles.indexMarked)]
+                          .filter(Boolean)
+                          .join(" ")}
+                        style={{ width: indexWidth }}
+                        aria-colindex={1}
+                        aria-selected={rowMarked && wholeRows ? true : undefined}
+                        data-row={virtual.index}
+                      >
+                        {number.format(virtual.index + 1)}
+                      </th>
+                      {padLeft > 0 && <td aria-hidden="true" role="presentation" style={{ width: padLeft }} />}
+                      {virtualColumns.map((column) => {
+                        const value = row ? row[column.index] : undefined;
+                        const numeric = typeof value === "number";
+                        const selected = rect !== null && inRect(rect, virtual.index, column.index);
+                        const isActive = active !== null && active.row === virtual.index && active.col === column.index;
+                        return (
+                          <td
+                            key={column.key}
+                            id={cellId(virtual.index, column.index)}
+                            role="gridcell"
+                            className={[
+                              row ? (numeric ? styles.numeric : undefined) : styles.pending,
+                              selected && styles.selected,
+                              isActive && styles.active,
+                            ]
+                              .filter(Boolean)
+                              .join(" ") || undefined}
+                            style={{ width: column.size }}
+                            aria-colindex={column.index + 2}
+                            aria-selected={selected}
+                            data-row={virtual.index}
+                            data-col={column.index}
+                          >
+                            {row && <Cell value={value ?? null} />}
+                          </td>
+                        );
+                      })}
+                      {padRight > 0 && <td aria-hidden="true" role="presentation" style={{ width: padRight }} />}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {editor && (
+              <div
+                className={styles.editor}
+                style={{
+                  top: HEADER_HEIGHT + editor.row * ROW_HEIGHT,
+                  left: indexWidth + offsets[editor.col],
+                  width: Math.max(widths[editor.col], 160),
+                }}
+              >
+                <input
+                  ref={editorRef}
+                  autoFocus
+                  className={styles.editorInput}
+                  style={{ height: ROW_HEIGHT }}
+                  value={editor.text}
+                  aria-label={t("table.editCell", { row: number.format(editor.row + 1), column: columns[editor.col]?.name ?? "" })}
+                  aria-invalid={editor.error ? true : undefined}
+                  aria-describedby={editor.error ? `${idPrefix}-editor-error` : undefined}
+                  onChange={(event) => setEditor({ ...editor, text: event.target.value, error: null })}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      commitEdit({ row: event.shiftKey ? -1 : 1, col: 0 });
+                    } else if (event.key === "Tab") {
+                      event.preventDefault();
+                      commitEdit({ row: 0, col: event.shiftKey ? -1 : 1 });
+                    } else if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      closeEditor();
+                    }
+                  }}
+                  onBlur={() => {
+                    if (editorClosing.current) return;
+                    if (invalidReason(editor.text, categories[editor.col])) closeEditor();
+                    else commitEdit(null);
+                  }}
+                />
+                {editor.error && (
+                  <p id={`${idPrefix}-editor-error`} role="alert" className={styles.editorError}>
+                    {editor.error}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Content className={styles.menu} aria-label={t("table.menu.label")}>
+            {menuItems()}
+          </ContextMenu.Content>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
       {total === 0 && <p className={styles.empty}>{t("table.noRows")}</p>}
       {pages.error && (
         <p role="alert" className={styles.windowError}>

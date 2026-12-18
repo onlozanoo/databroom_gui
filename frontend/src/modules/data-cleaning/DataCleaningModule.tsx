@@ -11,7 +11,7 @@ import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./DataCleaningModule.module.css";
-import { DataTable } from "./DataTable";
+import { DataTable, type TableAction } from "./DataTable";
 import { BranchDialog } from "./BranchDialog";
 import { useBranchDialog, useHistoryView, useStepEditor, useViewedStep } from "./history";
 import type { DatasetEntry, Operation, Step } from "../../api/types";
@@ -69,7 +69,8 @@ export function DataCleaningModule() {
   const undo = useUndo();
   const redo = useRedo();
   const show = useWorkspaceDialogs((state) => state.show);
-  const [operation, setOperation] = useState<Operation | null>(null);
+  // the operation whose form is open: from a toolbar menu, or from the table's context menu (filled in)
+  const [operation, setOperation] = useState<{ operation: Operation; initial?: Record<string, unknown> } | null>(null);
   const editing = useStepEditor((state) => state.editing);
   const closeEditor = useStepEditor((state) => state.close);
   const issue = useDatasetIssue(dataset);
@@ -127,6 +128,10 @@ export function DataCleaningModule() {
     ? (operations.data?.find((item) => item.name === issue.function)?.title ?? issue.function)
     : "";
   const historyError = undo.error ?? redo.error;
+  const openAction = (action: TableAction) => {
+    const found = operations.data?.find((item) => item.name === action.operation);
+    if (found) setOperation({ operation: found, initial: action.kwargs });
+  };
 
   return (
     <div className={styles.module}>
@@ -198,7 +203,7 @@ export function DataCleaningModule() {
                             key={operation.name}
                             className={styles.menuItem}
                             title={operation.description}
-                            onSelect={() => setOperation(operation)}
+                            onSelect={() => setOperation({ operation })}
                           >
                             {operation.title}…
                           </DropdownMenu.Item>
@@ -290,14 +295,23 @@ export function DataCleaningModule() {
           )}
         </div>
       )}
-      {ready && <DataTable key={dataset.id} preview={preview.data} revision={preview.dataUpdatedAt} />}
+      {ready && (
+        <DataTable
+          key={dataset.id}
+          preview={preview.data}
+          revision={preview.dataUpdatedAt}
+          editable={!viewing && issue === null}
+          onAction={blocked ? undefined : openAction}
+        />
+      )}
 
       {editing && editing.datasetId === dataset.id && (
         <EditStepDialog dataset={dataset} stepId={editing.stepId} onClose={closeEditor} />
       )}
       {operation && ready && !blocked && (
         <OperationDialog
-          operation={operation}
+          operation={operation.operation}
+          initial={operation.initial}
           dataset={dataset}
           columns={preview.data.columns}
           at={viewed}

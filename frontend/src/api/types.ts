@@ -82,6 +82,8 @@ export interface Step {
   function: string;
   args: unknown[];
   kwargs: Record<string, unknown>;
+  /** "grid": an edit_cells step made by editing the table (the next edit there is merged into it). */
+  source?: string;
 }
 
 export interface DatasetEntry {
