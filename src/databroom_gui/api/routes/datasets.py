@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
@@ -39,6 +39,23 @@ class StepBody(BaseModel):
     function: str
     args: List[Any] = []
     kwargs: Dict[str, Any] = {}
+
+
+class NewStepBody(StepBody):
+    index: Optional[int] = Field(None, ge=0)  # insert at this position; None = append
+
+
+class PreviewStepBody(StepBody):
+    mode: Literal["append", "edit", "insert"] = "append"
+    at: Optional[int] = Field(None, ge=0)  # edit: the step's index; insert: the new step's position
+
+
+class EnabledBody(BaseModel):
+    enabled: bool
+
+
+class MoveBody(BaseModel):
+    to: int = Field(ge=0)
 
 
 class ExportBody(BaseModel):
@@ -85,27 +102,53 @@ def rows(dataset_id: str, request: Request, offset: int = Query(0, ge=0),
 
 
 @router.post("/datasets/{dataset_id}/preview-step")
-def preview_step(dataset_id: str, body: StepBody, request: Request) -> Dict[str, Any]:
-    """Run a Core operation on the first PREVIEW_STEP_SAMPLE rows of the dataset without changing it."""
+def preview_step(dataset_id: str, body: PreviewStepBody, request: Request) -> Dict[str, Any]:
+    """Run a Core operation on the first PREVIEW_STEP_SAMPLE rows of a state of the dataset without changing
+    it: the current state (a new step), the state before step ``at`` (editing it) or after ``at`` steps
+    (inserting there). Editing and inserting also report how the following steps behave (``later``)."""
     return _session(request).preview_step(dataset_id, body.function, body.args, body.kwargs,
-                                          PREVIEW_STEP_SAMPLE, PREVIEW_STEP_SHOWN)
+                                          PREVIEW_STEP_SAMPLE, PREVIEW_STEP_SHOWN, body.at, body.mode)
 
 
 @router.post("/datasets/{dataset_id}/steps")
-def apply_step(dataset_id: str, body: StepBody, request: Request) -> Dict[str, Any]:
-    """Run a Core operation on the dataset and record it in the project."""
-    return _session(request).apply_step(dataset_id, body.function, body.args, body.kwargs)
+def apply_step(dataset_id: str, body: NewStepBody, request: Request) -> Dict[str, Any]:
+    """Run a Core operation on the dataset and record it in the project, at the end or at ``index``."""
+    return _session(request).apply_step(dataset_id, body.function, body.args, body.kwargs, body.index)
+
+
+@router.put("/datasets/{dataset_id}/steps/{step_id}")
+def edit_step(dataset_id: str, step_id: str, body: StepBody, request: Request) -> Dict[str, Any]:
+    """Give a step new parameters; the steps after it run again (one that fails is kept and reported)."""
+    return _session(request).edit_step(dataset_id, step_id, body.function, body.args, body.kwargs)
+
+
+@router.patch("/datasets/{dataset_id}/steps/{step_id}")
+def set_step_enabled(dataset_id: str, step_id: str, body: EnabledBody, request: Request) -> Dict[str, Any]:
+    """Enable or disable a step (a disabled step is kept but not run)."""
+    return _session(request).set_step_enabled(dataset_id, step_id, body.enabled)
+
+
+@router.post("/datasets/{dataset_id}/steps/{step_id}/move")
+def move_step(dataset_id: str, step_id: str, body: MoveBody, request: Request) -> Dict[str, Any]:
+    """Move a step to position ``to`` (0-based)."""
+    return _session(request).move_step(dataset_id, step_id, body.to)
+
+
+@router.delete("/datasets/{dataset_id}/steps/{step_id}")
+def remove_step(dataset_id: str, step_id: str, request: Request) -> Dict[str, Any]:
+    """Remove a step (it can be undone)."""
+    return _session(request).remove_step(dataset_id, step_id)
 
 
 @router.post("/datasets/{dataset_id}/undo")
 def undo(dataset_id: str, request: Request) -> Dict[str, Any]:
-    """Remove the dataset's last step; it can be redone until a new step is added or the project closes."""
+    """Undo the dataset's last history change; it can be redone until another change or the project closes."""
     return _session(request).undo(dataset_id)
 
 
 @router.post("/datasets/{dataset_id}/redo")
 def redo(dataset_id: str, request: Request) -> Dict[str, Any]:
-    """Run the last undone step again and record it back."""
+    """Redo the last undone history change."""
     return _session(request).redo(dataset_id)
 
 

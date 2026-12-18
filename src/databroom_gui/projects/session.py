@@ -1,5 +1,6 @@
 """The project open in this app instance (one at a time) and its unsaved state."""
 
+import copy
 import json
 import re
 import shutil
@@ -17,6 +18,8 @@ from databroom_gui.services import core_adapter
 from databroom_gui.services.core_adapter import CoreOperationError
 
 TEMP_PREFIX = "databroom-session-"
+MAX_UNDO = 200  # history changes kept per dataset to be undone (this app session only)
+PREVIEW_SAMPLE_ROWS = 1000  # rows a disabled step is validated on when its parameters change
 MAX_NAME_LENGTH = 100
 _FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -51,11 +54,16 @@ class ProjectSession:
         self.manifest: Optional[Dict[str, Any]] = None
         self.temporary = False
         self.dirty = False
-        self._frames: Dict[str, Any] = {}  # dataset id -> loaded Core frame (built on first use)
-        # Undone steps per dataset id, last undone at the end (this app session only, never saved)
-        self._redo: Dict[str, List[Dict[str, Any]]] = {}
+        # dataset id -> Core frame of the current state (built on first use). When a step fails it holds the
+        # last valid state (the state before that step) and the failing step is in _issues.
+        self._frames: Dict[str, Any] = {}
+        # dataset id -> the first failing step ({"index", "function", "message"}) or None; known once built
+        self._issues: Dict[str, Optional[Dict[str, Any]]] = {}
+        # Earlier step lists per dataset id, to undo / redo any history change (this app session only)
+        self._undo: Dict[str, List[List[Dict[str, Any]]]] = {}
+        self._redo: Dict[str, List[List[Dict[str, Any]]]] = {}
         # The one earlier state being viewed: (dataset id, steps it was built from) -> frame
-        self._view: Optional[Tuple[str, Tuple[Tuple[str, bool], ...], Any]] = None
+        self._view: Optional[Tuple[str, str, Any]] = None
 
     # -- state --------------------------------------------------------------
     def state(self) -> Optional[Dict[str, Any]]:
@@ -68,7 +76,9 @@ class ProjectSession:
                 "dirty": self.dirty,
                 "summary": mf.summary(self.manifest),
                 "manifest": self.manifest,
-                "redo": {dataset_id: len(steps) for dataset_id, steps in self._redo.items() if steps},
+                "undo": {dataset_id: len(lists) for dataset_id, lists in self._undo.items() if lists},
+                "redo": {dataset_id: len(lists) for dataset_id, lists in self._redo.items() if lists},
+                "issues": dict(self._issues),
             }
 
     def _require(self) -> Dict[str, Any]:
@@ -86,6 +96,8 @@ class ProjectSession:
             shutil.rmtree(self.folder, ignore_errors=True)
         self.folder, self.manifest, self.temporary, self.dirty = None, None, False, False
         self._frames = {}
+        self._issues = {}
+        self._undo = {}
         self._redo = {}
         self._view = None
 
@@ -241,31 +253,41 @@ class ProjectSession:
             return self.state()
 
     def _frame(self, dataset: Dict[str, Any]):
+        """The current state (the last valid one when a step fails), built from the source on first use."""
         frame = self._frames.get(dataset["id"])
         if frame is None:
-            frame = self._build(dataset, None)
+            frame, issue = self._build(dataset, None)
             self._frames[dataset["id"]] = frame
+            self._issues[dataset["id"]] = issue
         return frame
 
     @staticmethod
-    def _signature(dataset: Dict[str, Any], at: int) -> Tuple[Tuple[str, bool], ...]:
-        return tuple((step["id"], bool(step.get("enabled", True))) for step in dataset["steps"][:at])
+    def _signature(steps: List[Dict[str, Any]], at: int) -> str:
+        """Identity of the state after ``steps[:at]``: what each step runs, not its id."""
+        return json.dumps([[step.get("function"), step.get("args") or [], step.get("kwargs") or {},
+                            step.get("enabled", True) is not False] for step in steps[:at]],
+                          sort_keys=True, default=str)
 
     def _frame_at(self, dataset: Dict[str, Any], at: Optional[int]):
         """The state after the first ``at`` steps (``None`` or ``at`` >= the step count: the current state).
 
-        Only one earlier state is kept in memory: viewing another one rebuilds it from the source."""
+        Only one earlier state is kept in memory: viewing another one rebuilds it from the source.
+        When a step before ``at`` fails, it is the state before that step."""
         if at is None or at >= len(dataset["steps"]):
             return self._frame(dataset)
-        signature = self._signature(dataset, at)
+        signature = self._signature(dataset["steps"], at)
         if self._view is not None and self._view[0] == dataset["id"] and self._view[1] == signature:
             return self._view[2]
         self._view = None  # release the previous one before building the next
-        frame = self._build(dataset, at)
+        frame, issue = self._build(dataset, at)
+        if issue is not None:  # the same steps fail in the full history: report it
+            self._issues[dataset["id"]] = issue
         self._view = (dataset["id"], signature, frame)
         return frame
 
-    def _build(self, dataset: Dict[str, Any], until: Optional[int]):
+    def _build(self, dataset: Dict[str, Any], until: Optional[int], steps: Optional[List[Dict[str, Any]]] = None):
+        """``(frame, issue)``: the state after ``steps[:until]`` (the dataset's steps by default) read from the
+        source; when a step fails, the state before it and that step as the issue."""
         source = self.manifest["sources"].get(dataset.get("source"))
         if source is None:
             raise ProjectError("source_missing", "The dataset has no source file", status_code=409)
@@ -275,7 +297,7 @@ class ProjectSession:
         file_type = source.get("file_type") or core_adapter.file_type_of(str(path))
         try:
             return core_adapter.replay(str(path), file_type, source.get("read_options") or {},
-                                       dataset["steps"], self._engine(), until)
+                                       dataset["steps"] if steps is None else steps, self._engine(), until)
         except CoreOperationError as exc:
             raise ProjectError(exc.code, exc.message, str(path), 422) from exc
 
@@ -283,12 +305,102 @@ class ProjectSession:
         viewing = at is not None and at < len(dataset["steps"])
         return {"dataset_id": dataset["id"], "at": at if viewing else None, "steps": len(dataset["steps"])}
 
+    # -- history changes ------------------------------------------------------------
+    def _guard_issue(self, dataset: Dict[str, Any], index: Optional[int] = None) -> None:
+        """A failing step blocks anything that needs a state after it (``index`` > the failing step; ``None``:
+        the end of the history)."""
+        issue = self._issues.get(dataset["id"])
+        if issue is not None and (index is None or index > issue["index"]):
+            raise ProjectError("step_failing",
+                               f"Step {issue['index'] + 1} fails: fix, disable or remove it first", status_code=409)
+
+    @staticmethod
+    def _index(dataset: Dict[str, Any], step_id: str) -> int:
+        for index, step in enumerate(dataset["steps"]):
+            if step.get("id") == step_id:
+                return index
+        raise ProjectError("step_not_found", "The step does not exist", status_code=404)
+
+    def _state_before(self, dataset: Dict[str, Any], steps: List[Dict[str, Any]], index: int):
+        """Take the dataset's frame out of the cache and bring it to the state after ``steps[:index]``
+        (``steps`` = what it was built from) with Core's history; rebuild from the source if it cannot.
+
+        Returns ``(frame, issue)``: ``issue`` is set when a step before ``index`` fails (``frame`` then holds
+        the state before that step)."""
+        dataset_id = dataset["id"]
+        frame = self._frames.pop(dataset_id, None)
+        issue = self._issues.pop(dataset_id, None)
+        if frame is not None and issue is not None and issue["index"] < index:
+            return frame, issue  # nothing before the failing step changes
+        if frame is not None and core_adapter.rewind(frame, steps, index):
+            return frame, None
+        if self._view is not None and self._view[0] == dataset_id and self._view[1] == self._signature(steps, index):
+            frame, self._view = self._view[2], None
+            return frame, None
+        return self._build(dataset, index, steps)
+
+    def _commit(self, dataset: Dict[str, Any], new_steps: List[Dict[str, Any]], frame, issue,
+                remember: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """Make ``new_steps`` the dataset's history with ``frame`` / ``issue`` as its current state.
+        ``remember`` (the previous steps) is pushed to be undone, and a new change drops what was undone."""
+        dataset_id = dataset["id"]
+        if remember is not None:
+            stack = self._undo.setdefault(dataset_id, [])
+            stack.append(remember)
+            del stack[:-MAX_UNDO]
+            self._redo.pop(dataset_id, None)
+        dataset["steps"] = new_steps
+        self._frames[dataset_id] = frame
+        self._issues[dataset_id] = issue
+        self.dirty = True
+        return self.state()
+
+    def _change(self, dataset: Dict[str, Any], new_steps: List[Dict[str, Any]], first: int,
+                remember: bool = True) -> Dict[str, Any]:
+        """Replace the history by ``new_steps`` (same as the current one before ``first``) and run them from
+        the state after ``steps[:first]``. A step that fails is kept and reported as the dataset's issue."""
+        old = dataset["steps"]
+        self._frame(dataset)  # the current state exists, to be brought back to ``first``
+        frame, issue = self._state_before(dataset, old, first)
+        if issue is None:
+            issue = core_adapter.resume(frame, new_steps, first)
+        return self._commit(dataset, new_steps, frame, issue, copy.deepcopy(old) if remember else None)
+
+    def _run_new_step(self, dataset: Dict[str, Any], index: int, function: str, args: List[Any],
+                      kwargs: Dict[str, Any], enabled: bool = True):
+        """Run a new or edited step on the state before position ``index`` and return ``(frame, step)``:
+        ``frame`` holds the state after it and ``step`` is the step as Core recorded it.
+
+        The step is validated on the full data (on a sample when it is disabled). When it fails nothing
+        changes: the current state is put back and the error is raised."""
+        old = dataset["steps"]
+        self._frame(dataset)
+        frame, issue = self._state_before(dataset, old, index)
+        try:
+            if issue is not None:  # cannot happen after _guard_issue; kept as a safety net
+                raise ProjectError("step_failing", issue["message"], status_code=409)
+            if enabled:
+                step = core_adapter.apply_step(frame, function, args, kwargs)
+            else:
+                step = core_adapter.preview_step(frame, function, args, kwargs, PREVIEW_SAMPLE_ROWS, 0)["step"]
+        except (CoreOperationError, ProjectError) as exc:
+            # put the current state back: the frame is at ``index`` (or after a partly run step)
+            self._frames.pop(dataset["id"], None)
+            if issue is None and core_adapter.rewind(frame, old, index):
+                self._frames[dataset["id"]] = frame
+                self._issues[dataset["id"]] = core_adapter.resume(frame, old, index)
+            if isinstance(exc, ProjectError):
+                raise
+            raise ProjectError(exc.code, exc.message, status_code=422) from exc
+        return frame, step
+
     def preview(self, dataset_id: str, limit: int, at: Optional[int] = None) -> Dict[str, Any]:
         """First rows, shape and columns of the current state, or of the state after ``at`` steps."""
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
             data = core_adapter.preview(self._frame_at(dataset, at), limit)
             data.update(self._shown(dataset, at))
+            data["issue"] = self._issues.get(dataset_id)  # a failing step: the data is the state before it
             return data
 
     def rows(self, dataset_id: str, offset: int, limit: int, at: Optional[int] = None) -> Dict[str, Any]:
@@ -300,67 +412,150 @@ class ProjectSession:
             return data
 
     def preview_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any],
-                     sample_rows: int, shown_rows: int) -> Dict[str, Any]:
-        """Effect of one operation on the first rows of the dataset's current state (nothing changes)."""
+                     sample_rows: int, shown_rows: int, at: Optional[int] = None,
+                     mode: str = "append") -> Dict[str, Any]:
+        """Effect of one operation on the first rows of a state of the dataset (nothing changes).
+
+        ``mode`` ``append`` (default): a new last step, on the current state. ``edit``: new parameters for
+        the step at index ``at``, on the state before it. ``insert``: a new step at index ``at``, on the
+        state after ``steps[:at]``. For ``edit`` and ``insert`` the answer also has ``later``: how the steps
+        from ``at`` on behave with the change, on the same sample (Core ``check_steps``)."""
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
-            frame = self._frame(dataset)
+            steps = dataset["steps"]
+            if mode == "append":
+                frame = self._frame(dataset)
+                self._guard_issue(dataset)
+            else:
+                upper = len(steps) - 1 if mode == "edit" else len(steps)
+                if mode not in ("edit", "insert") or at is None or not 0 <= at <= upper:
+                    raise ProjectError("invalid_request", "Give a valid step position", status_code=422)
+                self._frame(dataset)
+                self._guard_issue(dataset, at)
+                frame = self._frame_at(dataset, at)
             try:
                 data = core_adapter.preview_step(frame, function, args, kwargs, sample_rows, shown_rows)
+                if mode != "append":
+                    step = dict(data["step"])
+                    if mode == "edit":
+                        step["enabled"] = steps[at].get("enabled", True)
+                        changed, _ = core_adapter.edit_history("replace_step", steps, at, step)
+                    else:
+                        changed, _ = core_adapter.edit_history("insert_step", steps, at, step)
+                    data["later"] = core_adapter.check_steps(frame, changed, at, sample_rows)
             except CoreOperationError as exc:
                 raise ProjectError(exc.code, exc.message, status_code=422) from exc
             data["dataset_id"] = dataset_id
+            data["at"] = None if mode == "append" else at
+            data["mode"] = mode
             return data
 
-    def apply_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any]) -> Dict[str, Any]:
-        """Run one Core operation on the dataset and record it as a new step."""
+    def apply_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any],
+                   index: Optional[int] = None) -> Dict[str, Any]:
+        """Run one Core operation on the dataset and record it as a new step: at the end (``index`` None), or
+        inserted at ``index`` (the steps after it run again from there)."""
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
+            steps = dataset["steps"]
             frame = self._frame(dataset)
+            if index is None or index == len(steps):
+                self._guard_issue(dataset)
+                try:
+                    step = core_adapter.apply_step(frame, function, args, kwargs)
+                except CoreOperationError as exc:
+                    raise ProjectError(exc.code, exc.message, status_code=422) from exc
+                new_steps = copy.deepcopy(steps) + [ds.new_step(step)]
+                return self._commit(dataset, new_steps, frame, None, copy.deepcopy(steps))
+            if not 0 <= index < len(steps):
+                raise ProjectError("invalid_request", "Give a valid step position", status_code=422)
+            self._guard_issue(dataset, index)
+            frame, step = self._run_new_step(dataset, index, function, args, kwargs)
+            new_steps, _ = core_adapter.edit_history("insert_step", steps, index, ds.new_step(step))
+            issue = core_adapter.resume(frame, new_steps, index + 1)
+            return self._commit(dataset, new_steps, frame, issue, copy.deepcopy(steps))
+
+    def edit_step(self, dataset_id: str, step_id: str, function: str, args: List[Any],
+                  kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """Give a step new parameters. It is validated on the state before it; the steps after it run again
+        and one that now fails is kept and reported (``issues``)."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            steps = dataset["steps"]
+            index = self._index(dataset, step_id)
+            self._frame(dataset)
+            self._guard_issue(dataset, index)
+            enabled = steps[index].get("enabled", True) is not False
+            frame, step = self._run_new_step(dataset, index, function, args, kwargs, enabled)
+            new_steps, first = core_adapter.edit_history("replace_step", steps, index, step)
+            issue = core_adapter.resume(frame, new_steps, index + 1)
+            if first == len(new_steps):  # same parameters: nothing to undo
+                return self._commit(dataset, new_steps, frame, issue)
+            return self._commit(dataset, new_steps, frame, issue, copy.deepcopy(steps))
+
+    def set_step_enabled(self, dataset_id: str, step_id: str, enabled: bool) -> Dict[str, Any]:
+        """Enable or disable a step: a disabled step is kept in the history but not run."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            index = self._index(dataset, step_id)
+            new_steps, first = core_adapter.edit_history("set_enabled", dataset["steps"], index, enabled)
+            if first == len(new_steps):
+                return self.state()
+            return self._change(dataset, new_steps, first)
+
+    def move_step(self, dataset_id: str, step_id: str, to: int) -> Dict[str, Any]:
+        """Move a step to position ``to``; the history runs again from the first position that changed."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            index = self._index(dataset, step_id)
             try:
-                step = core_adapter.apply_step(frame, function, args, kwargs)
+                new_steps, first = core_adapter.edit_history("move_step", dataset["steps"], index, to)
             except CoreOperationError as exc:
                 raise ProjectError(exc.code, exc.message, status_code=422) from exc
-            dataset["steps"].append(ds.new_step(step))
-            self._redo.pop(dataset_id, None)  # a new step starts a new branch: undone steps are dropped
-            self.dirty = True
-            return self.state()
+            if first == len(new_steps):
+                return self.state()
+            return self._change(dataset, new_steps, first)
 
-    def undo(self, dataset_id: str) -> Dict[str, Any]:
-        """Remove the dataset's last step, keeping it to be redone (this app session only)."""
+    def remove_step(self, dataset_id: str, step_id: str) -> Dict[str, Any]:
+        """Remove a step (it can be undone); the steps after it run again."""
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
-            if not dataset["steps"]:
-                raise ProjectError("nothing_to_undo", "The dataset has no step to undo", status_code=409)
-            step = dataset["steps"].pop()
-            self._redo.setdefault(dataset_id, []).append(step)
-            remaining = self._signature(dataset, len(dataset["steps"]))
-            if self._view is not None and self._view[0] == dataset_id and self._view[1] == remaining:
-                self._frames[dataset_id] = self._view[2]  # the state being viewed becomes the current one
-                self._view = None
+            index = self._index(dataset, step_id)
+            new_steps, first = core_adapter.edit_history("remove_step", dataset["steps"], index)
+            return self._change(dataset, new_steps, first)
+
+    def undo(self, dataset_id: str) -> Dict[str, Any]:
+        """Undo the dataset's last history change (a new step, an edit, a move...), keeping it to be redone.
+
+        Changes are remembered for this app session only: with none left (for example after reopening the
+        project), the last step is removed."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            current = dataset["steps"]
+            stack = self._undo.get(dataset_id) or []
+            if stack:
+                previous = stack[-1]
+            elif current:
+                previous = copy.deepcopy(current[:-1])
             else:
-                self._frames.pop(dataset_id, None)  # rebuilt from the source when next shown
-            self.dirty = True
+                raise ProjectError("nothing_to_undo", "The dataset has no change to undo", status_code=409)
+            self._change(dataset, previous, core_adapter.first_difference(current, previous), remember=False)
+            if stack:
+                stack.pop()
+            self._redo.setdefault(dataset_id, []).append(copy.deepcopy(current))
             return self.state()
 
     def redo(self, dataset_id: str) -> Dict[str, Any]:
-        """Run the last undone step again and put it back (same step id)."""
+        """Redo the last undone change (steps keep their ids)."""
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
             stack = self._redo.get(dataset_id) or []
             if not stack:
-                raise ProjectError("nothing_to_redo", "The dataset has no undone step", status_code=409)
-            step = stack[-1]
-            if step.get("enabled", True):
-                frame = self._frame(dataset)
-                try:
-                    core_adapter.apply_step(frame, step["function"], step.get("args") or [], step.get("kwargs") or {})
-                except CoreOperationError as exc:
-                    self._frames.pop(dataset_id, None)  # the frame may be partly changed: rebuild it
-                    raise ProjectError(exc.code, exc.message, status_code=422) from exc
+                raise ProjectError("nothing_to_redo", "The dataset has no undone change", status_code=409)
+            current = dataset["steps"]
+            following = stack[-1]
+            self._change(dataset, following, core_adapter.first_difference(current, following), remember=False)
             stack.pop()
-            dataset["steps"].append(step)
-            self.dirty = True
+            self._undo.setdefault(dataset_id, []).append(copy.deepcopy(current))
             return self.state()
 
     # -- pipelines ------------------------------------------------------------------
@@ -432,15 +627,15 @@ class ProjectSession:
             if not steps:
                 raise ProjectError("no_steps", "The pipeline has no steps", str(file), 409)
             frame = self._frame(dataset)
+            self._guard_issue(dataset)
             try:
                 recorded = core_adapter.run_pipeline(frame, steps)
             except CoreOperationError as exc:
                 self._frames.pop(dataset_id, None)  # partly changed: rebuilt from the recorded steps
                 raise ProjectError(exc.code, exc.message, str(file), 422) from exc
-            dataset["steps"].extend(ds.new_step(step) for step in recorded)
-            self._redo.pop(dataset_id, None)
-            self.dirty = True
-            return self.state()
+            previous = copy.deepcopy(dataset["steps"])
+            new_steps = previous + [ds.new_step(step) for step in recorded]
+            return self._commit(dataset, new_steps, frame, None, copy.deepcopy(previous))
 
     # -- exporting data ---------------------------------------------------------------
     def _protected_files(self) -> List[Path]:
@@ -507,6 +702,8 @@ class ProjectSession:
             dataset = ds.find(manifest, dataset_id)
             manifest["datasets"].remove(dataset)
             self._frames.pop(dataset_id, None)
+            self._issues.pop(dataset_id, None)
+            self._undo.pop(dataset_id, None)
             self._redo.pop(dataset_id, None)
             if self._view is not None and self._view[0] == dataset_id:
                 self._view = None

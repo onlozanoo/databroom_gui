@@ -5,7 +5,7 @@ rest of the backend depends on plain, JSON-serializable data.
 """
 
 from importlib.metadata import PackageNotFoundError, version
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from databroom import i18n
 from databroom.core import registry
@@ -121,18 +121,79 @@ def apply_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any]) ->
     return pipeline_io.normalize_record(pipeline_io.clean_step(frame.get_history()[-1]))
 
 
+def _issue(exc) -> Dict[str, Any]:
+    """A failing step as the GUI reports it (Core ``StepExecutionError``)."""
+    return {"index": exc.index, "function": exc.function, "message": exc.message}
+
+
 def replay(path: str, file_type: str, read_options: Dict[str, Any], steps: List[Dict[str, Any]],
            engine: str = "auto", until: Optional[int] = None):
     """Rebuild a dataset from its source by running its enabled steps in order (Core ``run_steps``).
 
-    ``until`` runs only the first ``until`` steps (``0`` = the source as read)."""
+    ``until`` runs only the first ``until`` steps (``0`` = the source as read). Returns ``(frame, issue)``:
+    when a step fails, ``frame`` holds the state before it (the last valid state) and ``issue`` names it
+    (``{"index", "function", "message"}``); otherwise ``issue`` is ``None``. A file that cannot be read
+    raises ``CoreOperationError``."""
+    frame = load(path, file_type, read_options, engine)
+    return frame, resume(frame, steps, 0, until)
+
+
+def resume(frame, steps: List[Dict[str, Any]], start: int, until: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """Run ``steps[start:until]`` on ``frame``, which holds the state after ``steps[:start]`` (Core
+    ``run_steps(start=)``). Returns the failing step as an issue (``frame`` then holds the state before
+    it), or ``None``."""
     from databroom.core.execution import StepExecutionError, run_steps
 
-    frame = load(path, file_type, read_options, engine)
     try:
-        return run_steps(frame, steps, until=until)
+        run_steps(frame, steps, until=until, start=start)
     except StepExecutionError as exc:
-        raise CoreOperationError("replay_failed", str(exc)) from exc
+        return _issue(exc)
+    return None
+
+
+def rewind(frame, steps: List[Dict[str, Any]], count: int) -> bool:
+    """Bring ``frame`` (the state after the enabled steps of ``steps`` it has run) back to the state after
+    ``steps[:count]`` with Core's own history (``step_back``), without reading the source again.
+
+    Returns False, leaving ``frame`` unusable, when its history does not match those steps (the caller
+    then rebuilds from the source)."""
+    expected = [step["function"] for step in steps[:count] if step.get("enabled", True)]
+    history = [record.get("function") for record in frame.get_history()]
+    if history[: len(expected)] != expected:
+        return False
+    try:
+        for _ in range(len(history) - len(expected)):
+            frame.step_back()
+    except ValueError:
+        return False
+    return True
+
+
+def edit_history(action: str, steps: List[Dict[str, Any]], *args) -> Tuple[List[Dict[str, Any]], int]:
+    """Apply a Core ``history`` edit (``insert_step``, ``replace_step``, ``move_step``, ``set_enabled``,
+    ``remove_step``) to a copy of ``steps``. Returns the new steps and the first affected index."""
+    from databroom.core import history
+
+    try:
+        change = getattr(history, action)(steps, *args)
+    except history.HistoryError as exc:
+        raise CoreOperationError("invalid_step_edit", str(exc)) from exc
+    return change.steps, change.first_affected
+
+
+def first_difference(old: List[Dict[str, Any]], new: List[Dict[str, Any]]) -> int:
+    """First index at which two step lists may give a different state (Core ``history.first_difference``)."""
+    from databroom.core import history
+
+    return history.first_difference(old, new)
+
+
+def check_steps(frame, steps: List[Dict[str, Any]], start: int, sample_rows: int) -> Dict[str, Any]:
+    """How ``steps[start:]`` behave on the first ``sample_rows`` rows of ``frame`` (the state after
+    ``steps[:start]``), step by step (Core ``execution.check_steps``); nothing changes."""
+    from databroom.core.execution import check_steps as core_check_steps
+
+    return core_check_steps(frame, steps, start=start, sample_rows=sample_rows).to_dict()
 
 
 def _json_rows(df) -> List[List[Any]]:

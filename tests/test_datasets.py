@@ -385,8 +385,12 @@ def test_missing_source_and_failing_replay_are_reported(api, project, data_dir):
 
     (data_dir / "sales.csv").write_text("Other;Cols\n1;2\n", encoding="utf-8")
     api.post("/api/projects/open", json={"path": str(project)})
-    detail = api.get(f"/api/datasets/{dataset_id}/preview").json()["detail"]
-    assert detail["code"] == "replay_failed" and detail["message"].startswith("Step 1 (rename_columns)")
+    # GUI 0.3 (decision D2): the failing step is kept and reported; the data shown is the state before it
+    body = api.get(f"/api/datasets/{dataset_id}/preview").json()
+    assert [c["name"] for c in body["columns"]] == ["Other", "Cols"]
+    assert body["issue"]["index"] == 0 and body["issue"]["function"] == "rename_columns"
+    assert "Amount" in body["issue"]["message"]
+    assert api.get("/api/project").json()["issues"] == {dataset_id: body["issue"]}
 
     api.post("/api/project/close", json={})
     (data_dir / "sales.csv").unlink()
