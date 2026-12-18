@@ -4,8 +4,8 @@ Local, modular workspace to explore, clean and transform data with
 [Databroom](https://github.com/onlozanoo/databroom). React + TypeScript + Vite frontend served by a local
 FastAPI backend that consumes Databroom Core through its public Python API.
 
-**Status:** **v0.2.0 — Data Cleaning**; v0.3.0 (Advanced Editing) in progress on `main` (step management and
-historical states done). Not published on PyPI yet. Parity with the legacy Streamlit GUI:
+**Status:** **v0.2.0 — Data Cleaning**; v0.3.0 (Advanced Editing) in progress on `main` (step management,
+historical states and grid selection done). Not published on PyPI yet. Parity with the legacy Streamlit GUI:
 [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -89,6 +89,16 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
 - **Table:** the whole current state, virtualized on rows and columns (`@tanstack/react-virtual`): only the
   visible cells are in the DOM and rows are fetched in windows of 200 (`/rows`) as you scroll. Column type and
   missing values (count and %) are computed on the full data.
+- **Grid selection and copy (0.3):** the table is an ARIA grid with one tab stop. Click a cell, Shift + click
+  or drag for a rectangle; click a column header or a row number for whole columns / rows (Shift + click or
+  drag extends), the corner or `Ctrl+A` for everything. Keyboard: arrows, Shift + arrows, Ctrl + arrows (edge
+  of the grid), Home / End, Ctrl+Home / Ctrl+End, Page Up / Page Down, Esc (back to the active cell); the
+  table scrolls to keep the moved corner visible. The caption shows the active cell or the size of the
+  selection. `Ctrl+C` copies the selection as tab-separated text (empty for null, quoted when a value holds a
+  tab, a newline or a quote), `Ctrl+Shift+C` with the column names; the text is built by the backend from the
+  state shown (current or viewed), so rows that are not loaded are included (at most 1 000 000 cells:
+  `selection_too_large`). Values are as the table shows them. Ctrl + arrow goes to the edge of the grid, not
+  to the edge of the data block as in Excel.
 - **Steps:** the **Limpiar** menu (selection, cleaning, standardization, structure) and the **Transformar** menu
   (transformation, aggregation, time series) list every Core operation of kind `transform`, grouped by category,
   catalog operations before the original (legacy) ones. Obsolete operations are not offered (old steps still
@@ -178,6 +188,7 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet, encoding}` to the open project |
 | `GET /api/datasets/{id}/preview?limit=200&at=` | first rows, full shape, column name / dtype / missing, engine, `issue` (failing step or `null`); `at=k` = the state after the first k steps (read-only) |
 | `GET /api/datasets/{id}/rows?offset=&limit=&at=` | a window of rows (`limit` ≤ 1000) of the current state (or of `at`), with the row count |
+| `GET /api/datasets/{id}/copy?offset=&limit=&columns=0,2&header=&at=` | a rectangle of the current state (or of `at`) as tab-separated text for the clipboard: `text`, `rows`, `columns`; at most 1 000 000 cells (`selection_too_large`, 413) |
 | `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate`. With `mode: "edit", at: i` it runs on the state before step `i`, with `mode: "insert", at: i` on the state after `i` steps; both add `later` (Core `check_steps`: `ok` / `error` / `disabled` / `not_run` per step from `i`) |
 | `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs, index?, replace?}` and record it at the end, or inserted at `index` (the steps after it run again); with `replace` the steps from `index` on are removed instead (one undoable change) |
 | `POST /api/datasets/{id}/branch` | `{at, name?, step?: {function, args, kwargs}}`: a new dataset with the same source and a copy of the first `at` steps (plus `step`), placed after the original and made active; the response adds `dataset_id`; nothing is added when `step` fails (422) |

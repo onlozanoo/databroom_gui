@@ -135,7 +135,7 @@ describe("Data Cleaning", () => {
   it("shows column type, missing values and nulls in the table", async () => {
     installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     renderAt("/m/data-cleaning");
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("grid");
     const headers = within(table).getAllByRole("columnheader");
     expect(headers[1]).toHaveTextContent("order_idInt64Sin nulos");
     expect(headers[2]).toHaveTextContent("amountFloat643 nulos (0 %)");
@@ -152,7 +152,7 @@ describe("Data Cleaning", () => {
   it("loads row windows past the preview and when scrolling to the end", async () => {
     const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     renderAt("/m/data-cleaning");
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("grid");
     // the preview carried 2 rows: the rest of the first window is requested from the backend
     const third = await within(table).findByRole("rowheader", { name: "3" });
     await vi.waitFor(() => expect(third.closest("tr")).toHaveTextContent("3331.5"));
@@ -171,7 +171,7 @@ describe("Data Cleaning", () => {
     installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     await user.click(screen.getByRole("button", { name: "Limpiar" }));
     let menu = await screen.findByRole("menu");
@@ -196,7 +196,7 @@ describe("Data Cleaning", () => {
     const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     await user.click(screen.getByRole("button", { name: "Limpiar" }));
     await user.click(await screen.findByRole("menuitem", { name: "Renombrar variables…" }));
@@ -213,7 +213,7 @@ describe("Data Cleaning", () => {
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const request = api.calls.find((call) => call.url === "/api/datasets/ds_1/steps");
     expect(request?.body).toEqual({ function: "rename_columns", kwargs: { mapping: { amount: "total" } } });
-    expect(await within(screen.getByRole("table")).findByText("total")).toBeInTheDocument();
+    expect(await within(screen.getByRole("grid")).findByText("total")).toBeInTheDocument();
     const steps = within(panel()).getByRole("list", { name: "Pasos" });
     expect(within(steps).getByText("Renombrar variables")).toBeInTheDocument();
     expect(within(steps).getByText("amount → total")).toBeInTheDocument();
@@ -224,7 +224,7 @@ describe("Data Cleaning", () => {
     installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     await user.click(screen.getByRole("button", { name: "Limpiar" }));
     await user.click(await screen.findByRole("menuitem", { name: "Renombrar variables…" }));
     const dialog = await screen.findByRole("dialog", { name: "Renombrar variables" });
@@ -237,7 +237,7 @@ describe("Data Cleaning", () => {
     const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     await user.click(screen.getByRole("button", { name: "Limpiar" }));
     await user.click(await screen.findByRole("menuitem", { name: "Renombrar variables…" }));
     const dialog = await screen.findByRole("dialog", { name: "Renombrar variables" });
@@ -290,7 +290,7 @@ describe("Data Cleaning", () => {
     );
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     await user.click(screen.getByRole("button", { name: "Limpiar" }));
     await user.click(await screen.findByRole("menuitem", { name: "Renombrar variables…" }));
     const dialog = await screen.findByRole("dialog", { name: "Renombrar variables" });
@@ -314,7 +314,7 @@ describe("Data Cleaning", () => {
     installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     await user.click(screen.getByRole("button", { name: "Limpiar" }));
     await user.click(await screen.findByRole("menuitem", { name: "Ordenar observaciones…" }));
     const dialog = await screen.findByRole("dialog");
@@ -328,7 +328,7 @@ describe("Data Cleaning", () => {
     const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     await user.click(screen.getByRole("button", { name: "Limpiar" }));
     await user.click(await screen.findByRole("menuitem", { name: "Homologar identificadores…" }));
@@ -369,7 +369,7 @@ describe("Data Cleaning", () => {
     const api = installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     await user.click(screen.getByRole("button", { name: "Transformar" }));
     await user.click(await screen.findByRole("menuitem", { name: "Clasificación condicional…" }));
@@ -406,7 +406,7 @@ describe("Data Cleaning", () => {
     const api = installFakeApi({ project: twoSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     const steps = within(panel()).getByRole("list", { name: "Pasos" });
     expect(within(steps).getByRole("button", { name: /^Eliminar filas vacías/ })).toHaveAttribute("aria-current", "step");
     expect(screen.queryByText(/^Viendo/)).not.toBeInTheDocument();
@@ -440,7 +440,7 @@ describe("Data Cleaning", () => {
     const api = installFakeApi({ project: twoSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     const undo = screen.getByRole("button", { name: "Deshacer (Ctrl+Z)" });
     const redo = screen.getByRole("button", { name: "Rehacer (Ctrl+Y)" });
     expect(redo).toBeDisabled();
@@ -477,7 +477,7 @@ describe("Data Cleaning", () => {
     installFakeApi({ project: twoSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     await user.click(screen.getByRole("button", { name: "Deshacer (Ctrl+Z)" }));
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Rehacer (Ctrl+Y)" })).toBeEnabled());
 
@@ -502,7 +502,7 @@ describe("Data Cleaning", () => {
     installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     await user.click(within(panel()).getByRole("button", { name: "Quitar «ventas» del proyecto" }));
     const dialog = await screen.findByRole("dialog", { name: "Quitar dataset" });
     expect(dialog).toHaveTextContent("El archivo de datos no se borra.");

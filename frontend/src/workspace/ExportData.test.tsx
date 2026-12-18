@@ -38,7 +38,7 @@ describe("Export data", () => {
     const api = installFakeApi({ project: withSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     let dialog = await openExport(user);
     expect(dialog).toHaveTextContent("Se exporta el estado actual de «ventas», con todas sus filas.");
@@ -72,7 +72,7 @@ describe("Export data", () => {
     const api = installFakeApi({ project: withSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     const dialog = await openExport(user);
     await user.dblClick(await within(dialog).findByRole("button", { name: /^Data/ }));
@@ -95,12 +95,12 @@ describe("Export data", () => {
     const api = installFakeApi({ project: withSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     const steps = within(panel()).getByRole("list", { name: "Pasos" });
     await user.click(within(steps).getByRole("button", { name: /^Renombrar variables/ }));
     expect(await screen.findByText("Viendo paso 1 de 2")).toBeInTheDocument();
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     await user.click(screen.getByRole("button", { name: "Exportar" }));
     expect(await screen.findByRole("menuitem", { name: "Pasos como pipeline…" })).toHaveAttribute("data-disabled");

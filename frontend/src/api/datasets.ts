@@ -117,6 +117,34 @@ export function useRowPages(preview: DatasetPreview, revision: number, first: nu
   };
 }
 
+/** Most cells one copy to the clipboard may hold (the backend's ``MAX_COPY_CELLS``). */
+export const MAX_COPY_CELLS = 1_000_000;
+
+export interface CopyResult {
+  text: string;
+  rows: number;
+  columns: number;
+  offset: number;
+}
+
+/**
+ * Rows ``top`` .. ``bottom`` of the columns ``left`` .. ``right`` (0-based) of a dataset's state as
+ * tab-separated text, built by the backend (the rows need not be loaded in the table).
+ */
+export function fetchCopy(
+  datasetId: string,
+  at: number | null,
+  rect: { top: number; bottom: number; left: number; right: number },
+  header: boolean,
+): Promise<CopyResult> {
+  const columns = Array.from({ length: rect.right - rect.left + 1 }, (_, i) => rect.left + i).join(",");
+  const limit = rect.bottom - rect.top + 1;
+  return getJson<CopyResult>(
+    `/datasets/${encodeURIComponent(datasetId)}/copy?offset=${rect.top}&limit=${limit}&columns=${columns}` +
+      `${header ? "&header=true" : ""}${atParam(at)}`,
+  );
+}
+
 /** Identity of a dataset's history: changes with any step change (new, edited, moved, enabled...). */
 export function historyRevision(dataset: DatasetEntry): string {
   return JSON.stringify(dataset.steps.map((step) => [step.id, step.enabled, step.function, step.args, step.kwargs]));

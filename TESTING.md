@@ -112,6 +112,12 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
 9. La tabla muestra todo el dataset (*N filas · M columnas*): desplázate hasta el final y a la derecha; las
    filas se cargan por bloques al hacer scroll (gris mientras llegan). Cada encabezado indica el tipo y los
    nulos (número y %) calculados sobre todos los datos. La barra de estado muestra motor, filas y columnas.
+    Selección (0.3): haz clic en una celda y Mayús+clic en otra, o arrastra; la línea sobre la tabla indica
+    el tamaño (*3 × 2 (6 celdas)*). Clic en un encabezado o en un número de fila selecciona la columna o la
+    fila entera; `Ctrl+A`, todo. Con el teclado: flechas, Mayús+flechas, `Ctrl+Fin` (la tabla se desplaza a la
+    última fila), `Ctrl+Inicio`, `Esc`. `Ctrl+C` y pega en Excel o en un editor: valores separados por
+    tabuladores; `Ctrl+Mayús+C` añade los nombres de columna. Copiar una columna entera incluye filas que no
+    se han cargado.
 10. Menús **Limpiar** y **Transformar**: las operaciones de Core agrupadas por categoría. Abre varias: el
     formulario se genera desde el esquema de parámetros (ayuda traducida de Core debajo de cada campo).
     **Aplicar paso** sin rellenar un obligatorio marca el campo y lleva el foco a él. Aplica un paso: aparece en

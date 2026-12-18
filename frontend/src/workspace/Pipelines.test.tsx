@@ -36,7 +36,7 @@ describe("Pipelines", () => {
     const api = installFakeApi({ project: withSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     expect(within(panel()).getByRole("region", { name: "Pipelines" })).toHaveTextContent("Sin elementos");
 
     await openMenuItem(user, "Exportar", "Pasos como pipeline…");
@@ -75,7 +75,7 @@ describe("Pipelines", () => {
     const api = installFakeApi({ project: withSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     await openMenuItem(user, "Exportar", "Pasos como pipeline…");
     const dialog = await screen.findByRole("dialog", { name: "Guardar pasos como pipeline" });
     await user.clear(within(dialog).getByLabelText("Nombre"));
@@ -94,7 +94,7 @@ describe("Pipelines", () => {
     const api = installFakeApi({ project: withSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     await openMenuItem(user, "Importar", "Pipeline…");
     let dialog = await screen.findByRole("dialog", { name: "Aplicar pipeline" });
@@ -126,7 +126,7 @@ describe("Pipelines", () => {
     const api = installFakeApi({ project, previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     const apply = within(panel()).getByRole("button", { name: "Aplicar el pipeline limpieza al dataset activo" });
 
     await user.click(within(panel()).getByRole("button", { name: /^Origen/ }));

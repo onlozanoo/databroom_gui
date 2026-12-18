@@ -120,7 +120,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -152,6 +152,19 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             [offset + i + 1, (offset + i + 1) * 10.5].slice(0, preview.columns.length),
           );
           return json({ dataset_id: id, total_rows: preview.total_rows, offset, rows });
+        }
+        if (route === "GET /copy") {
+          // like the backend: values of the requested rectangle as tab-separated text (rows as in GET /rows)
+          const preview = state.previews[id];
+          const params = new URLSearchParams(query ?? "");
+          const offset = Number(params.get("offset"));
+          const end = Math.min(offset + Number(params.get("limit")), preview.total_rows);
+          const positions = (params.get("columns") ?? "").split(",").map(Number);
+          const lines = Array.from({ length: end - offset }, (_, i) =>
+            positions.map((c) => String([offset + i + 1, (offset + i + 1) * 10.5][c] ?? "")).join("\t"),
+          );
+          if (params.get("header") === "true") lines.unshift(positions.map((c) => preview.columns[c].name).join("\t"));
+          return json({ text: lines.join("\n"), rows: end - offset, columns: positions.length, offset, at: null });
         }
         if (route === "POST /preview-step") {
           // Core runs the step on the first 1 000 rows; values "fail" make it fail, sort_rows is not row-local

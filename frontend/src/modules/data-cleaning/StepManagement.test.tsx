@@ -45,7 +45,7 @@ describe("Step management", () => {
     const api = installFakeApi({ project: threeSteps(), previews: { ds_1: makePreview("ds_1", ["order_id", "amount"]) } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     const menu = await openStepMenu(user, /^Acciones del paso 1: Renombrar variables/);
     await user.click(within(menu).getByRole("menuitem", { name: "Editar…" }));
@@ -81,7 +81,7 @@ describe("Step management", () => {
     const api = installFakeApi({ project: threeSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     await user.click(await within(await openStepMenu(user, /^Acciones del paso 1/)).findByRole("menuitem", { name: "Editar…" }));
     const dialog = await screen.findByRole("dialog", { name: /^Editar paso 1/ });
@@ -122,7 +122,7 @@ describe("Step management", () => {
       issues: { ds_1: { index: 0, function: "rename_columns", message: "Columns not found: ['amount']" } },
     });
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     expect(await screen.findByText("El paso 1 (Renombrar variables) falla y se conserva")).toBeInTheDocument();
     expect(screen.getByText("La tabla muestra el estado tras el paso 0. En el panel de pasos, edítalo, desactívalo o elimínalo para continuar; Ctrl+Z deshace el último cambio.")).toBeInTheDocument();
     expect(within(stepList()).getAllByText("no ejecutado")).toHaveLength(2);
@@ -136,7 +136,7 @@ describe("Step management", () => {
     const api = installFakeApi({ project: threeSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     expect(stepNames()).toEqual(["st_1", "st_2", "st_3"]);
 
     // the first step cannot move up, the last one cannot move down
@@ -178,7 +178,7 @@ describe("Step management", () => {
     const api = installFakeApi({ project: threeSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     await user.click(within(await openStepMenu(user, /^Acciones del paso 1/)).getByRole("menuitem", { name: "Editar…" }));
     const dialog = await screen.findByRole("dialog", { name: /^Editar paso 1/ });
     await user.clear(within(dialog).getByLabelText("Valor 1"));
@@ -198,7 +198,7 @@ describe("Step management", () => {
     installFakeApi({ project, previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     const menu = await openStepMenu(user, /^Acciones del paso 1/);
     const edit = within(menu).getByRole("menuitem", { name: "Editar…" });
     expect(edit).toHaveAttribute("aria-disabled", "true");
@@ -209,7 +209,7 @@ describe("Step management", () => {
   it("gives every step a drag handle that can be used with the keyboard", async () => {
     installFakeApi({ project: threeSteps(), previews: { ds_1: makePreview("ds_1") } });
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     const handle = within(stepList()).getByRole("button", { name: "Mover el paso 2: Eliminar filas vacías (original)" });
     expect(handle).toHaveAttribute("aria-roledescription", "sortable");
     expect(handle).toHaveAttribute("aria-describedby");

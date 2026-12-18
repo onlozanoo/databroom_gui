@@ -34,7 +34,7 @@ type User = ReturnType<typeof userEvent.setup>;
 
 /** View the state after step 1 and open "Eliminar filas vacías (original)" from the Limpiar menu. */
 async function openFromStepOne(user: User) {
-  await screen.findByRole("table");
+  await screen.findByRole("grid");
   await user.click(within(stepList()).getByRole("button", { name: /^Renombrar variables/ }));
   expect(await screen.findByText("Viendo paso 1 de 3")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Limpiar" }));
@@ -139,7 +139,7 @@ describe("From a historical state", () => {
     const api = installFakeApi({ project: threeSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
 
     await user.click(within(stepList()).getByRole("button", { name: /^Acciones del paso 2/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Nuevo dataset hasta este paso…" }));
@@ -167,7 +167,7 @@ describe("From a historical state", () => {
     installFakeApi({ project, previews: { ds_1: makePreview("ds_1") }, issues: { ds_1: issue } });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
-    await screen.findByRole("table");
+    await screen.findByRole("grid");
     expect(screen.getByRole("button", { name: "Limpiar" })).toBeDisabled();
 
     // the state after step 1 is the one before the failing step: a step can go there
