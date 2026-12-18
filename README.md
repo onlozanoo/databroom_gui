@@ -4,8 +4,8 @@ Local, modular workspace to explore, clean and transform data with
 [Databroom](https://github.com/onlozanoo/databroom). React + TypeScript + Vite frontend served by a local
 FastAPI backend that consumes Databroom Core through its public Python API.
 
-**Status:** **v0.2.0 — Data Cleaning**; v0.3.0 (Advanced Editing) in progress on `main` (step management,
-historical states and grid selection done). Not published on PyPI yet. Parity with the legacy Streamlit GUI:
+**Status:** **v0.3.0 — Advanced Editing** (step management, work from historical states, grid selection and
+keyboard, direct editing and paste, combine datasets with snapshots, project format v2). Not published on PyPI yet. Parity with the legacy Streamlit GUI:
 [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -15,12 +15,13 @@ The planning documents (roadmap, design guide) live outside this repo in `../Bas
 |---|---|
 | 0.1.x | `>=0.7,<0.8` |
 | 0.2.x | `>=0.7.1,<0.8` |
+| 0.3.x | `>=0.8,<0.9` |
 
-GUI 0.2.x needs Core 0.7.1 (form metadata, `row_local`, `execution.run_steps` / `preview_step`). The
-planning table targets Core 0.8 for GUI 0.2; Core 0.8.0 is held until all its *History & Execution* items are
-done, so 0.2.x stays on the 0.7 line (documented deviation). GUI 0.3.x will require Core `>=0.8,<0.9`, as in
-the planning table; during development it runs against the editable Core checkout (`history`, `check_steps`,
-`run_steps(start=)`).
+GUI 0.3.x requires Core 0.8 (`history`, `check_steps`, `run_steps(start=, datasets=)`, `edit_cells`,
+`snapshots`), as in the planning table. GUI 0.2.x needs Core 0.7.1 (form metadata, `row_local`,
+`execution.run_steps` / `preview_step`); the planning table targeted Core 0.8 for GUI 0.2, but Core 0.8.0 was
+held until all its *History & Execution* items were done, so 0.2.x stays on the 0.7 line (documented deviation).
+GUI 0.3 writes projects in format v2; GUI 0.2 refuses them (`unsupported_version`).
 
 ## Architecture
 
@@ -123,7 +124,8 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
 - **Steps:** the **Limpiar** menu (selection, cleaning, standardization, structure) and the **Transformar** menu
   (transformation, aggregation, time series) list every Core operation of kind `transform`, grouped by category,
   catalog operations before the original (legacy) ones. Obsolete operations are not offered (old steps still
-  replay); integration (v0.3) and validation operations are hidden. Each one opens a modal whose form is built
+  replay); integration operations (`join`, `concat`) are in **Combinar** (see *Combine and snapshots*) and
+  validation operations are hidden. Each one opens a modal whose form is built
   from the operation's `Param` schema: column / columns pickers, text, numbers with Core's min/max, yes/no,
   options, a key → value editor for mappings, an ordered item editor for lists, conditions as an expression
   or JSON DSL, free values as text or JSON. Labels are the parameter names (as in code and pipelines) with
@@ -292,7 +294,7 @@ cd frontend && npm run typecheck && npm test  # frontend (Vitest + Testing Libra
 ## Installation
 
 ```bash
-pip install databroom-gui      # once published; pulls databroom (Core) >=0.7,<0.8
+pip install databroom-gui      # once published; pulls databroom (Core) >=0.8,<0.9
 databroom-gui                  # starts the local server and opens http://127.0.0.1:8765/
 databroom-gui --port 9000 --no-browser
 ```
@@ -306,7 +308,7 @@ End users need only Python ≥ 3.10: the wheel ships the compiled frontend, Node
 ```
 
 The script fails when the wheel lacks `static/index.html` or any asset it references (a wheel built
-without the frontend would install a server with no UI). v0.1.0 and v0.2.0 were verified by installing the Core and GUI
+without the frontend would install a server with no UI). v0.1.0, v0.2.0 and v0.3.0 were verified by installing the Core and GUI
 wheels in a clean virtual environment (Python 3.12, no Node.js, no Streamlit) and importing, transforming,
 saving and reopening a project from the installed application. See `TESTING.md`.
 
