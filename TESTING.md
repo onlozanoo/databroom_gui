@@ -135,6 +135,15 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     *Aproximado: muestra de 1 000 de N filas*; con *Ordenar observaciones* aparece además el aviso de que la
     operación depende de todas las filas. Un parámetro inválido muestra el error de Core en la vista previa y
     cerrar el diálogo no registra ningún paso.
+    Combinar (0.3): importa un segundo archivo (p. ej. clientes) en el mismo proyecto. En el primero,
+    **Combinar → Cruzar conjuntos de datos**: *other* lista el otro dataset (estado actual) y los snapshots;
+    al elegirlo, *right_on* ofrece también sus columnas y la vista previa ya muestra las columnas unidas.
+    **Aplicar paso**: en *Snapshots* aparece el snapshot (*De clientes · filas × columnas · Lo usa …*) y en
+    `snapshots/` un `.parquet`. Cambia el dataset de clientes (un paso cualquiera): el snapshot pasa a
+    *Desactualizado* y el primer dataset no cambia; **Actualizar snapshot** cambia sus datos y el botón de
+    deshacer lo devuelve. La papelera está desactivada mientras un paso lo use. Guarda el pipeline del primer
+    dataset en otra carpeta: el diálogo avisa de que depende de snapshots y deja `<nombre>_snapshots/`.
+    Guarda, cierra y vuelve a abrir: el manifiesto es versión 2 y el join se reproduce.
 11. Historial: en *Pasos*, haz clic en un paso intermedio o en *Origen*: la tabla muestra ese estado y aparece
     *Viendo paso k de n · Volver al final*; Deshacer y Rehacer quedan desactivados.
     **Volver al final**. Pulsa **Deshacer** (o `Ctrl+Z` fuera de un campo de texto): desaparece el último paso

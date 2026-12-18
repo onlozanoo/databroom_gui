@@ -53,7 +53,7 @@ export interface ProjectSummary {
   updated_at: string | null;
 }
 
-/** project.broom.json v1 (only the fields the UI reads are typed). */
+/** project.broom.json v2 (only the fields the UI reads are typed). */
 export interface ProjectManifest {
   format: "databroom-project";
   version: number;
@@ -63,9 +63,42 @@ export interface ProjectManifest {
   datasets: DatasetEntry[];
   pipelines: PipelineEntry[];
   scripts: { id?: string; name?: string; path: string }[];
-  snapshots: { id?: string; name?: string; path: string }[];
+  snapshots: SnapshotEntry[];
   ui: { active_dataset?: string | null; active_module?: string | null };
   [key: string]: unknown;
+}
+
+/**
+ * A snapshot: the frozen state of a dataset used by join / concat steps of other datasets (format v2).
+ * Steps reference it by ``alias``.
+ */
+export interface SnapshotEntry {
+  id: string;
+  alias: string;
+  name: string;
+  /** Relative to the project folder (snapshots/…parquet). */
+  path: string;
+  sha256: string;
+  rows: number;
+  columns: number;
+  schema: { name: string; dtype: string }[];
+  /** The dataset it was taken from (``dataset`` null when it came with a pipeline). */
+  origin: { dataset: string | null; name: string | null; state: string | null; pipeline?: string };
+  created_at?: string;
+  updated_at?: string;
+}
+
+/** How a snapshot stands now (``ProjectState.snapshots``). */
+export interface SnapshotStatus {
+  /** Datasets with a step that uses it. */
+  used_by: string[];
+  /** Its origin dataset is no longer in the project. */
+  origin_missing: boolean;
+  /** Its origin dataset changed since it was taken (decision D4). */
+  outdated: boolean;
+  file_missing: boolean;
+  /** Why it could not be read (Core, English), or null. */
+  error: string | null;
 }
 
 export interface DataSource {
@@ -125,6 +158,8 @@ export interface StepIssue {
   function: string;
   /** Core's message (English). */
   message: string;
+  /** The step fails because this snapshot is missing or changed. */
+  snapshot?: string;
 }
 
 /** How one step behaves when the steps run on a sample (Core ``check_steps``). */
@@ -194,6 +229,10 @@ export interface ProjectState {
   redo?: Record<string, number>;
   /** Datasets whose state is built: their failing step, or null. */
   issues?: Record<string, StepIssue | null>;
+  /** Per snapshot id. */
+  snapshots?: Record<string, SnapshotStatus>;
+  /** Updates of a snapshot that can be undone, per snapshot id (until the project is closed). */
+  snapshot_undo?: Record<string, number>;
 }
 
 export interface RecentProject {

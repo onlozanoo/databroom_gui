@@ -21,7 +21,7 @@ function single(p: OperationParam): Operation {
 describe("operation forms", () => {
   it("offers only transform operations whose parameters all have a field", () => {
     expect(isOffered(op("rename_columns"))).toBe(true);
-    expect(isOffered(op("join"))).toBe(false); // integration, dataset parameter
+    expect(isOffered(op("join"))).toBe(true); // integration, menu Combine since 0.3 (dataset parameter)
     expect(isOffered(op("validate"))).toBe(false);
     expect(isOffered(op("standardize_column_names"))).toBe(false); // obsolete
   });

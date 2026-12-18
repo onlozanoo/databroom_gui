@@ -17,11 +17,15 @@ export type FieldError =
   | { code: "required" | "integer" | "number" | "json" | "emptyKey" | "duplicateKey" }
   | { code: "min" | "max"; limit: number };
 
-/** Kinds the GUI can render; an operation with any other kind (dataset, datasets) is not offered. */
+/** Kinds the GUI can render; an operation with any other kind is not offered. ``dataset`` / ``datasets``
+ * name other datasets of the project (or snapshots) by id / alias. */
 export const SUPPORTED_KINDS = new Set([
   "column", "columns", "new_column", "str", "int", "float", "bool", "choice", "mapping", "list",
-  "condition", "expression", "any",
+  "condition", "expression", "any", "dataset", "datasets",
 ]);
+
+/** Operation kinds offered in the toolbar: transformations, and join / concat (menu Combine). */
+const OFFERED_KINDS = new Set(["transform", "integration"]);
 
 /** Operations made by other means than their form: edit_cells comes from editing the table itself. */
 export const TABLE_ONLY = new Set(["edit_cells"]);
@@ -29,7 +33,7 @@ export const TABLE_ONLY = new Set(["edit_cells"]);
 /** Operations offered in the toolbar menus: data transformations whose parameters all have a field. */
 export function isOffered(operation: Operation): boolean {
   return (
-    operation.kind === "transform" &&
+    OFFERED_KINDS.has(operation.kind) &&
     !TABLE_ONLY.has(operation.name) &&
     !operation.deprecated_by &&
     operation.params.every((param) => SUPPORTED_KINDS.has(param.kind))
@@ -59,8 +63,13 @@ export function initialValue(param: OperationParam, columns: string[]): FieldVal
       return typeof value === "string" && columns.includes(value) ? value : "";
     case "columns": {
       const items = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
-      return items.filter((item): item is string => typeof item === "string" && columns.includes(item));
+      // must_exist false (e.g. the other dataset's keys of a join): kept even if this data lacks them
+      return items.filter((item): item is string => typeof item === "string" && (!param.must_exist || columns.includes(item)));
     }
+    case "dataset":
+      return typeof value === "string" ? value : "";
+    case "datasets":
+      return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
     case "bool":
       return Boolean(value);
     case "choice":
@@ -121,6 +130,7 @@ function parseField(param: OperationParam, value: FieldValue): Parsed {
     case "bool":
       return Boolean(value);
     case "columns":
+    case "datasets":
       return (value as string[]).length ? value : OMIT;
     case "choice": {
       if (value === "") return OMIT;
@@ -159,7 +169,7 @@ function parseField(param: OperationParam, value: FieldValue): Parsed {
         }
       }
       return text;
-    default: // column, new_column, str, expression
+    default: // column, new_column, str, expression, dataset
       return text;
   }
 }

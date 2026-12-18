@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useApplyStep, useBranchDataset, useStepChange } from "../../api/datasets";
+import { useApplyStep, useBranchDataset, useDatasetPreview, useStepChange } from "../../api/datasets";
+import { useProject } from "../../api/projects";
 import type { ColumnInfo, DatasetEntry, Operation, Step, StepTarget } from "../../api/types";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
@@ -9,6 +10,7 @@ import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
 import { branchName } from "./BranchDialog";
 import { useHistoryView } from "./history";
+import { inputChoices, inputColumns } from "./inputs";
 import { buildKwargs, initialValues, valuesFromKwargs, type FieldValue, type FormValues } from "./operations/form";
 import styles from "./operations/OperationForm.module.css";
 import { ParamField } from "./operations/ParamField";
@@ -62,6 +64,18 @@ export function OperationDialog({
         : initialValues(operation, names),
   );
   const [attempts, setAttempts] = useState(0);
+  // join / concat: other datasets and snapshots, and the columns of the chosen one (keys of the other side)
+  const project = useProject();
+  const inputs = useMemo(() => inputChoices(t, project.data, dataset.id), [t, project.data, dataset.id]);
+  const datasetParam = operation.params.find((param) => param.kind === "dataset");
+  const chosen = datasetParam && typeof values[datasetParam.name] === "string" ? (values[datasetParam.name] as string) : "";
+  const chosenIsDataset = Boolean(project.data?.manifest.datasets.some((item) => item.id === chosen));
+  const chosenPreview = useDatasetPreview(chosenIsDataset ? chosen : null);
+  const otherColumns = useMemo(
+    () => inputColumns(project.data, chosen, chosenPreview.data?.columns.map((column) => column.name)),
+    [project.data, chosen, chosenPreview.data],
+  );
+  const bothSides = useMemo(() => [...names, ...otherColumns.filter((name) => !names.includes(name))], [names, otherColumns]);
   const paramsRef = useRef<HTMLDivElement>(null);
   const { kwargs, errors } = useMemo(() => buildKwargs(operation, values), [operation, values]);
   const target = useMemo<StepTarget>(
@@ -227,9 +241,10 @@ export function OperationDialog({
                 param={param}
                 value={values[param.name]}
                 onChange={set(param.name)}
-                columns={names}
+                columns={datasetParam && param.kind === "columns" && !param.must_exist ? bothSides : names}
                 error={error && (attempts > 0 || error.code !== "required") ? error : undefined}
                 example={example?.[param.name]}
+                inputs={inputs}
               />
             );
           })}

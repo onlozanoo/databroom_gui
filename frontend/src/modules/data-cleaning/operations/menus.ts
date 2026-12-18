@@ -1,12 +1,13 @@
 import type { Operation } from "../../../api/types";
 import { isOffered } from "./form";
 
-export type MenuId = "clean" | "transform";
+export type MenuId = "clean" | "transform" | "combine";
 
 /** Toolbar menus and the Core categories each one shows, in order (DESIGN_GUIDE section 6). */
 export const MENU_CATEGORIES: Record<MenuId, string[]> = {
   clean: ["selection", "cleaning", "standardization", "structure"],
   transform: ["transformation", "aggregation", "time_series"],
+  combine: ["integration"],
 };
 
 export interface MenuGroup {

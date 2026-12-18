@@ -3,10 +3,11 @@ import { useTranslation } from "react-i18next";
 
 import { DatasetsSection } from "../workspace/DatasetsSection";
 import { PipelinesSection } from "../workspace/PipelinesSection";
+import { SnapshotsSection } from "../workspace/SnapshotsSection";
 import styles from "./SidePanel.module.css";
 
-// Scripts and snapshots get their content in later versions
-const RESOURCES = ["scripts", "snapshots"] as const;
+// Scripts get their content in a later version
+const RESOURCES = ["scripts"] as const;
 
 /** Fixed workspace panel: owned by the shell, kept when switching modules. */
 export function SidePanel({ Context }: { Context?: ComponentType }) {
@@ -23,6 +24,7 @@ export function SidePanel({ Context }: { Context?: ComponentType }) {
           <p className={styles.empty}>{t("workspace.empty")}</p>
         </section>
       ))}
+      <SnapshotsSection />
       {Context && (
         <div className={styles.context} data-testid="module-context">
           <Context />

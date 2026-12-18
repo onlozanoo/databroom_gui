@@ -16,6 +16,53 @@ interface FieldProps {
   error?: FieldError;
   /** Example value from the Core registry, shown as a placeholder. */
   example?: unknown;
+  /** Other datasets of the project and snapshots, for ``dataset`` / ``datasets`` parameters. */
+  inputs?: InputChoice[];
+}
+
+/** A dataset a join / concat step can use: another dataset of the project (its current state is frozen
+ * in a snapshot when the step is applied) or an existing snapshot. */
+export interface InputChoice {
+  /** Dataset id or snapshot alias: the value sent to the backend. */
+  value: string;
+  label: string;
+  group: "dataset" | "snapshot";
+  /** Shown after the label (shape, "outdated"...). */
+  note?: string;
+}
+
+function InputsPicker({ id, value, onChange, inputs, describedBy }: {
+  id: string;
+  value: string[];
+  onChange: (value: string[]) => void;
+  inputs: InputChoice[];
+  describedBy: string;
+}) {
+  const { t } = useTranslation();
+  const labels = new Map(inputs.map((input) => [input.value, input.label]));
+  const toggle = (item: string, checked: boolean) =>
+    onChange(checked ? [...value.filter((other) => other !== item), item] : value.filter((other) => other !== item));
+  return (
+    <div className={styles.columns}>
+      <div className={styles.checkList} role="group" aria-labelledby={`${id}-label`} aria-describedby={describedBy}>
+        {inputs.length === 0 && <p className={forms.hint}>{t("operations.form.noInputs")}</p>}
+        {inputs.map((input) => (
+          <label key={input.value} className={styles.check}>
+            <input type="checkbox" checked={value.includes(input.value)} onChange={(event) => toggle(input.value, event.target.checked)} />
+            <span>
+              {input.label}
+              <span className={styles.optional}> · {input.note ?? t(`operations.form.input_${input.group}`)}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {value.length > 1 && (
+        <p className={forms.hint}>
+          {t("operations.form.selectedOrder", { columns: value.map((item) => labels.get(item) ?? item).join(", ") })}
+        </p>
+      )}
+    </div>
+  );
 }
 
 const FILTER_FROM = 10; // show a filter box in column lists longer than this
@@ -169,7 +216,7 @@ function ListEditor({ id, value, onChange, example, describedBy }: {
 }
 
 /** One parameter of a Core operation, rendered by its ``kind``. */
-export function ParamField({ param, value, onChange, columns, error, example }: FieldProps) {
+export function ParamField({ param, value, onChange, columns, error, example, inputs = [] }: FieldProps) {
   const { t } = useTranslation();
   const id = `param-${useId().replace(/:/g, "")}-${param.name}`;
   const hintId = `${id}-hint`;
@@ -210,6 +257,31 @@ export function ParamField({ param, value, onChange, columns, error, example }: 
           ))}
         </select>
       );
+      break;
+    case "dataset": {
+      const groups = (["dataset", "snapshot"] as const)
+        .map((group) => ({ group, items: inputs.filter((input) => input.group === group) }))
+        .filter(({ items }) => items.length > 0);
+      const known = inputs.some((input) => input.value === value);
+      control = (
+        <select {...common} className={forms.input} value={value as string} onChange={(event) => onChange(event.target.value)}>
+          <option value="">{inputs.length ? t("operations.form.chooseInput") : t("operations.form.noInputs")}</option>
+          {!known && value !== "" && <option value={value as string}>{value as string}</option>}
+          {groups.map(({ group, items }) => (
+            <optgroup key={group} label={t(`operations.form.inputs_${group}`)}>
+              {items.map((input) => (
+                <option key={input.value} value={input.value}>
+                  {input.note ? `${input.label} · ${input.note}` : input.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      );
+      break;
+    }
+    case "datasets":
+      control = <InputsPicker id={id} value={value as string[]} onChange={onChange} inputs={inputs} describedBy={describedBy} />;
       break;
     case "choice":
       control = (
@@ -282,7 +354,7 @@ export function ParamField({ param, value, onChange, columns, error, example }: 
       );
   }
 
-  const grouped = ["columns", "mapping", "list"].includes(param.kind);
+  const grouped = ["columns", "mapping", "list", "datasets"].includes(param.kind);
   return (
     <div className={`${forms.field} ${styles.field}`} data-invalid={error ? "" : undefined}>
       {param.kind !== "bool" &&

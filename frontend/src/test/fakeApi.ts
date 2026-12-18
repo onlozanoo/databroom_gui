@@ -1,7 +1,9 @@
 import { vi } from "vitest";
 
 import { OPERATIONS } from "./operations";
-import type { DatasetPreview, FolderListing, ProjectState, RecentProject, StepIssue } from "../api/types";
+import type {
+  DatasetPreview, FolderListing, ProjectState, RecentProject, SnapshotStatus, StepIssue,
+} from "../api/types";
 
 type Steps = ProjectState["manifest"]["datasets"][0]["steps"];
 
@@ -62,6 +64,9 @@ interface FakeState {
   nextStep: number;
   /** Pipeline and data files written so far (full paths). */
   written: string[];
+  /** Per snapshot id, like ``ProjectState.snapshots``; ``snapshotUndo``: updates that can be undone. */
+  snapshots: Record<string, SnapshotStatus>;
+  snapshotUndo: Record<string, number>;
 }
 
 /** In-memory stand-in for the FastAPI backend, installed as global fetch. */
@@ -87,6 +92,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     issues: {},
     nextStep: 100,
     written: [],
+    snapshots: {},
+    snapshotUndo: {},
     ...initial,
   };
   const counts = (stacks: Record<string, Steps[]>) =>
@@ -101,8 +108,37 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
   const changed = () => {
     state.project = {
       ...state.project!, dirty: true, undo: counts(state.undo), redo: redoCounts(), issues: { ...state.issues },
+      snapshots: { ...state.snapshots }, snapshot_undo: { ...state.snapshotUndo },
     };
     return json(state.project);
+  };
+  /** Like the backend: a dataset id in join / concat becomes the alias of a snapshot of its current state. */
+  const takeSnapshots = (datasetId: string, kwargs: Record<string, unknown>) => {
+    const manifest = state.project!.manifest;
+    const resolve = (value: unknown) => {
+      const origin = manifest.datasets.find((item) => item.id === value);
+      if (!origin) return value;
+      const existing = manifest.snapshots.find((entry) => entry.origin.dataset === origin.id);
+      if (existing) {
+        state.snapshots[existing.id] = { ...state.snapshots[existing.id], used_by: [datasetId] };
+        return existing.alias;
+      }
+      const preview = state.previews[origin.id];
+      const id = `sn_${manifest.snapshots.length + 1}`;
+      const alias = origin.name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+      manifest.snapshots.push({
+        id, alias, name: origin.name, path: `snapshots/${alias}_1.parquet`, sha256: "f".repeat(64),
+        rows: preview?.total_rows ?? 0, columns: preview?.columns.length ?? 0,
+        schema: (preview?.columns ?? []).map((column) => ({ name: column.name, dtype: column.dtype })),
+        origin: { dataset: origin.id, name: origin.name, state: "s1" },
+      });
+      state.snapshots[id] = { used_by: [datasetId], origin_missing: false, outdated: false, file_missing: false, error: null };
+      return alias;
+    };
+    for (const key of ["other", "others"]) {
+      const value = kwargs[key];
+      if (value !== undefined) kwargs[key] = Array.isArray(value) ? value.map(resolve) : resolve(value);
+    }
   };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const fail = (code: string, status = 400) => json({ detail: { code, message: code, path: null } }, status);
@@ -209,9 +245,12 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           }
           const index = body.index ?? dataset.steps.length;
           if (state.issues[id] && index > state.issues[id]!.index) return fail("step_failing", 409);
+          if (body.function === "join" && body.kwargs.other === id) return fail("invalid_input", 422);
+          const kwargs = { ...body.kwargs }; // the recorded call keeps what the client sent
+          takeSnapshots(id, kwargs);
           remember(id, dataset.steps);
           if (body.replace) dataset.steps.splice(index);
-          dataset.steps.splice(index, 0, { id: `st_${state.nextStep++}`, enabled: true, function: body.function, args: [], kwargs: body.kwargs });
+          dataset.steps.splice(index, 0, { id: `st_${state.nextStep++}`, enabled: true, function: body.function, args: [], kwargs });
           if (mapping) {
             const preview = state.previews[id];
             preview.columns = preview.columns.map((column) => ({ ...column, name: mapping[column.name] ?? column.name }));
@@ -333,6 +372,32 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           return json(state.project);
         }
       }
+      const snapshotRoute = path.match(/^\/api\/snapshots\/([^/]+)(\/update|\/revert)?$/);
+      if (snapshotRoute && manifest) {
+        const id = decodeURIComponent(snapshotRoute[1]);
+        const entry = manifest.snapshots.find((item) => item.id === id);
+        if (!entry) return fail("snapshot_not_found", 404);
+        const status = state.snapshots[id];
+        if (method === "DELETE") {
+          if (status?.used_by.length) {
+            const names = status.used_by.map((user) => manifest.datasets.find((item) => item.id === user)?.name ?? user);
+            return json({ detail: { code: "snapshot_in_use", message: "in use", path: null,
+              details: { datasets: names.join(", "), count: names.length } } }, 409);
+          }
+          manifest.snapshots.splice(manifest.snapshots.indexOf(entry), 1);
+          delete state.snapshots[id];
+          delete state.snapshotUndo[id];
+        } else if (snapshotRoute[2] === "/update") {
+          state.snapshots[id] = { ...status, outdated: false };
+          state.snapshotUndo[id] = (state.snapshotUndo[id] ?? 0) + 1;
+        } else {
+          if (!state.snapshotUndo[id]) return fail("nothing_to_undo", 409);
+          state.snapshotUndo[id] -= 1;
+          if (!state.snapshotUndo[id]) delete state.snapshotUndo[id];
+          state.snapshots[id] = { ...status, outdated: true };
+        }
+        return changed();
+      }
       switch (`${method} ${path}`) {
         case "GET /api/health":
           return json(HEALTH);
@@ -340,7 +405,13 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           return json(OPERATIONS);
         case "GET /api/project":
           // like the backend: failing steps of the datasets already built
-          return json(state.project && Object.keys(state.issues).length ? { ...state.project, issues: { ...state.issues } } : state.project);
+          if (!state.project) return json(null);
+          return json({
+            ...state.project,
+            ...(Object.keys(state.issues).length ? { issues: { ...state.issues } } : {}),
+            ...(Object.keys(state.snapshots).length ? { snapshots: { ...state.snapshots } } : {}),
+            ...(Object.keys(state.snapshotUndo).length ? { snapshot_undo: { ...state.snapshotUndo } } : {}),
+          });
         case "GET /api/projects/recent":
           return json(state.recent);
         case "GET /api/fs/folders": {
@@ -402,7 +473,14 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             else manifest!.pipelines.push({ id: `pl_${manifest!.pipelines.length + 1}`, name: body.name, path: relative, steps: dataset.steps.length });
             state.project = { ...state.project!, dirty: true };
           }
-          return json({ ...state.project!, written: target });
+          const used = dataset.steps.filter((step) => step.enabled !== false);
+          const aliases = used.filter((step) => step.function === "join").map((step) => String(step.kwargs.other));
+          const edits = used.filter((step) => step.function === "edit_cells").length;
+          const warnings = [
+            ...(aliases.length ? [{ code: "snapshots", aliases }] : []),
+            ...(edits ? [{ code: "edit_cells", count: edits }] : []),
+          ];
+          return json({ ...state.project!, written: target, warnings });
         }
         case "POST /api/pipelines/apply": {
           const dataset = manifest!.datasets.find((item) => item.id === body.dataset_id)!;

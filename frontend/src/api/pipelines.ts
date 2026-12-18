@@ -13,10 +13,13 @@ export interface SavePipelineVariables {
   overwrite?: boolean;
 }
 
+/** Something a saved pipeline depends on (decision D8): snapshots copied beside it, manual cell edits. */
+export type PipelineWarning = { code: "snapshots"; aliases: string[] } | { code: "edit_cells"; count: number };
+
 /** Saves the dataset's steps as a Core pipeline file; ``written`` is the path of the file. */
 export const useSavePipeline = () =>
   useProjectMutation((variables: SavePipelineVariables) =>
-    sendJson<ProjectState & { written: string }>("POST", "/pipelines", variables),
+    sendJson<ProjectState & { written: string; warnings?: PipelineWarning[] }>("POST", "/pipelines", variables),
   );
 
 export interface ApplyPipelineVariables {

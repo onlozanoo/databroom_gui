@@ -138,3 +138,41 @@
   color: var(--ink);
   overflow-wrap: anywhere;
 }
+
+.snapshot {
+  align-items: flex-start;
+  padding: var(--space-1) 0;
+}
+
+.snapshotBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 var(--space-2);
+}
+
+.snapshotName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--ink);
+}
+
+.snapshotMeta {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.snapshotWarn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}

@@ -30,7 +30,7 @@ src/databroom_gui/
 ├── api/app.py                # create_app(): JSON API under /api, compiled React app elsewhere
 ├── api/routes/               # health, operations, projects, datasets, fs (folder and file browser)
 ├── api/security.py           # loopback-only host check + client header on writes
-├── projects/                 # manifest.py (project.broom.json v1), session.py, datasets.py, recent.py
+├── projects/                 # manifest.py (project.broom.json v2), session.py, datasets.py, snapshots.py, recent.py
 ├── services/core_adapter.py  # the only module that imports `databroom`
 ├── services/filesystem.py    # folder / data-file listing for the in-app browser
 └── static/                   # compiled frontend (generated, git-ignored, shipped in the wheel)
@@ -54,7 +54,7 @@ frontend/src/
 
 ### Projects
 
-A project is a folder with a `project.broom.json` manifest (format `databroom-project`, version 1):
+A project is a folder with a `project.broom.json` manifest (format `databroom-project`, version 2 since GUI 0.3):
 
 ```text
 <project>/
@@ -67,6 +67,11 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   `copied` into `datasets/` with a project-relative path, file type, read options), `datasets` (each with a linear list of
   `steps` `{id, enabled, function, args, kwargs}`, validated with Core's pipeline v2 step format), `pipelines`
   (Core pipeline v2 files), `scripts`, `snapshots`, `settings`, `ui`. Unknown keys are preserved.
+- **Format v2 (0.3):** adds snapshot entries `{id, alias, name, path, sha256, rows, columns, schema, origin:
+  {dataset, name, state}, created_at, updated_at}` (see *Combine and snapshots*) and `"source": "grid"` on
+  `edit_cells` steps made in the table. A version 1 manifest is migrated when it is opened (nothing else
+  changes) and written as version 2 on the next save; GUI 0.2 refuses a version 2 project
+  (`unsupported_version`).
 - Writes are atomic (temporary file + replace). Changes are kept in memory until **Save** (Ctrl+S);
   switching or closing a project with unsaved changes asks first (the API answers 409 `unsaved_changes`
   unless `discard` is sent).
@@ -173,6 +178,25 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   data with Core `run_steps`. All or nothing: when a step fails, the error names it (*Step k (function): …*),
   no step is recorded and the dataset state is rebuilt from its recorded steps. Saving and applying are
   disabled while an earlier step is being viewed. Removing a project pipeline is not offered yet.
+- **Combine and snapshots (0.3):** the **Combinar** menu offers Core `join` and `concat`. Their dataset fields
+  list the other datasets of the project (current state) and the project's snapshots; the key fields of the
+  other side (`on`, `right_on`) also list the chosen dataset's columns. The preview uses the other dataset's
+  current data without writing anything. When the step is applied, the other dataset's current state is
+  frozen with Core `write_snapshot` in `snapshots/<alias>_<id>.parquet` (SHA-256, shape and schema in the
+  manifest) and the step references the snapshot's alias; a snapshot of the same unchanged state is reused.
+  A dataset cannot be combined with itself (`invalid_input`) nor with one whose history fails
+  (`input_failing`). Snapshots never follow their dataset (D4): the **Snapshots** section of the side panel
+  shows where each one comes from, its shape, who uses it and *Outdated* when its dataset changed (source
+  file or steps); **Update** freezes the current state again (new file; the datasets that use it run again)
+  and the update can be undone until the project is closed; **Remove** is only possible when no step uses it
+  (`snapshot_in_use`). Each snapshot file is checked with its SHA-256 when it is read: a missing or changed
+  file makes the step that uses it fail (*Snapshot 'x': …*), so it can be fixed or removed. Files no longer
+  used are deleted when the project is saved or closed (never a file the saved manifest references).
+- **Pipelines that depend on data (D8):** saving a pipeline whose steps use snapshots copies them beside the
+  file (`<name>_snapshots/<alias>.parquet`, with their SHA-256 in the pipeline's `datasets` section, checked
+  by Core when it runs); the dialog warns about that and about `edit_cells` steps (they only fit data with
+  the same cells). Applying such a pipeline imports its datasets as snapshots of the project (one with the
+  same alias and content is reused; other content under the same alias is refused: `snapshot_conflict`).
 - **Exporting data:** **Exportar → Datos…** writes the dataset with all its rows to a folder chosen in the
   in-app browser, as CSV, Excel (`.xlsx`), JSON (records) or Parquet, with Core `file_io.write_file` (the format
   comes from the extension). While an earlier step is being viewed, that state is exported and the dialog says
@@ -195,7 +219,7 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 |---|---|
 | `GET /api/health` | status, GUI and Core versions, languages |
 | `GET /api/operations?lang=es` | Core operation registry (`OperationSpec.describe()`) plus translated `title`/`description` (Core guides), parameter `help` and `deprecated_by` |
-| `GET /api/project` | open project (path, temporary, dirty, summary, manifest, `undo` / `redo` counts per dataset, `issues`: failing step `{index, function, message}` or `null` per dataset already built) or `null` |
+| `GET /api/project` | open project (path, temporary, dirty, summary, manifest, `undo` / `redo` counts per dataset, `issues`: failing step `{index, function, message, snapshot?}` or `null` per dataset already built, `snapshots`: per snapshot id `{used_by, origin_missing, outdated, file_missing, error}`, `snapshot_undo`: updates that can be undone) or `null` |
 | `POST /api/projects` · `/api/projects/open` · `/api/projects/quick-session` | create / open / start (body may include `discard`) |
 | `PATCH /api/project` · `POST /api/project/save` · `/save-as` · `/close` | rename, save, save quick session as project, close |
 | `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
@@ -206,7 +230,7 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `GET /api/datasets/{id}/rows?offset=&limit=&at=` | a window of rows (`limit` ≤ 1000) of the current state (or of `at`), with the row count |
 | `GET /api/datasets/{id}/copy?offset=&limit=&columns=0,2&header=&at=` | a rectangle of the current state (or of `at`) as tab-separated text for the clipboard: `text`, `rows`, `columns`; at most 1 000 000 cells (`selection_too_large`, 413) |
 | `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate`. With `mode: "edit", at: i` it runs on the state before step `i`, with `mode: "insert", at: i` on the state after `i` steps; both add `later` (Core `check_steps`: `ok` / `error` / `disabled` / `not_run` per step from `i`) |
-| `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs, index?, replace?}` and record it at the end, or inserted at `index` (the steps after it run again); with `replace` the steps from `index` on are removed instead (one undoable change) |
+| `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs, index?, replace?}` and record it at the end, or inserted at `index` (the steps after it run again); with `replace` the steps from `index` on are removed instead (one undoable change). In `dataset` / `datasets` parameters (`join`, `concat`) a dataset id of the project is replaced by the alias of a snapshot of its current state (also in `PUT …/steps/{step_id}`, `branch` and, without writing a snapshot, `preview-step`) |
 | `POST /api/datasets/{id}/edit-cells` | `{row, column, height?, width?, mode: edit \| paste \| clear, text?}` (positions): edit one cell, paste tab-separated text from the top-left cell (one value fills the selection) or empty the selection, as a Core `edit_cells` step on the current state (merged into a last step made in the table); errors `invalid_value` / `paste_out_of_bounds` (422) and `edit_too_large` (413) carry `details` |
 | `POST /api/datasets/{id}/branch` | `{at, name?, step?: {function, args, kwargs}}`: a new dataset with the same source and a copy of the first `at` steps (plus `step`), placed after the original and made active; the response adds `dataset_id`; nothing is added when `step` fails (422) |
 | `PUT /api/datasets/{id}/steps/{step_id}` | new parameters `{function, args, kwargs}` for a step, validated on the state before it; later steps run again |
@@ -214,8 +238,9 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `POST /api/datasets/{id}/steps/{step_id}/move` | `{to}`: move a step (0-based position); `invalid_step_edit` (422) when out of range |
 | `DELETE /api/datasets/{id}/steps/{step_id}` | remove a step (undoable) |
 | `POST /api/datasets/{id}/export` | write `{folder, name, format: csv\|xlsx\|json\|parquet, at?, overwrite?}` with Core to `<folder>/<name>.<ext>` (current state, or the state after `at` steps); not added to the project; `file_exists` (409) unless `overwrite`, `protected_file` (409), `export_failed` (422); returns `written`, `rows`, `columns`, `at`, `steps` |
-| `POST /api/pipelines` | save `{dataset_id, name, folder?, overwrite?}` as `<name>.json`: in the project's `pipelines/` (no `folder`) or exported; `file_exists` (409) unless `overwrite`; the response adds `written` (path) |
-| `POST /api/pipelines/apply` | append `{dataset_id, pipeline_id \| path}` to the dataset, run on the full data, all or nothing (`pipeline_failed`, `invalid_pipeline`, `no_steps`) |
+| `POST /api/pipelines` | save `{dataset_id, name, folder?, overwrite?}` as `<name>.json`: in the project's `pipelines/` (no `folder`) or exported; `file_exists` (409) unless `overwrite`; snapshots the steps use are copied to `<name>_snapshots/`; the response adds `written` (path) and `warnings` (`[{code: "snapshots", aliases} \| {code: "edit_cells", count}]`) |
+| `POST /api/pipelines/apply` | append `{dataset_id, pipeline_id \| path}` to the dataset, run on the full data, all or nothing (`pipeline_failed`, `invalid_pipeline`, `no_steps`); the pipeline's datasets become snapshots (`snapshot_conflict`, `snapshot_failed`) |
+| `POST /api/snapshots/{id}/update` · `/revert` · `DELETE /api/snapshots/{id}` | freeze the origin dataset's current state again (`origin_missing`, `input_failing`), undo the last update (`nothing_to_undo`), remove an unused snapshot (`snapshot_in_use` with `details.datasets`) |
 | `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `GET /api/docs` | OpenAPI UI |

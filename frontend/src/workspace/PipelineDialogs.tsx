@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../api/client";
 import { useProject } from "../api/projects";
-import { useApplyPipeline, useSavePipeline } from "../api/pipelines";
+import { useApplyPipeline, useSavePipeline, type PipelineWarning } from "../api/pipelines";
 import type { DataFileEntry, PipelineEntry } from "../api/types";
 import { errorText } from "../i18n/errors";
 import { FolderBrowser } from "../projects/FolderBrowser";
@@ -16,6 +16,23 @@ import styles from "./Workspace.module.css";
 function useDatasetName(datasetId: string): string {
   const project = useProject();
   return project.data?.manifest.datasets.find((dataset) => dataset.id === datasetId)?.name ?? "";
+}
+
+/** Steps that tie a pipeline to this project's data (decision D8): manual edits and combined datasets. */
+function useDependencies(datasetId: string): { edits: number; combines: boolean } {
+  const project = useProject();
+  const steps = project.data?.manifest.datasets.find((dataset) => dataset.id === datasetId)?.steps ?? [];
+  const enabled = steps.filter((step) => step.enabled !== false);
+  return {
+    edits: enabled.filter((step) => step.function === "edit_cells").length,
+    combines: enabled.some((step) => step.function === "join" || step.function === "concat"),
+  };
+}
+
+function warningText(t: ReturnType<typeof useTranslation>["t"], warning: PipelineWarning): string {
+  return warning.code === "snapshots"
+    ? t("pipelines.warnSnapshots", { count: warning.aliases.length, aliases: warning.aliases.join(", ") })
+    : t("pipelines.warnEdits", { count: warning.count });
 }
 
 /**
@@ -33,6 +50,8 @@ export function SavePipelineDialog({ datasetId, onClose }: { datasetId: string; 
   const [listed, setListed] = useState<string | null>(null);
   const [replace, setReplace] = useState<string | null>(null);
   const [written, setWritten] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<PipelineWarning[]>([]);
+  const dependencies = useDependencies(datasetId);
 
   const reset = () => {
     setReplace(null);
@@ -50,6 +69,7 @@ export function SavePipelineDialog({ datasetId, onClose }: { datasetId: string; 
         ...(replace ? { overwrite: true } : {}),
       });
       setWritten(state.written);
+      setWarnings(state.warnings ?? []);
     } catch (error) {
       if (error instanceof ApiError && error.code === "file_exists") setReplace(error.path ?? clean);
     }
@@ -69,6 +89,11 @@ export function SavePipelineDialog({ datasetId, onClose }: { datasetId: string; 
       >
         <p role="status">{t("pipelines.saved")}</p>
         <p className={`${forms.hint} ${forms.path}`}>{written}</p>
+        {warnings.map((warning) => (
+          <p key={warning.code} className={styles.warning}>
+            {warningText(t, warning)}
+          </p>
+        ))}
       </Dialog>
     );
   }
@@ -118,6 +143,14 @@ export function SavePipelineDialog({ datasetId, onClose }: { datasetId: string; 
           />
           <p className={forms.hint}>{t("pipelines.nameHint")}</p>
         </div>
+        {(dependencies.edits > 0 || dependencies.combines) && (
+          <p className={styles.warning}>
+            {[
+              dependencies.combines ? t("pipelines.dependsSnapshots") : "",
+              dependencies.edits ? t("pipelines.dependsEdits", { count: dependencies.edits }) : "",
+            ].filter(Boolean).join(" ")}
+          </p>
+        )}
         <fieldset className={styles.choice}>
           <legend className={forms.label}>{t("pipelines.where")}</legend>
           <label className={styles.check}>

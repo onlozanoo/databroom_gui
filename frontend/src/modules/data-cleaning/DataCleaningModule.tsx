@@ -18,7 +18,7 @@ import type { DatasetEntry, Operation, Step } from "../../api/types";
 import { OperationDialog } from "./OperationDialog";
 import { menuGroups, type MenuId } from "./operations/menus";
 
-const MENUS: MenuId[] = ["clean", "transform"];
+const MENUS: MenuId[] = ["clean", "transform", "combine"];
 
 /** Keys typed in a field or inside a dialog keep their own meaning (Ctrl+Z in a text box undoes the typing). */
 function isOwnShortcut(event: KeyboardEvent): boolean {
