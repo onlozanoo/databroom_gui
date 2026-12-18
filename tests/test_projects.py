@@ -31,7 +31,7 @@ def test_create_writes_manifest_and_layout(api, tmp_path):
     for name in mf.PROJECT_DIRS:
         assert (folder / name).is_dir()
     manifest = read_manifest(folder)
-    assert manifest["format"] == "databroom-project" and manifest["version"] == 1
+    assert manifest["format"] == "databroom-project" and manifest["version"] == 2  # format v2 since GUI 0.3 (D6)
     assert manifest["name"] == "Ventas 2026"
     assert manifest["written_by"]["databroom"][0].isdigit()
     assert {k: manifest[k] for k in ("sources", "datasets", "pipelines", "scripts", "snapshots")} == {

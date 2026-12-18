@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from databroom_gui import __version__
-from databroom_gui.api.routes import datasets, fs, health, operations, pipelines, projects
+from databroom_gui.api.routes import datasets, fs, health, operations, pipelines, projects, snapshots
 from databroom_gui.api.security import LOOPBACK_HOSTS, LocalOnlyMiddleware
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.session import ProjectSession
@@ -34,7 +34,7 @@ def create_app(static_dir: Optional[Path] = None, allowed_hosts: Iterable[str] =
                   openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.session = session
     app.add_middleware(LocalOnlyMiddleware, allowed_hosts=allowed_hosts)
-    for module in (health, operations, projects, datasets, pipelines, fs):
+    for module in (health, operations, projects, datasets, pipelines, snapshots, fs):
         app.include_router(module.router, prefix="/api")
 
     @app.exception_handler(ProjectError)

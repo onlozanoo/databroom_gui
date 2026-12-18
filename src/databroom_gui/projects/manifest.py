@@ -1,4 +1,4 @@
-"""``project.broom.json`` format, version 1.
+"""``project.broom.json`` format, version 2.
 
 A project is a folder::
 
@@ -9,12 +9,29 @@ A project is a folder::
 
 The manifest only holds references and metadata (never data). Each dataset keeps
 its linear history as steps shaped like Databroom Core pipeline v2 steps
-(``function``, ``args``, ``kwargs``) plus GUI fields (``id``, ``enabled``).
+(``function``, ``args``, ``kwargs``) plus GUI fields (``id``, ``enabled``, and
+``source: "grid"`` on the ``edit_cells`` steps made in the table).
 Unknown keys are preserved when the manifest is rewritten.
+
+Version 2 (GUI 0.3) adds snapshots: the frozen state of another dataset used by a
+join / concat step, stored in ``snapshots/`` and referenced by the step through
+its alias::
+
+    "snapshots": [{"id": "sn_…", "alias": "clients", "name": "clients",
+                   "path": "snapshots/clients_1a2b3c.parquet", "sha256": "…",
+                   "rows": 120, "columns": 4, "schema": [{"name", "dtype"}],
+                   "origin": {"dataset": "ds_…", "name": "clients", "state": "…"},
+                   "created_at": "…", "updated_at": "…"}]
+
+``origin.state`` fingerprints the origin dataset (source file and steps) when the
+snapshot was taken, to tell when it is outdated. A version 1 manifest is migrated
+when it is read (nothing else changes) and written as version 2; an older GUI
+refuses a version 2 project with ``unsupported_version``.
 """
 
 import json
 import os
+import re
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -24,7 +41,8 @@ from typing import Any, Callable, Dict, List, Optional
 from databroom_gui.projects.errors import ProjectError
 
 FORMAT_NAME = "databroom-project"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
+ALIAS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")  # Core dataset alias
 MANIFEST_NAME = "project.broom.json"
 PROJECT_DIRS = ("datasets", "pipelines", "scripts", "snapshots", ".databroom/cache")
 STORAGE_KINDS = ("linked", "copied")
@@ -79,6 +97,7 @@ def validate(document: Any, path: Optional[Path] = None,
                            str(path) if path else None)
 
     doc = dict(document)
+    doc["version"] = FORMAT_VERSION  # v1 -> v2: same layout, snapshots now have a fixed shape
     if not isinstance(doc.get("name"), str) or not doc["name"].strip():
         raise _invalid("'name' must be a non-empty string", path)
     if not isinstance(doc.get("id"), str):
@@ -121,6 +140,18 @@ def validate(document: Any, path: Optional[Path] = None,
         for item in doc[key]:
             if not isinstance(item, dict) or not isinstance(item.get("path"), str):
                 raise _invalid(f"Every item of '{key}' needs a 'path'", path)
+    aliases = set()
+    for item in doc["snapshots"]:
+        alias = item.get("alias")
+        if not isinstance(item.get("id"), str) or not isinstance(alias, str) or not ALIAS_RE.match(alias):
+            raise _invalid("Every snapshot needs an 'id' and a valid 'alias'", path)
+        if alias in aliases:
+            raise _invalid(f"Two snapshots use the alias '{alias}'", path)
+        aliases.add(alias)
+        if not isinstance(item.get("sha256"), str):
+            raise _invalid(f"Snapshot '{alias}' needs a 'sha256'", path)
+        if not isinstance(item.setdefault("origin", {}), dict):
+            raise _invalid(f"Snapshot '{alias}': 'origin' must be an object", path)
     return doc
 
 

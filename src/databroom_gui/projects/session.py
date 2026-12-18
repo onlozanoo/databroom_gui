@@ -13,6 +13,7 @@ from databroom_gui import __version__
 from databroom_gui.projects import datasets as ds
 from databroom_gui.projects import manifest as mf
 from databroom_gui.projects import recent
+from databroom_gui.projects import snapshots as sn
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.services import core_adapter
 from databroom_gui.services.core_adapter import CoreOperationError
@@ -67,6 +68,14 @@ class ProjectSession:
         self._redo: Dict[str, List[List[Dict[str, Any]]]] = {}
         # The one earlier state being viewed: (dataset id, steps it was built from) -> frame
         self._view: Optional[Tuple[str, str, Any]] = None
+        # Snapshots: earlier versions of updated snapshots (snapshot id -> entries), to undo an update
+        self._snapshot_undo: Dict[str, List[Dict[str, Any]]] = {}
+        # Snapshot files written by this session and files no longer referenced (relative paths): deleted
+        # when the project is saved or closed unless a manifest (saved or current) still references them
+        self._created: set = set()
+        self._orphans: set = set()
+        # alias -> why the snapshot could not be read (missing or changed file)
+        self._broken: Dict[str, str] = {}
 
     # -- state --------------------------------------------------------------
     def state(self) -> Optional[Dict[str, Any]]:
@@ -82,6 +91,8 @@ class ProjectSession:
                 "undo": {dataset_id: len(lists) for dataset_id, lists in self._undo.items() if lists},
                 "redo": {dataset_id: len(lists) for dataset_id, lists in self._redo.items() if lists},
                 "issues": dict(self._issues),
+                "snapshots": self._snapshot_status(),
+                "snapshot_undo": {key: len(items) for key, items in self._snapshot_undo.items() if items},
             }
 
     def _require(self) -> Dict[str, Any]:
@@ -94,15 +105,41 @@ class ProjectSession:
             raise ProjectError("unsaved_changes", "The open project has unsaved changes", str(self.folder), 409)
 
     def _release(self) -> None:
-        """Forget the current project, deleting it when it is a temporary session."""
+        """Forget the current project, deleting it when it is a temporary session. Snapshot files this
+        session wrote or stopped using are deleted unless the saved manifest references them."""
         if self.temporary and self.folder is not None and self.folder.name.startswith(TEMP_PREFIX):
             shutil.rmtree(self.folder, ignore_errors=True)
+        elif self.folder is not None and (self._created or self._orphans):
+            try:
+                saved = json.loads((self.folder / mf.MANIFEST_NAME).read_text(encoding="utf-8"))
+                keep = sn.referenced_files(saved.get("snapshots") or [])
+            except (OSError, ValueError, AttributeError):
+                keep = set(self._orphans)  # cannot tell: only drop what this session created
+            self._delete_files((self._created | self._orphans) - keep)
         self.folder, self.manifest, self.temporary, self.dirty = None, None, False, False
         self._frames = {}
         self._issues = {}
         self._undo = {}
         self._redo = {}
         self._view = None
+        self._snapshot_undo = {}
+        self._created = set()
+        self._orphans = set()
+        self._broken = {}
+
+    def _delete_files(self, relatives) -> None:
+        for relative in relatives:
+            if self.folder is not None and sn.is_snapshot_file(self.folder, relative):
+                (self.folder / relative).unlink(missing_ok=True)
+            self._created.discard(relative)
+            self._orphans.discard(relative)
+
+    def _clean_files(self) -> None:
+        """After a save: delete the snapshot files neither the manifest nor an undoable update uses."""
+        keep = sn.referenced_files(self.manifest["snapshots"])
+        for entries in self._snapshot_undo.values():
+            keep |= sn.referenced_files(entries)
+        self._delete_files((self._created | self._orphans) - keep)
 
     # -- lifecycle ------------------------------------------------------------
     def create(self, parent: str, name: str, discard: bool = False) -> Dict[str, Any]:
@@ -175,6 +212,7 @@ class ProjectSession:
             except OSError as exc:
                 raise ProjectError("write_failed", f"Cannot save the project: {exc}", str(self.folder)) from exc
             self.dirty = False
+            self._clean_files()
             recent.update(self.folder, manifest["name"], len(manifest["datasets"]))
             return self.state()
 
@@ -195,6 +233,7 @@ class ProjectSession:
                 raise ProjectError("write_failed", f"Cannot save the project: {exc}", str(target)) from exc
             old = self.folder
             self.folder, self.temporary, self.dirty = target, False, False
+            self._clean_files()
             if old is not None and old.name.startswith(TEMP_PREFIX):
                 shutil.rmtree(old, ignore_errors=True)
             recent.touch(target, manifest["name"], len(manifest["datasets"]))
@@ -299,10 +338,227 @@ class ProjectSession:
             raise ProjectError("source_missing", "The source file was not found", str(path), 409)
         file_type = source.get("file_type") or core_adapter.file_type_of(str(path))
         try:
-            return core_adapter.replay(str(path), file_type, source.get("read_options") or {},
-                                       dataset["steps"] if steps is None else steps, self._engine(), until)
+            frame = core_adapter.load(str(path), file_type, source.get("read_options") or {}, self._engine())
         except CoreOperationError as exc:
             raise ProjectError(exc.code, exc.message, str(path), 422) from exc
+        return frame, self._resume(frame, dataset["steps"] if steps is None else steps, 0, until)
+
+    # -- snapshots: inputs of join / concat steps ----------------------------------------
+    def _resume(self, frame, steps: List[Dict[str, Any]], start: int, until: Optional[int] = None):
+        """``core_adapter.resume`` with the snapshots the steps reference registered first. A step that fails
+        because its snapshot is missing or changed is reported with that reason."""
+        selected = steps if until is None else steps[:until]
+        self._prepare(frame, core_adapter.referenced_aliases(selected[start:]))
+        issue = core_adapter.resume(frame, steps, start, until)
+        if issue is not None and 0 <= issue["index"] < len(steps):
+            step = steps[issue["index"]]
+            known = sn.by_alias(self.manifest)
+            for alias in core_adapter.step_aliases(step.get("function"), step.get("kwargs") or {}):
+                if alias in self._broken:
+                    issue = dict(issue, message=f"Snapshot '{alias}': {self._broken[alias]}", snapshot=alias)
+                    break
+                if alias not in known:
+                    issue = dict(issue, message=f"The snapshot '{alias}' is not in the project", snapshot=alias)
+                    break
+        return issue
+
+    def _prepare(self, frame, aliases: List[str]) -> None:
+        """Register on ``frame`` the project snapshots among ``aliases`` it does not have yet (checked
+        against their SHA-256). One that cannot be read is remembered in ``_broken``."""
+        registered = set(core_adapter.registered_aliases(frame))
+        known = sn.by_alias(self.manifest)
+        sources = {alias: {"path": str(self.folder / known[alias]["path"]), "file_type": "parquet",
+                           "read_options": {}, "sha256": known[alias]["sha256"]}
+                   for alias in aliases if alias in known and alias not in registered}
+        if not sources:
+            return
+        errors = core_adapter.register_datasets(frame, sources)
+        for alias in sources:
+            if alias in errors:
+                self._broken[alias] = errors[alias]
+            else:
+                self._broken.pop(alias, None)
+
+    def _prepare_step(self, frame, function: str, kwargs: Dict[str, Any]) -> None:
+        """Before running a new step: its snapshots are registered, and one that cannot be read stops it."""
+        aliases = core_adapter.step_aliases(function, kwargs)
+        self._prepare(frame, aliases)
+        for alias in aliases:
+            if alias in self._broken:
+                raise ProjectError("snapshot_invalid", f"Snapshot '{alias}': {self._broken[alias]}",
+                                   status_code=409, details={"alias": alias})
+
+    def _origin_state(self, dataset: Dict[str, Any]) -> str:
+        return sn.origin_state(self.folder, self.manifest, dataset, self._signature(dataset["steps"],
+                                                                                   len(dataset["steps"])))
+
+    def _users(self, alias: str) -> List[Dict[str, Any]]:
+        """Datasets with a step (enabled or not) that references the snapshot ``alias``."""
+        return [dataset for dataset in self.manifest["datasets"]
+                if alias in core_adapter.referenced_aliases(dataset["steps"])]
+
+    def _snapshot_status(self) -> Dict[str, Dict[str, Any]]:
+        status = {}
+        datasets = {dataset["id"]: dataset for dataset in self.manifest["datasets"]}
+        for entry in self.manifest["snapshots"]:
+            origin = datasets.get((entry.get("origin") or {}).get("dataset"))
+            status[entry["id"]] = {
+                "used_by": [dataset["id"] for dataset in self._users(entry["alias"])],
+                "origin_missing": origin is None,
+                "outdated": origin is not None and self._origin_state(origin) != entry["origin"].get("state"),
+                "file_missing": not (self.folder / entry["path"]).is_file(),
+                "error": self._broken.get(entry["alias"]),
+            }
+        return status
+
+    def _take_snapshot(self, origin: Dict[str, Any], created: List[Dict[str, Any]]) -> str:
+        """The alias of a snapshot of ``origin``'s current state: an existing one taken from the same state,
+        or a new one (appended to ``created``, to be dropped if the change fails)."""
+        manifest = self.manifest
+        frame = self._frame(origin)
+        if self._issues.get(origin["id"]) is not None:
+            raise ProjectError("input_failing", f"A step of the dataset '{origin['name']}' fails: fix it first",
+                               status_code=409, details={"dataset": origin["name"]})
+        state = self._origin_state(origin)
+        for entry in manifest["snapshots"]:
+            if ((entry.get("origin") or {}).get("dataset") == origin["id"] and entry["origin"].get("state") == state
+                    and entry["alias"] not in self._broken and (self.folder / entry["path"]).is_file()):
+                return entry["alias"]
+        alias = sn.unique_alias(manifest, origin["name"])
+        relative = sn.new_file(alias)
+        (self.folder / sn.FOLDER).mkdir(parents=True, exist_ok=True)
+        try:
+            info = core_adapter.write_snapshot(frame, str(self.folder / relative))
+        except CoreOperationError as exc:
+            raise ProjectError(exc.code, exc.message, str(self.folder / relative), 500) from exc
+        self._created.add(relative)
+        entry = sn.new_entry(alias, origin["name"], relative, info,
+                             {"dataset": origin["id"], "name": origin["name"], "state": state})
+        manifest["snapshots"].append(entry)
+        created.append(entry)
+        self.dirty = True
+        return alias
+
+    def _drop_snapshots(self, entries: List[Dict[str, Any]]) -> None:
+        for entry in entries:
+            if entry in self.manifest["snapshots"]:
+                self.manifest["snapshots"].remove(entry)
+            self._delete_files([entry["path"]])
+
+    def _inputs(self, dataset: Dict[str, Any], function: str, kwargs: Dict[str, Any], created=None,
+                preview: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """``kwargs`` with every other dataset of the project picked in a dataset parameter (by its id)
+        replaced by a snapshot alias of its current state (taking one when needed, see ``_take_snapshot``).
+
+        With ``preview`` (a dict) nothing is written: the id stays as the alias and ``preview[id]`` gets
+        that dataset's current data, to be registered for the preview only."""
+        params = core_adapter.dataset_params(function)
+        if not params:
+            return kwargs
+        datasets = {item["id"]: item for item in self.manifest["datasets"]}
+        result = dict(kwargs)
+
+        def resolve(value):
+            if not isinstance(value, str) or value not in datasets:
+                return value
+            if value == dataset["id"]:
+                raise ProjectError("invalid_input", "A dataset cannot be combined with itself", status_code=422)
+            origin = datasets[value]
+            if preview is not None:
+                frame = self._frame(origin)
+                if self._issues.get(origin["id"]) is not None:
+                    raise ProjectError("input_failing", f"A step of the dataset '{origin['name']}' fails: fix it first",
+                                       status_code=409, details={"dataset": origin["name"]})
+                preview[value] = core_adapter.frame_data(frame)
+                return value
+            return self._take_snapshot(origin, created)
+
+        for name in params:
+            if name in result:
+                value = result[name]
+                result[name] = [resolve(item) for item in value] if isinstance(value, list) else resolve(value)
+        return result
+
+    def _refresh_users(self, alias: str) -> None:
+        """Rebuild the datasets that use snapshot ``alias`` (its file changed)."""
+        for user in self._users(alias):
+            self._frames.pop(user["id"], None)
+            self._issues.pop(user["id"], None)
+            if self._view is not None and self._view[0] == user["id"]:
+                self._view = None
+            try:
+                self._frame(user)
+            except ProjectError:
+                pass  # the source is missing: reported when the dataset is shown
+
+    def update_snapshot(self, snapshot_id: str) -> Dict[str, Any]:
+        """Freeze the origin dataset's current state in the snapshot again (decision D4). The datasets that
+        use it run again with the new data; the previous version can be put back with ``revert_snapshot``."""
+        with self._lock:
+            manifest = self._require()
+            entry = sn.find(manifest, snapshot_id)
+            origin = next((item for item in manifest["datasets"]
+                           if item["id"] == (entry.get("origin") or {}).get("dataset")), None)
+            if origin is None:
+                raise ProjectError("origin_missing", "The dataset this snapshot was taken from is no longer in "
+                                   "the project", status_code=409)
+            frame = self._frame(origin)
+            if self._issues.get(origin["id"]) is not None:
+                raise ProjectError("input_failing", f"A step of the dataset '{origin['name']}' fails: fix it first",
+                                   status_code=409, details={"dataset": origin["name"]})
+            relative = sn.new_file(entry["alias"])
+            (self.folder / sn.FOLDER).mkdir(parents=True, exist_ok=True)
+            try:
+                info = core_adapter.write_snapshot(frame, str(self.folder / relative))
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, str(self.folder / relative), 500) from exc
+            self._created.add(relative)
+            self._snapshot_undo.setdefault(snapshot_id, []).append(copy.deepcopy(entry))
+            self._orphans.add(entry["path"])
+            entry.update(info)
+            entry.update({"path": relative, "name": origin["name"], "updated_at": mf.now_iso(),
+                          "origin": {"dataset": origin["id"], "name": origin["name"],
+                                     "state": self._origin_state(origin)}})
+            self._broken.pop(entry["alias"], None)
+            self.dirty = True
+            self._refresh_users(entry["alias"])
+            return self.state()
+
+    def revert_snapshot(self, snapshot_id: str) -> Dict[str, Any]:
+        """Put back the version the snapshot had before its last update."""
+        with self._lock:
+            manifest = self._require()
+            entry = sn.find(manifest, snapshot_id)
+            stack = self._snapshot_undo.get(snapshot_id) or []
+            if not stack:
+                raise ProjectError("nothing_to_undo", "The snapshot has no update to undo", status_code=409)
+            previous = stack.pop()
+            self._orphans.add(entry["path"])
+            self._orphans.discard(previous["path"])
+            entry.clear()
+            entry.update(previous)
+            self._broken.pop(entry["alias"], None)
+            self.dirty = True
+            self._refresh_users(entry["alias"])
+            return self.state()
+
+    def remove_snapshot(self, snapshot_id: str) -> Dict[str, Any]:
+        """Remove a snapshot that no step uses (its file is deleted when the project is saved or closed)."""
+        with self._lock:
+            manifest = self._require()
+            entry = sn.find(manifest, snapshot_id)
+            users = self._users(entry["alias"])
+            if users:
+                raise ProjectError("snapshot_in_use", "Steps of other datasets use this snapshot", status_code=409,
+                                   details={"datasets": ", ".join(user["name"] for user in users),
+                                            "count": len(users)})
+            manifest["snapshots"].remove(entry)
+            self._orphans.add(entry["path"])
+            for item in self._snapshot_undo.pop(snapshot_id, []):
+                self._orphans.add(item["path"])
+            self._broken.pop(entry["alias"], None)
+            self.dirty = True
+            return self.state()
 
     def _shown(self, dataset: Dict[str, Any], at: Optional[int]) -> Dict[str, Any]:
         viewing = at is not None and at < len(dataset["steps"])
@@ -366,7 +622,7 @@ class ProjectSession:
         self._frame(dataset)  # the current state exists, to be brought back to ``first``
         frame, issue = self._state_before(dataset, old, first)
         if issue is None:
-            issue = core_adapter.resume(frame, new_steps, first)
+            issue = self._resume(frame, new_steps, first)
         return self._commit(dataset, new_steps, frame, issue, copy.deepcopy(old) if remember else None)
 
     def _run_new_step(self, dataset: Dict[str, Any], index: int, function: str, args: List[Any],
@@ -382,6 +638,7 @@ class ProjectSession:
         try:
             if issue is not None:  # cannot happen after _guard_issue; kept as a safety net
                 raise ProjectError("step_failing", issue["message"], status_code=409)
+            self._prepare_step(frame, function, kwargs)
             if enabled:
                 step = core_adapter.apply_step(frame, function, args, kwargs)
             else:
@@ -391,7 +648,7 @@ class ProjectSession:
             self._frames.pop(dataset["id"], None)
             if issue is None and core_adapter.rewind(frame, old, index):
                 self._frames[dataset["id"]] = frame
-                self._issues[dataset["id"]] = core_adapter.resume(frame, old, index)
+                self._issues[dataset["id"]] = self._resume(frame, old, index)
             if isinstance(exc, ProjectError):
                 raise
             raise ProjectError(exc.code, exc.message, status_code=422) from exc
@@ -545,7 +802,13 @@ class ProjectSession:
                 self._frame(dataset)
                 self._guard_issue(dataset, at)
                 frame = self._frame_at(dataset, at)
+            inputs: Dict[str, Any] = {}
+            kwargs = self._inputs(dataset, function, kwargs, preview=inputs)
+            self._prepare_step(frame, function, kwargs)
+            errors = core_adapter.register_datasets(frame, inputs)  # other datasets' current data, for now
             try:
+                if errors:
+                    raise CoreOperationError("preview_failed", next(iter(errors.values())))
                 data = core_adapter.preview_step(frame, function, args, kwargs, sample_rows, shown_rows)
                 if mode != "append":
                     step = dict(data["step"])
@@ -554,9 +817,13 @@ class ProjectSession:
                         changed, _ = core_adapter.edit_history("replace_step", steps, at, step)
                     else:
                         changed, _ = core_adapter.edit_history("insert_step", steps, at, step)
+                    self._prepare(frame, core_adapter.referenced_aliases(changed[at:]))
                     data["later"] = core_adapter.check_steps(frame, changed, at, sample_rows)
             except CoreOperationError as exc:
                 raise ProjectError(exc.code, exc.message, status_code=422) from exc
+            finally:
+                for alias in inputs:
+                    core_adapter.unregister_dataset(frame, alias)
             data["dataset_id"] = dataset_id
             data["at"] = None if mode == "append" else at
             data["mode"] = mode
@@ -571,24 +838,35 @@ class ProjectSession:
             dataset = ds.find(self._require(), dataset_id)
             steps = dataset["steps"]
             frame = self._frame(dataset)
-            if index is None or index == len(steps):
-                self._guard_issue(dataset)
-                try:
-                    step = core_adapter.apply_step(frame, function, args, kwargs)
-                except CoreOperationError as exc:
-                    raise ProjectError(exc.code, exc.message, status_code=422) from exc
-                new_steps = copy.deepcopy(steps) + [ds.new_step(step)]
-                return self._commit(dataset, new_steps, frame, None, copy.deepcopy(steps))
-            if not 0 <= index < len(steps):
+            if index is not None and index != len(steps) and not 0 <= index < len(steps):
                 raise ProjectError("invalid_request", "Give a valid step position", status_code=422)
-            self._guard_issue(dataset, index)
-            frame, step = self._run_new_step(dataset, index, function, args, kwargs)
-            if replace:
-                kept, _ = core_adapter.edit_history("truncate", steps, index)
-                return self._commit(dataset, kept + [ds.new_step(step)], frame, None, copy.deepcopy(steps))
-            new_steps, _ = core_adapter.edit_history("insert_step", steps, index, ds.new_step(step))
-            issue = core_adapter.resume(frame, new_steps, index + 1)
-            return self._commit(dataset, new_steps, frame, issue, copy.deepcopy(steps))
+            self._guard_issue(dataset, None if index is None or index == len(steps) else index)
+            created: List[Dict[str, Any]] = []
+            try:
+                kwargs = self._inputs(dataset, function, kwargs, created)
+                return self._apply_step(dataset, frame, function, args, kwargs, index, replace)
+            except ProjectError:
+                self._drop_snapshots(created)
+                raise
+
+    def _apply_step(self, dataset: Dict[str, Any], frame, function: str, args: List[Any], kwargs: Dict[str, Any],
+                    index: Optional[int], replace: bool) -> Dict[str, Any]:
+        steps = dataset["steps"]
+        if index is None or index == len(steps):
+            self._prepare_step(frame, function, kwargs)
+            try:
+                step = core_adapter.apply_step(frame, function, args, kwargs)
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, status_code=422) from exc
+            new_steps = copy.deepcopy(steps) + [ds.new_step(step)]
+            return self._commit(dataset, new_steps, frame, None, copy.deepcopy(steps))
+        frame, step = self._run_new_step(dataset, index, function, args, kwargs)
+        if replace:
+            kept, _ = core_adapter.edit_history("truncate", steps, index)
+            return self._commit(dataset, kept + [ds.new_step(step)], frame, None, copy.deepcopy(steps))
+        new_steps, _ = core_adapter.edit_history("insert_step", steps, index, ds.new_step(step))
+        issue = self._resume(frame, new_steps, index + 1)
+        return self._commit(dataset, new_steps, frame, issue, copy.deepcopy(steps))
 
     def branch_dataset(self, dataset_id: str, at: int, name: Optional[str] = None, function: Optional[str] = None,
                        args: Optional[List[Any]] = None, kwargs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -609,9 +887,15 @@ class ProjectSession:
             if issue is not None:  # the same steps run in the original: only if the source changed meanwhile
                 raise ProjectError("step_failing", issue["message"], status_code=409)
             if function is not None:
+                created: List[Dict[str, Any]] = []
                 try:
-                    step = core_adapter.apply_step(frame, function, args or [], kwargs or {})
-                except CoreOperationError as exc:
+                    kwargs = self._inputs(dataset, function, kwargs or {}, created)
+                    self._prepare_step(frame, function, kwargs)
+                    step = core_adapter.apply_step(frame, function, args or [], kwargs)
+                except (CoreOperationError, ProjectError) as exc:
+                    self._drop_snapshots(created)
+                    if isinstance(exc, ProjectError):
+                        raise
                     raise ProjectError(exc.code, exc.message, status_code=422) from exc
                 new_steps.append(ds.new_step(step))
             branch = ds.new_dataset(ds.unique_name(manifest, name or f"{dataset['name']} - step {at}"),
@@ -637,9 +921,15 @@ class ProjectSession:
             self._frame(dataset)
             self._guard_issue(dataset, index)
             enabled = steps[index].get("enabled", True) is not False
-            frame, step = self._run_new_step(dataset, index, function, args, kwargs, enabled)
+            created: List[Dict[str, Any]] = []
+            try:
+                kwargs = self._inputs(dataset, function, kwargs, created)
+                frame, step = self._run_new_step(dataset, index, function, args, kwargs, enabled)
+            except ProjectError:
+                self._drop_snapshots(created)
+                raise
             new_steps, first = core_adapter.edit_history("replace_step", steps, index, step)
-            issue = core_adapter.resume(frame, new_steps, index + 1)
+            issue = self._resume(frame, new_steps, index + 1)
             if first == len(new_steps):  # same parameters: nothing to undo
                 return self._commit(dataset, new_steps, frame, issue)
             return self._commit(dataset, new_steps, frame, issue, copy.deepcopy(steps))
@@ -718,6 +1008,10 @@ class ProjectSession:
         Without ``folder`` it goes to the project's pipelines/ folder and is listed in the project;
         with ``folder`` it is exported there (not listed). An existing file is replaced only with
         ``overwrite``.
+
+        Decision D8: the snapshots the steps use are copied beside the file
+        (``<name>_snapshots/<alias>.parquet``, with their SHA-256 in the ``datasets`` section) and the answer
+        lists ``warnings`` (``snapshots``, ``edit_cells``): such a pipeline depends on that data.
         """
         with self._lock:
             manifest = self._require()
@@ -735,11 +1029,36 @@ class ProjectSession:
             target = target_dir / f"{stem}.json"
             if target.exists() and not overwrite:
                 raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
-            document = core_adapter.pipeline_document(dataset["steps"])
+            enabled = [step for step in dataset["steps"] if step.get("enabled", True)]
+            aliases = core_adapter.referenced_aliases(enabled)
+            known = sn.by_alias(manifest)
+            copies = []
+            for alias in aliases:
+                entry = known.get(alias)
+                if entry is None:
+                    raise ProjectError("snapshot_missing", f"The snapshot '{alias}' is not in the project",
+                                       status_code=409, details={"alias": alias})
+                problem = core_adapter.verify_snapshot(str(self.folder / entry["path"]), entry["sha256"])
+                if problem is not None:
+                    raise ProjectError("snapshot_invalid", f"Snapshot '{alias}': {problem}", status_code=409,
+                                       details={"alias": alias})
+                copies.append((entry, f"{stem}_snapshots/{alias}.parquet"))
+            datasets = {entry["alias"]: {"path": relative, "file_type": "parquet", "read_options": {},
+                                         "sha256": entry["sha256"]} for entry, relative in copies}
+            document = core_adapter.pipeline_document(dataset["steps"], datasets)
             try:
+                for entry, relative in copies:
+                    (target_dir / relative).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(self.folder / entry["path"], target_dir / relative)
                 target.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             except OSError as exc:
                 raise ProjectError("write_failed", f"Cannot write the pipeline: {exc}", str(target)) from exc
+            warnings = []
+            if aliases:
+                warnings.append({"code": "snapshots", "aliases": aliases})
+            edits = sum(1 for step in enabled if step.get("function") == "edit_cells")
+            if edits:
+                warnings.append({"code": "edit_cells", "count": edits})
             if not folder:
                 relative = f"pipelines/{target.name}"
                 entry = next((item for item in manifest["pipelines"] if item.get("path") == relative), None)
@@ -750,6 +1069,7 @@ class ProjectSession:
                 self.dirty = True
             state = self.state()
             state["written"] = str(target)
+            state["warnings"] = warnings
             return state
 
     def apply_pipeline(self, dataset_id: str, pipeline_id: Optional[str] = None,
@@ -773,28 +1093,67 @@ class ProjectSession:
             if not file.is_file():
                 raise ProjectError("not_found", "The pipeline file was not found", str(file), 404)
             try:
-                steps = core_adapter.read_pipeline(str(file))
+                document = core_adapter.read_pipeline_document(str(file))
             except CoreOperationError as exc:
                 raise ProjectError(exc.code, exc.message, str(file), 422) from exc
+            steps = document["steps"]
             if not steps:
                 raise ProjectError("no_steps", "The pipeline has no steps", str(file), 409)
             frame = self._frame(dataset)
             self._guard_issue(dataset)
+            created: List[Dict[str, Any]] = []
             try:
+                self._import_pipeline_datasets(document, file, created)
+                self._prepare(frame, core_adapter.referenced_aliases(steps))
                 recorded = core_adapter.run_pipeline(frame, steps)
-            except CoreOperationError as exc:
+            except (CoreOperationError, ProjectError) as exc:
+                self._drop_snapshots(created)
                 self._frames.pop(dataset_id, None)  # partly changed: rebuilt from the recorded steps
+                if isinstance(exc, ProjectError):
+                    raise
                 raise ProjectError(exc.code, exc.message, str(file), 422) from exc
             previous = copy.deepcopy(dataset["steps"])
             new_steps = previous + [ds.new_step(step) for step in recorded]
             return self._commit(dataset, new_steps, frame, None, copy.deepcopy(previous))
 
+    def _import_pipeline_datasets(self, document: Dict[str, Any], file: Path, created: List[Dict[str, Any]]) -> None:
+        """The datasets of a pipeline its steps use become snapshots of the project (decision D8): a
+        snapshot with the same alias and content is reused, one with the same alias and other content is
+        a conflict. Each file is checked with its SHA-256 when the pipeline has it."""
+        known = sn.by_alias(self.manifest)
+        sources = document.get("datasets") or {}
+        for alias in core_adapter.referenced_aliases(document["steps"]):
+            source = sources.get(alias)
+            if source is None:
+                continue  # not in the pipeline: a snapshot of the project, or Core reports it missing
+            if alias in known:
+                if source.get("sha256") and source["sha256"] == known[alias]["sha256"]:
+                    continue
+                raise ProjectError("snapshot_conflict", f"The project already has a snapshot '{alias}' with "
+                                   "other data", str(file), 409, details={"alias": alias})
+            if not mf.ALIAS_RE.match(alias):
+                raise ProjectError("invalid_pipeline", f"'{alias}' is not a valid dataset alias", str(file), 422)
+            relative = sn.new_file(alias)
+            (self.folder / sn.FOLDER).mkdir(parents=True, exist_ok=True)
+            try:
+                info = core_adapter.snapshot_from_source(source, str(file.parent), str(self.folder / relative))
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, f"Dataset '{alias}' of the pipeline: {exc.message}", str(file),
+                                   422) from exc
+            self._created.add(relative)
+            entry = sn.new_entry(alias, alias, relative, info, {"dataset": None, "name": None, "state": None,
+                                                                "pipeline": file.name})
+            self.manifest["snapshots"].append(entry)
+            created.append(entry)
+            known[alias] = entry
+
     # -- exporting data ---------------------------------------------------------------
     def _protected_files(self) -> List[Path]:
-        """Files an export must never replace: the manifest and every source file of the project."""
+        """Files an export must never replace: the manifest, every source file and snapshot of the project."""
         manifest = self._require()
         files = [self.folder / mf.MANIFEST_NAME]
         files.extend(ds.source_path(self.folder, source) for source in manifest["sources"].values())
+        files.extend(self.folder / entry["path"] for entry in manifest["snapshots"])
         return [file.resolve() for file in files]
 
     def export_dataset(self, dataset_id: str, folder: str, name: str, fmt: str, at: Optional[int] = None,

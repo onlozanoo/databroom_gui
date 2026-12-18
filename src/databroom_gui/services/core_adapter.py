@@ -417,24 +417,145 @@ def preview_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any], 
 
 
 # ---------------------------------------------------------------------------
+# Named datasets and snapshots (join / concat inputs)
+# ---------------------------------------------------------------------------
+
+def dataset_params(function: str) -> Dict[str, str]:
+    """Parameters of an operation that name other datasets: ``{name: "dataset" | "datasets"}``."""
+    if not registry.exists(function):
+        return {}
+    return {param.name: param.kind for param in registry.get(function).dataset_params()}
+
+
+def step_aliases(function: str, kwargs: Dict[str, Any]) -> List[str]:
+    """Dataset aliases a step's keyword arguments reference, in order."""
+    aliases: List[str] = []
+    for name, kind in dataset_params(function).items():
+        value = (kwargs or {}).get(name)
+        values = value if isinstance(value, list) else [value]
+        aliases.extend(item for item in values if isinstance(item, str) and item not in aliases)
+    return aliases
+
+
+def referenced_aliases(steps: List[Dict[str, Any]]) -> List[str]:
+    """Dataset aliases referenced by any of ``steps`` (enabled or not)."""
+    aliases: List[str] = []
+    for step in steps:
+        for alias in step_aliases(step.get("function"), step.get("kwargs") or {}):
+            if alias not in aliases:
+                aliases.append(alias)
+    return aliases
+
+
+def registered_aliases(frame) -> List[str]:
+    return list(frame.pipeline.datasets.aliases())
+
+
+def register_datasets(frame, sources: Dict[str, Any]) -> Dict[str, str]:
+    """Register named datasets on ``frame`` (Core ``execution.register_datasets``), one by one: a source
+    ``{"path", "sha256", ...}`` is checked before it is read, a DataFrame is used as it is. Returns the
+    aliases that could not be registered with Core's message (``{}`` when all were)."""
+    from databroom.core.execution import register_datasets as core_register
+
+    errors: Dict[str, str] = {}
+    for alias, source in sources.items():
+        try:
+            core_register(frame, {alias: source})
+        except Exception as exc:  # OperationError (missing / changed file) or read errors
+            errors[alias] = str(exc)
+    return errors
+
+
+def unregister_dataset(frame, alias: str) -> None:
+    frame.pipeline.datasets.remove(alias)
+
+
+def frame_data(frame):
+    """The frame's DataFrame, to register it as another dataset's input (never modified)."""
+    return frame.get_df()
+
+
+def write_snapshot(frame, path: str) -> Dict[str, Any]:
+    """Freeze the frame's current data in the Parquet file ``path`` (Core ``snapshots.write_snapshot``).
+    Returns ``{"sha256", "rows", "columns", "schema"}``."""
+    from databroom.core.snapshots import SnapshotError
+    from databroom.core.snapshots import write_snapshot as core_write
+
+    try:
+        info = core_write(frame.get_df(), path)
+    except SnapshotError as exc:
+        raise CoreOperationError("snapshot_failed", str(exc)) from exc
+    return {"sha256": info.sha256, "rows": info.rows, "columns": info.columns, "schema": info.schema}
+
+
+def snapshot_from_source(source: Dict[str, Any], base_dir: str, path: str) -> Dict[str, Any]:
+    """Read a pipeline dataset source (checked with its ``sha256`` when it has one; relative paths from
+    ``base_dir``) and write it as the snapshot ``path``. Pickle files are never read."""
+    import os
+
+    from databroom.core import file_io
+    from databroom.core.snapshots import SnapshotError, verify_snapshot
+    from databroom.core.snapshots import write_snapshot as core_write
+
+    file = source.get("path")
+    if not isinstance(file, str) or not file:
+        raise CoreOperationError("invalid_pipeline", "A dataset of the pipeline has no path")
+    full = file if os.path.isabs(file) else os.path.join(base_dir, file)
+    file_type = source.get("file_type") or file_io.detect_file_type(full)
+    if file_type in _EXCLUDED_TYPES:
+        raise CoreOperationError("unsupported_file", f"{file_type} files cannot be read from a pipeline")
+    options = dict(source.get("read_options") or {})
+    options.pop("trust_pickle", None)
+    try:
+        if source.get("sha256"):
+            verify_snapshot(full, source["sha256"])
+        if not os.path.isfile(full):
+            raise SnapshotError(f"File not found: {full}")
+        df, _ = file_io.read_file(full, file_type=file_type, **options)
+        info = core_write(df, path)
+    except Exception as exc:
+        raise CoreOperationError("snapshot_failed", str(exc)) from exc
+    return {"sha256": info.sha256, "rows": info.rows, "columns": info.columns, "schema": info.schema}
+
+
+def verify_snapshot(path: str, sha256: str) -> Optional[str]:
+    """``None`` when the snapshot file exists and has the hash ``sha256``, else Core's message."""
+    from databroom.core.snapshots import SnapshotError
+    from databroom.core.snapshots import verify_snapshot as core_verify
+
+    try:
+        core_verify(path, sha256)
+    except SnapshotError as exc:
+        return str(exc)
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Pipelines (Core pipeline v2 documents)
 # ---------------------------------------------------------------------------
 
-def pipeline_document(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """A Core pipeline v2 document with the enabled ``steps`` (pipeline_io.build_document)."""
+def pipeline_document(steps: List[Dict[str, Any]],
+                      datasets: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """A Core pipeline v2 document with the enabled ``steps`` and the ``datasets`` they reference
+    (pipeline_io.build_document)."""
     from databroom.core import pipeline_io
 
-    return pipeline_io.build_document([step for step in steps if step.get("enabled", True)])
+    return pipeline_io.build_document([step for step in steps if step.get("enabled", True)], datasets)
+
+
+def read_pipeline_document(path: str) -> Dict[str, Any]:
+    """A pipeline file (v1 list or v2 document) as a v2 document: ``steps`` and ``datasets``."""
+    from databroom.core import pipeline_io
+
+    try:
+        return pipeline_io.load_pipeline_document(path)
+    except (OSError, UnicodeDecodeError, ValueError) as exc:  # PipelineFormatError is a ValueError
+        raise CoreOperationError("invalid_pipeline", str(exc)) from exc
 
 
 def read_pipeline(path: str) -> List[Dict[str, Any]]:
     """The steps of a pipeline file (v1 list or v2 document, migrated by Core)."""
-    from databroom.core import pipeline_io
-
-    try:
-        return pipeline_io.load_pipeline_document(path)["steps"]
-    except (OSError, UnicodeDecodeError, ValueError) as exc:  # PipelineFormatError is a ValueError
-        raise CoreOperationError("invalid_pipeline", str(exc)) from exc
+    return read_pipeline_document(path)["steps"]
 
 
 def run_pipeline(frame, steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
