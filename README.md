@@ -219,10 +219,11 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   - *Generation:* Core's `CodeGenerator` (`render_script`) turns the operations the state repeats (the frame's
     Core history: the enabled steps that ran, up to the viewed step) into a complete script in **Python
     (Databroom)** (default), **Python (pandas)**, **Python (polars)**, **R (tidyverse)** or **SQL Server
-    (T-SQL)**. The script reads the source by its absolute path, with the separator Core used, and the
+    (T-SQL)**. The script reads the source by its absolute path, as it was imported (separator, encoding and
+    Excel sheet; Core >= 0.9), and the
     snapshots its `join` / `concat` steps use by theirs. A step the language cannot express faithfully (for
     example `edit_cells` in T-SQL) becomes an explicit stop in the script and is listed; the script never does
-    something different. Read options the templates do not repeat (encoding, Excel sheet) are listed too. With a
+    something different. With Core 0.8 the encoding and the Excel sheet are not in the script and are listed. With a
     failing step the script covers the steps before it. The code is regenerated whenever the steps or the
     snapshots change.
   - *Code tab:* CodeMirror 6 editor (line numbers, undo, search with `Ctrl+F`, highlighting from the theme
