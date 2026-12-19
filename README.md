@@ -4,11 +4,14 @@ Local, modular workspace to explore, clean and transform data with
 [Databroom](https://github.com/onlozanoo/databroom). React + TypeScript + Vite frontend served by a local
 FastAPI backend that consumes Databroom Core through its public Python API.
 
-**Status:** **v0.3.0 — Advanced Editing** (step management, work from historical states, grid selection and
-keyboard, direct editing and paste, combine datasets with snapshots, project format v2). Not published on PyPI yet.
-**In development for v0.4.0 — Professional Workspace:** the **Código** module (generated scripts with the
-chosen step's lines marked, Jupyter notebooks, project scripts that run in their own process) and the module
-picker; see *Code module* below. Parity with the legacy Streamlit GUI:
+**Status:** **v0.4.0 — Professional Workspace (first part)**: the **Código** module (generated scripts in five
+languages with the chosen step's lines marked, Jupyter notebooks, project scripts that run in their own process,
+code of saved pipelines) and the module picker; see *Code module* below. Before it, v0.3.0 — Advanced Editing
+(step management, work from historical states, grid selection and keyboard, direct editing and paste, combine
+datasets with snapshots, project format v2). Not published on PyPI yet.
+*Released early (user decision 2026-12-19):* the other v0.4.0 roadmap items — session restore, cache, Schema
+and basic Profile, custom operations, the remaining preferences, pickle import and the final parity check — are
+planned for GUI 0.4.1 with Core 0.9.1. Parity with the legacy Streamlit GUI:
 [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -19,8 +22,11 @@ The planning documents (roadmap, design guide) live outside this repo in `../Bas
 | 0.1.x | `>=0.7,<0.8` |
 | 0.2.x | `>=0.7.1,<0.8` |
 | 0.3.x | `>=0.8,<0.9` |
+| 0.4.x | `>=0.9,<0.10` |
 
-GUI 0.3.x requires Core 0.8 (`history`, `check_steps`, `run_steps(start=, datasets=)`, `edit_cells`,
+GUI 0.4.x requires Core 0.9 (generated scripts that read the source like the GUI did, `CodeGenerator.step_spans`,
+`render_notebook`); the planning table allows `>=0.9,<1.0`, and the GUI keeps one Core minor line per GUI minor
+version, as before. The code features still detect what the installed Core offers. GUI 0.3.x requires Core 0.8 (`history`, `check_steps`, `run_steps(start=, datasets=)`, `edit_cells`,
 `snapshots`), as in the planning table. GUI 0.2.x needs Core 0.7.1 (form metadata, `row_local`,
 `execution.run_steps` / `preview_step`); the planning table targeted Core 0.8 for GUI 0.2, but Core 0.8.0 was
 held until all its *History & Execution* items were done, so 0.2.x stays on the 0.7 line (documented deviation).
@@ -211,7 +217,7 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   (`protected_file`). Data is written to a temporary file in the same folder first, so a failed export
   (`export_failed`) leaves any previous file untouched. Excel is the slowest writer (about 16 s for 48 614 rows
   × 24 columns, openpyxl); the others take well under a second for that size.
-- **Code module (0.4, in development):** code generation is its own module, **Código** (`/m/code`), next to
+- **Code module (0.4):** code generation is its own module, **Código** (`/m/code`), next to
   Data Cleaning (user decision 2026-12-18; `../Base READMEs/DESIGN_GUIDE.md` section 6 placed a code panel and a
   Code tab inside Data Cleaning: Data Cleaning has no code view and no link to the module, which is opened from
   the modules menu on the project already loaded). It works on the dataset active in the workspace.
@@ -382,7 +388,7 @@ cd frontend && npm run typecheck && npm test  # frontend (Vitest + Testing Libra
 ## Installation
 
 ```bash
-pip install databroom-gui      # once published; pulls databroom (Core) >=0.8,<0.9
+pip install databroom-gui      # once published; pulls databroom (Core) >=0.9,<0.10
 databroom-gui                  # starts the local server and opens http://127.0.0.1:8765/
 databroom-gui --port 9000 --no-browser
 ```
@@ -396,7 +402,7 @@ End users need only Python ≥ 3.10: the wheel ships the compiled frontend, Node
 ```
 
 The script fails when the wheel lacks `static/index.html` or any asset it references (a wheel built
-without the frontend would install a server with no UI). v0.1.0, v0.2.0 and v0.3.0 were verified by installing the Core and GUI
+without the frontend would install a server with no UI). v0.1.0, v0.2.0, v0.3.0 and v0.4.0 were verified by installing the Core and GUI
 wheels in a clean virtual environment (Python 3.12, no Node.js, no Streamlit) and importing, transforming,
 saving and reopening a project from the installed application. See `TESTING.md`.
 

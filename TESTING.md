@@ -96,7 +96,9 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
 
 ## 4. Recorrido manual sugerido
 
-1. Home → **Nuevo proyecto** → escribe un nombre → **Crear proyecto**: entras en Data Cleaning.
+1. Home → **Nuevo proyecto** → escribe un nombre → **Crear proyecto**: se abre *Elige un módulo* (0.4) con el
+   último módulo usado preseleccionado; elige **Data Cleaning** → **Abrir módulo**. `Esc` cierra la ventana y te
+   deja en Inicio con el proyecto cargado.
 2. Clic en el nombre del proyecto (barra superior) → renómbralo: aparece **● Sin guardar**.
 3. `Ctrl+S`: desaparece el indicador; revisa `project.broom.json` en la carpeta del proyecto.
 4. **Inicio** → el proyecto aparece en **Recientes**.
@@ -177,7 +179,23 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     paso anterior y exporta: el diálogo dice qué paso se exporta. El proyecto no queda *Sin guardar*.
 15. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
     reconstruye leyendo su origen y reaplicando sus pasos.
-16. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema e idioma español/inglés.
+16. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema, idioma español/inglés y (0.4) límite de tiempo de
+    los scripts (10 minutos por defecto).
+17. Módulo Código (0.4): con un dataset con pasos, abre **Código** en la barra superior (o Inicio → Módulos → **Abrir**
+    en la tarjeta *Código*). Columnas *Pasos | código | Vista previa*: elige otro lenguaje (pandas, polars, R, T-SQL); haz clic
+    en un paso: el código llega hasta ese paso, sus líneas quedan marcadas y la frase sobre el editor dice cuáles;
+    la vista previa muestra los datos de ese estado. Edita el código en el estado actual: aparece *Editado a mano…* y
+    **Regenerar** lo descarta. Data Cleaning no tiene vista de código ni enlace a este módulo.
+18. **Guardar como script…** → *En el proyecto*: aparece en *Scripts* y se abre en su pestaña; **Exportar
+    notebook…** escribe `<nombre>.ipynb` (no para T-SQL). Ábrelo en Jupyter: una celda por paso.
+19. Ejecutar (0.4): en la pestaña de un script Python, **Ejecutar**: la primera vez pide confirmar que confías en
+    el script (la casilla es obligatoria). La consola bajo las columnas muestra la salida y cómo terminó; la barra
+    de estado dice qué script se ejecuta. Prueba uno largo (`import time; time.sleep(60)`) y **Cancelar
+    ejecución**. Edita el archivo fuera de la app y ejecútalo otra vez: vuelve a pedir confirmación. Los scripts
+    de SQL Server no se ejecutan desde la app (lo dice la pestaña); los de R, solo con R instalado.
+20. Código de un pipeline (0.4): guarda los pasos de un dataset como pipeline *En el proyecto*, importa otro
+    dataset y, en Código, elige el pipeline en **Origen del código** y el dataset en **Aplicado a**: el código,
+    los pasos y la vista previa son los del pipeline aplicado al archivo de ese dataset; el dataset no cambia.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.
@@ -222,12 +240,12 @@ falla si el wheel no contiene `static/index.html` y los assets que referencia:
 .\.venv\Scripts\python tools\build_dist.py
 ```
 
-Para probarlo en un entorno limpio (sin Node ni código fuente), con el wheel de Core 0.7 construido desde
+Para probarlo en un entorno limpio (sin Node ni código fuente), con el wheel de Core 0.9 construido desde
 `../databroom_core` mientras no esté publicado en PyPI:
 
 ```powershell
 .\.venv\Scripts\python -m build --wheel --outdir $env:TEMP\databroom-wheels ..\databroom_core
 python -m venv $env:TEMP\databroom-clean
-& "$env:TEMP\databroom-clean\Scripts\python" -m pip install $env:TEMP\databroom-wheels\databroom-0.7.0-py3-none-any.whl (Get-ChildItem dist\*.whl).FullName
+& "$env:TEMP\databroom-clean\Scripts\python" -m pip install $env:TEMP\databroom-wheels\databroom-0.9.0-py3-none-any.whl (Get-ChildItem dist\*.whl).FullName
 & "$env:TEMP\databroom-clean\Scripts\databroom-gui"     # abre http://127.0.0.1:8765/
 ```

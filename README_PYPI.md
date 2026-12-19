@@ -13,7 +13,7 @@ databroom-gui --port 9000 --no-browser
 
 Python 3.10 or newer. The package ships the compiled web app: Node.js is not needed.
 
-## What you can do (0.3)
+## What you can do (0.4)
 
 - **Projects**: a folder with a `project.broom.json` manifest that keeps references and steps, never copies
   of your data (unless you choose to copy the files in). Quick sessions for one-off work.
@@ -31,20 +31,30 @@ Python 3.10 or newer. The package ships the compiled web app: Node.js is not nee
   SHA-256), with an *outdated* warning and an undoable update when its source changes.
 - **Pipelines**: save the steps as a Databroom pipeline (snapshots travel with it) and apply them to other
   data; export the result as CSV, Excel, JSON or Parquet.
+- **Code** (a module of its own): the script that rebuilds any dataset state in Python (Databroom, pandas,
+  polars), R or SQL Server, with the lines of the chosen step marked and a preview of the data at that step;
+  steps a language cannot express are listed, never rewritten. Edit it, copy it, save it as a project script
+  or export it as a Jupyter notebook. Generate the code of a saved pipeline applied to any dataset's source.
+- **Run scripts** of the project (Python, and R when Rscript is installed) as separate programs, after
+  confirming you trust them: their output in a console, a time limit, and Cancel.
+- Opening a project asks which module to open (Data Cleaning or Code).
 - Spanish and English, light and dark themes.
 
 ## Compatibility
 
 | databroom-gui | databroom (Core) |
 |---|---|
+| 0.4.x | `>=0.9,<0.10` |
 | 0.3.x | `>=0.8,<0.9` |
 
-GUI 0.3 writes projects in format v2 (projects from 0.1 / 0.2 open and are migrated).
+GUI 0.3 and later write projects in format v2 (projects from 0.1 / 0.2 open and are migrated).
 
 ## Privacy and security
 
 The server binds to `127.0.0.1` only, accepts loopback `Host` headers only (blocks DNS rebinding) and
-requires a custom header on every write, so other web pages cannot drive it. No telemetry.
+requires a custom header on every write, so other web pages cannot drive it. No telemetry. Project scripts run
+only after you confirm that you trust them on this computer; a project received from someone else carries no
+trust, and a script changed outside the app asks again.
 
 ## Links
 
