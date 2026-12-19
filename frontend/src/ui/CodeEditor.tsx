@@ -10,8 +10,18 @@ import {
 } from "@codemirror/language";
 import { r } from "@codemirror/legacy-modes/mode/r";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { Annotation, Compartment, EditorState, type Extension } from "@codemirror/state";
 import {
+  Annotation,
+  Compartment,
+  EditorState,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+  type Extension,
+} from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
   drawSelection,
   EditorView,
   highlightActiveLine,
@@ -53,6 +63,43 @@ const theme = EditorView.theme({
   },
   ".cm-selectionMatch": { backgroundColor: "color-mix(in srgb, var(--accent) 14%, transparent)" },
   ".cm-panels": { backgroundColor: "var(--surface-alt)", color: "var(--ink)" },
+  // lines of the chosen step: a tint and a bar on the left edge (not only a color)
+  ".cm-db-marked": {
+    backgroundColor: "color-mix(in srgb, var(--accent) 12%, transparent)",
+    boxShadow: "inset 3px 0 0 var(--accent)",
+  },
+});
+
+/** Lines to mark (1-based, inclusive). */
+export interface MarkedLines {
+  first: number;
+  last: number;
+}
+
+const setMarked = StateEffect.define<MarkedLines | null>();
+const markedLine = Decoration.line({ class: "cm-db-marked" });
+
+function markLines(state: EditorState, lines: MarkedLines | null): DecorationSet {
+  if (!lines) return Decoration.none;
+  const builder = new RangeSetBuilder<Decoration>();
+  for (let n = Math.max(1, lines.first); n <= Math.min(lines.last, state.doc.lines); n += 1) {
+    const line = state.doc.line(n);
+    builder.add(line.from, line.from, markedLine);
+  }
+  return builder.finish();
+}
+
+/** The marked lines: set by ``setMarked``, kept in place while the text is edited. */
+const marked = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    let next = value.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (effect.is(setMarked)) next = markLines(transaction.state, effect.value);
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
 });
 
 /** Marks the replacement of the document by a new ``value`` (not typed: ``onChange`` is not called). */
@@ -72,6 +119,8 @@ interface CodeEditorProps {
   readOnly?: boolean;
   /** Wrap long lines instead of scrolling sideways (narrow panels). */
   wrap?: boolean;
+  /** Lines to mark and scroll to (the code of a chosen step); null for none. */
+  mark?: MarkedLines | null;
   onChange?: (value: string) => void;
 }
 
@@ -79,7 +128,15 @@ interface CodeEditorProps {
  * CodeMirror 6 editor (user decision 2026-12-18). The text follows ``value``: when it changes from outside,
  * the document is replaced; typing calls ``onChange``. Tab is left to keyboard navigation (no focus trap).
  */
-export function CodeEditor({ value, language, label, readOnly = false, wrap = false, onChange }: CodeEditorProps) {
+export function CodeEditor({
+  value,
+  language,
+  label,
+  readOnly = false,
+  wrap = false,
+  mark = null,
+  onChange,
+}: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const changed = useRef(onChange);
@@ -108,6 +165,7 @@ export function CodeEditor({ value, language, label, readOnly = false, wrap = fa
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
           syntaxHighlighting(highlight),
           theme,
+          marked,
           wrap ? EditorView.lineWrapping : [],
           languageSlot.of(languageSupport(language)),
           accessSlot.of(access(readOnly)),
@@ -137,6 +195,20 @@ export function CodeEditor({ value, language, label, readOnly = false, wrap = fa
       annotations: external.of(true),
     });
   }, [value]);
+
+  // after the text effect above: the lines are those of the new text
+  const markFirst = mark?.first ?? null;
+  const markLast = mark?.last ?? null;
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor) return;
+    const lines = markFirst === null || markLast === null ? null : { first: markFirst, last: markLast };
+    const effects: StateEffect<unknown>[] = [setMarked.of(lines)];
+    if (lines && lines.first <= editor.state.doc.lines) {
+      effects.push(EditorView.scrollIntoView(editor.state.doc.line(lines.first).from, { y: "center" }));
+    }
+    editor.dispatch({ effects });
+  }, [value, markFirst, markLast]);
 
   useEffect(() => {
     view.current?.dispatch({ effects: compartments.current.language.reconfigure(languageSupport(language)) });

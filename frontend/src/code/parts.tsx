@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useOperations } from "../api/queries";
 import type { CodeLanguage, CodeLanguageId, DatasetEntry } from "../api/types";
 import { errorText } from "../i18n/errors";
-import { CodeEditor } from "../ui/CodeEditor";
+import { CodeEditor, type MarkedLines } from "../ui/CodeEditor";
 import styles from "./Code.module.css";
 import { useCodeWorkspace } from "./store";
 import type { DatasetCode } from "./useCode";
@@ -95,8 +95,10 @@ export function CodeNotices({ code, viewed }: { code: DatasetCode; viewed: numbe
   );
 }
 
-/** The generated code in the editor, or why there is none yet (loading, error, no steps). */
-export function CodeBody({ code, dataset, label }: { code: DatasetCode; dataset: DatasetEntry; label: string }) {
+/** The generated code in the editor, or why there is none yet (loading, error, no steps). ``mark``: lines to
+ *  highlight (the chosen step's). */
+export function CodeBody({ code, dataset, label, mark = null }: { code: DatasetCode; dataset: DatasetEntry;
+                                                                 label: string; mark?: MarkedLines | null }) {
   const { t } = useTranslation();
   const language = useCodeWorkspace((state) => state.language);
   if (code.error) {
@@ -122,6 +124,7 @@ export function CodeBody({ code, dataset, label }: { code: DatasetCode; dataset:
       language={language}
       label={label}
       readOnly={!code.editable}
+      mark={mark}
       onChange={code.editable ? code.edit : undefined}
     />
   );

@@ -1,13 +1,25 @@
-import { AlertTriangle, Copy, FileCode2, FileUp, PanelRightClose, PanelRightOpen, RotateCcw, Save, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Copy,
+  FileCode2,
+  FileUp,
+  NotebookPen,
+  PanelRightClose,
+  PanelRightOpen,
+  RotateCcw,
+  Save,
+  X,
+} from "lucide-react";
+import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useSaveScript } from "../../api/code";
 import { useActiveDataset, useDatasetIssue, useDatasetPreview } from "../../api/datasets";
 import { useOperations } from "../../api/queries";
-import type { CellValue, DatasetEntry, Step } from "../../api/types";
+import type { CellValue, DatasetEntry, GeneratedCode, Step } from "../../api/types";
 import { CodeBody, CodeNotices, LanguageSelect, useCopy } from "../../code/parts";
-import { SaveScriptDialog } from "../../code/SaveScriptDialog";
+import { ExportNotebookDialog, SaveScriptDialog } from "../../code/SaveScriptDialog";
 import { scriptTab, useCodeWorkspace, type CodeTabId, type OpenScript } from "../../code/store";
 import { useDatasetCode } from "../../code/useCode";
 import { errorText } from "../../i18n/errors";
@@ -141,17 +153,39 @@ function PreviewColumn({ dataset, at, onHide }: { dataset: DatasetEntry; at: num
   );
 }
 
+/**
+ * The lines of the chosen step (the last one of the state shown) and a sentence that says where they are.
+ * Nothing when the code shown is a hand-edited draft (its lines no longer follow the steps), on the source, or
+ * when Core does not report lines.
+ */
+function chosenStepLines(t: TFunction, dataset: DatasetEntry,
+                         at: number | null, generated: GeneratedCode | undefined, edited: boolean) {
+  const index = (at ?? dataset.steps.length) - 1;
+  if (!generated?.code || !generated.spans || edited || index < 0) return { mark: null, text: null };
+  if (generated.issue && index >= generated.issue.index) return { mark: null, text: null };  // notices say it
+  const step = index + 1;
+  const span = generated.spans.find((item) => item.index === index);
+  if (!span) {
+    const disabled = dataset.steps[index] && !dataset.steps[index].enabled;
+    return { mark: null, text: t(disabled ? "modules.code.stepDisabledNoLines" : "modules.code.stepNoLines", { step }) };
+  }
+  const key = span.first === span.last ? "modules.code.stepLine" : "modules.code.stepLines";
+  return { mark: { first: span.first, last: span.last }, text: t(key, { step, first: span.first, last: span.last }) };
+}
+
 /** Generated-code tab: the code of the state chosen in the steps column, editable on the current state. */
 function GeneratedView({ dataset, at }: { dataset: DatasetEntry; at: number | null }) {
   const { t } = useTranslation();
   const code = useDatasetCode(dataset, at);
-  const [saving, setSaving] = useState(false);
+  const [dialog, setDialog] = useState<"script" | "notebook" | null>(null);
   const { copied, copy } = useCopy();
   const generated = code.generated;
   const language = code.languages.find((item) => item.id === generated?.language);
   const label = generated
     ? t("code.editorLabel", { language: generated.label, dataset: dataset.name })
     : t("modules.code.title");
+  const lines = chosenStepLines(t, dataset, at, generated, Boolean(code.draft));
+  const notebook = Boolean(language?.notebook);
   return (
     <>
       <div className={styles.bar}>
@@ -170,7 +204,17 @@ function GeneratedView({ dataset, at }: { dataset: DatasetEntry; at: number | nu
           <Copy size={14} aria-hidden="true" />
           {t("code.copy")}
         </button>
-        <button type="button" className={buttons.primary} disabled={!code.text || !language} onClick={() => setSaving(true)}>
+        <button
+          type="button"
+          className={buttons.button}
+          disabled={!generated?.code || !language || !notebook}
+          title={language && !notebook ? t("code.notebookUnavailable", { language: language.label }) : undefined}
+          onClick={() => setDialog("notebook")}
+        >
+          <NotebookPen size={14} aria-hidden="true" />
+          {t("code.exportNotebook")}
+        </button>
+        <button type="button" className={buttons.primary} disabled={!code.text || !language} onClick={() => setDialog("script")}>
           <Save size={14} aria-hidden="true" />
           {t("code.saveScript")}
         </button>
@@ -182,16 +226,31 @@ function GeneratedView({ dataset, at }: { dataset: DatasetEntry; at: number | nu
         </p>
       )}
       <CodeNotices code={code} viewed={at} />
+      {lines.text && (
+        <p className={styles.stepLines} data-testid="step-lines">
+          {lines.mark && <span className={styles.stepLinesBar} aria-hidden="true" />}
+          {lines.text}
+        </p>
+      )}
       <div className={styles.editor}>
-        <CodeBody code={code} dataset={dataset} label={label} />
+        <CodeBody code={code} dataset={dataset} label={label} mark={lines.mark} />
       </div>
-      {saving && language && (
+      {dialog === "script" && language && (
         <SaveScriptDialog
           code={code.text}
           language={language}
           datasetId={dataset.id}
           defaultName={dataset.name}
-          onClose={() => setSaving(false)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === "notebook" && language && (
+        <ExportNotebookDialog
+          language={language}
+          datasetId={dataset.id}
+          at={at}
+          defaultName={dataset.name}
+          onClose={() => setDialog(null)}
         />
       )}
     </>

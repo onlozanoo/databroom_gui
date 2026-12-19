@@ -298,6 +298,15 @@ export interface CodeLanguage {
   id: CodeLanguageId;
   label: string;
   extension: string;
+  /** A Jupyter notebook can be written in it (Core 0.9; never T-SQL). */
+  notebook?: boolean;
+}
+
+/** Script lines (1-based, inclusive) written by the step at ``index`` (0-based position in the dataset's steps). */
+export interface CodeSpan {
+  index: number;
+  first: number;
+  last: number;
 }
 
 /** A step the language cannot express faithfully: the script stops there instead (1-based ``step``). */
@@ -325,4 +334,6 @@ export interface GeneratedCode {
   /** Read options of the source the script does not repeat. */
   notes: { code: "read_option"; option: string; value: string }[];
   issue: StepIssue | null;
+  /** Lines of each step that wrote code; null when the installed Core does not report them. */
+  spans?: CodeSpan[] | null;
 }

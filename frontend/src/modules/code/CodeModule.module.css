@@ -38,6 +38,25 @@
   line-height: 16px;
 }
 
+/* "Step 3: lines 85-86": the same bar as the marked lines in the editor */
+.stepLines {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.stepLinesBar {
+  flex: none;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
 .alert {
   margin: 0;
   color: var(--error);

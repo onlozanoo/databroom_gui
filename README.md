@@ -6,8 +6,8 @@ FastAPI backend that consumes Databroom Core through its public Python API.
 
 **Status:** **v0.3.0 — Advanced Editing** (step management, work from historical states, grid selection and
 keyboard, direct editing and paste, combine datasets with snapshots, project format v2). Not published on PyPI yet.
-**In development for v0.4.0 — Professional Workspace:** the **Código** module (generated scripts, project
-scripts) and the module picker; see *Code module* below. Parity with the legacy Streamlit GUI:
+**In development for v0.4.0 — Professional Workspace:** the **Código** module (generated scripts with the
+chosen step's lines marked, Jupyter notebooks, project scripts) and the module picker; see *Code module* below. Parity with the legacy Streamlit GUI:
 [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -230,6 +230,18 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
     listed; the script never does something different. With Core 0.8 the encoding and the Excel sheet are not
     in the script and are listed. With a failing step the script covers the steps before it. The code is
     regenerated whenever the steps or the snapshots change.
+  - *Step lines (Core >= 0.9):* the lines the chosen step wrote are marked in the editor (a tint and a bar on the
+    left edge) and scrolled into view, and a sentence says which they are (*Paso 3: líneas 85–86 del código*).
+    Core reports them per operation it ran (`CodeGenerator.step_spans`); the GUI gives each span the position of
+    its step in the history, so a disabled step marks nothing and says so. Nothing is marked on hand-edited
+    code, on the source, after a failing step, or with Core 0.8.
+  - *Notebooks (Core >= 0.9):* **Exportar notebook…** writes the code of the state shown as a Jupyter notebook
+    (`.ipynb`, Core `render_notebook`): a title, the setup cell (imports, helpers, reading the data), a heading
+    and a code cell per step and the summary. Python kernel for the Python languages, IRkernel for R; T-SQL has
+    none. It is made from the steps (hand edits are not included) and exported to the project's `scripts/`
+    folder (not added to the list) or to another folder, replacing a file only after confirming. Like the
+    `# Step N` comments of the scripts, its headings number the operations it contains: with a disabled step,
+    the history's step 3 can be the notebook's step 2.
   - *Editor:* CodeMirror 6 (line numbers, undo, search with `Ctrl+F`, highlighting from the theme tokens
     `--code-*`). On the current state the generated code can be edited: the edit is never synced back to the
     steps, is marked *Editado a mano* (or as outdated once the steps change) and lasts until the app is closed;
@@ -240,11 +252,11 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   - *Scripts:* while the Code module is open, a script of the *Scripts* section opens in its own tab (arrow keys
     move between tabs, a dot marks unsaved edits, **×** closes the tab) and is saved back to its file
     (**Guardar script**). In other modules the section only lists the scripts. **×** in the section takes a
-    script out of the list (the file is kept). Running scripts, notebook export and code from saved pipelines
-    come in the next v0.4.0 blocks.
+    script out of the list (the file is kept). Running scripts and code from saved pipelines come in the next
+    v0.4.0 blocks.
   - Verified: the pandas, polars and Databroom scripts of a history with a join through a snapshot, and of
     sources read with an encoding or from an Excel sheet, run on their own in a child process, give the same
-    data as the app (`tests/test_code.py`).
+    data as the app (`tests/test_code.py`); so do the cells of the exported notebooks run in order.
 - **Choosing a module (0.4):** opening, creating or continuing a project (and a quick session) shows the window
   **Elige un módulo**: the module last used with the project is preselected (`manifest.ui.active_module`, saved
   as UI state, which does not mark the project as changed), arrow keys move the choice and Enter or a double
@@ -286,8 +298,9 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `POST /api/pipelines` | save `{dataset_id, name, folder?, overwrite?}` as `<name>.json`: in the project's `pipelines/` (no `folder`) or exported; `file_exists` (409) unless `overwrite`; snapshots the steps use are copied to `<name>_snapshots/`; the response adds `written` (path) and `warnings` (`[{code: "snapshots", aliases} \| {code: "edit_cells", count}]`) |
 | `POST /api/pipelines/apply` | append `{dataset_id, pipeline_id \| path}` to the dataset, run on the full data, all or nothing (`pipeline_failed`, `invalid_pipeline`, `no_steps`); the pipeline's datasets become snapshots (`snapshot_conflict`, `snapshot_failed`) |
 | `POST /api/snapshots/{id}/update` · `/revert` · `DELETE /api/snapshots/{id}` | freeze the origin dataset's current state again (`origin_missing`, `input_failing`), undo the last update (`nothing_to_undo`), remove an unused snapshot (`snapshot_in_use` with `details.datasets`) |
-| `GET /api/code/languages` | code languages: Core target `id` (`broom`, `pandas`, `polars`, `r`, `tsql`), `label`, file `extension` |
-| `GET /api/datasets/{id}/code?language=broom&at=` | the script that rebuilds the current state (or the state after `at` steps) from its source: `code` (`""` with no step), `problems` `[{step, operation, reason}]` (steps the language cannot express: explicit stop), `notes` `[{code: "read_option", option, value}]`, `history_steps`, `issue`, `at`, `steps`, `label`, `extension`; `invalid_language` (400), `code_failed` (422) |
+| `GET /api/code/languages` | code languages: Core target `id` (`broom`, `pandas`, `polars`, `r`, `tsql`), `label`, file `extension`, `notebook` (a Jupyter notebook can be written: Core >= 0.9, not `tsql`) |
+| `GET /api/datasets/{id}/code?language=broom&at=` | the script that rebuilds the current state (or the state after `at` steps) from its source: `code` (`""` with no step), `problems` `[{step, operation, reason}]` (steps the language cannot express: explicit stop), `notes` `[{code: "read_option", option, value}]`, `history_steps`, `issue`, `at`, `steps`, `label`, `extension`, `spans` `[{index, first, last}]` (script lines of each step that wrote code, `index` = position in the dataset's steps; `null` before Core 0.9); `invalid_language` (400), `code_failed` (422) |
+| `POST /api/datasets/{id}/notebook` | write `{language, name, at?, folder?, overwrite?}` as a Jupyter notebook `<name>.ipynb` in the project's `scripts/` (not listed) or exported to `folder` → `{written}`; nothing in the project changes; `notebook_unavailable` / `invalid_language` (400), `not_found` (404), `file_exists` (409), `no_steps` / `code_failed` (422) |
 | `POST /api/scripts` · `GET` / `DELETE /api/scripts/{id}` | write `{name, language, code, dataset_id?, folder?, overwrite?}` as `<name><ext>` in the project's `scripts/` (listed) or exported (`file_exists` 409 unless `overwrite`; response adds `written`) · read a project script `{script, code}` · take it out of the list (file kept); `script_not_found` (404) |
 | `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |

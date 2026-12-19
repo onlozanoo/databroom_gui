@@ -204,3 +204,77 @@ describe("Scripts in the Code module", () => {
     expect(screen.getByText("Abre el módulo Código desde Módulos para editar los scripts.")).toBeInTheDocument();
   });
 });
+
+describe("Step lines and notebooks", () => {
+  const marked = () => Array.from(document.querySelectorAll(".cm-db-marked")).map((line) => line.textContent);
+
+  it("marks the code of the step chosen and says which lines it is", async () => {
+    const { user } = setup([
+      { id: "st_1", enabled: true, function: "clean_columns", args: [], kwargs: {} },
+      { id: "st_2", enabled: false, function: "remove_empty_rows", args: [], kwargs: {} },
+      { id: "st_3", enabled: true, function: "rename_columns", args: [], kwargs: {} },
+    ]);
+    // the current state: its last step is chosen
+    expect(await screen.findByText("Paso 3: línea 4 del código, marcada en el editor.")).toBeInTheDocument();
+    await waitFor(() => expect(marked()).toEqual(["df.rename_columns()"]));
+
+    await user.click(stepButtons()[1]);
+    expect(await screen.findByText("Paso 1: línea 3 del código, marcada en el editor.")).toBeInTheDocument();
+    await waitFor(() => expect(marked()).toEqual(["df.clean_columns()"]));
+
+    // a disabled step writes nothing: nothing is marked and the text says why
+    await user.click(stepButtons()[2]);
+    expect(await screen.findByText("El paso 2 está desactivado: no escribe código.")).toBeInTheDocument();
+    await waitFor(() => expect(marked()).toEqual([]));
+
+    await user.click(stepButtons()[0]);
+    await screen.findByText(/aún no tiene pasos/);
+    expect(screen.queryByTestId("step-lines")).not.toBeInTheDocument();
+
+    // hand edits: the lines no longer follow the steps
+    await user.click(stepButtons()[3]);
+    await screen.findByText("Paso 3: línea 4 del código, marcada en el editor.");
+    typeInEditor(/Script Python/, "print('hecho')\n");
+    expect(await screen.findByText(/Editado a mano/)).toBeInTheDocument();
+    expect(screen.queryByTestId("step-lines")).not.toBeInTheDocument();
+    expect(marked()).toEqual([]);
+  });
+
+  it("exports the state shown as a notebook, replacing a file only after confirming", async () => {
+    const { api, user } = setup();
+    await waitFor(() => expect(editorText(/Script Python/)).toContain("df.remove_empty_rows()"));
+    await user.click(stepButtons()[1]);
+    await screen.findByText("Paso 1: línea 3 del código, marcada en el editor.");
+
+    await user.click(screen.getByRole("button", { name: "Exportar notebook…" }));
+    let dialog = await screen.findByRole("dialog", { name: "Exportar como notebook de Jupyter" });
+    expect(within(dialog).getByText(/no incluye lo que edites a mano/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Nombre")).toHaveValue("ventas");
+    expect(within(dialog).getByText("Se guarda como <nombre>.ipynb.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Exportar" }));
+    expect(await within(dialog).findByText("Notebook exportado a:")).toBeInTheDocument();
+    expect(within(dialog).getByText(/\\scripts\\ventas\.ipynb$/)).toBeInTheDocument();
+    const exports = () => api.calls.filter((call) => call.url === "/api/datasets/ds_1/notebook");
+    expect(exports()[0].body).toEqual({ name: "ventas", language: "broom", at: 1 });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    // the same name again: confirm before replacing
+    await user.click(screen.getByRole("button", { name: "Exportar notebook…" }));
+    dialog = await screen.findByRole("dialog", { name: "Exportar como notebook de Jupyter" });
+    await user.click(within(dialog).getByRole("button", { name: "Exportar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/ventas\.ipynb ya existe/);
+    await user.click(within(dialog).getByRole("button", { name: "Reemplazar" }));
+    expect(await within(dialog).findByText("Notebook exportado a:")).toBeInTheDocument();
+    expect(exports()[2].body).toEqual({ name: "ventas", language: "broom", at: 1, overwrite: true });
+    // an export: the project's list of scripts does not change
+    expect(api.project!.manifest.scripts).toEqual([]);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await user.selectOptions(screen.getByLabelText("Lenguaje"), "tsql");
+    const button = screen.getByRole("button", { name: "Exportar notebook…" });
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(button).toHaveAttribute("title", "SQL Server (T-SQL) no tiene notebooks de Jupyter.");
+  });
+});

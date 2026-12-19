@@ -9,11 +9,11 @@ import type {
 type Steps = ProjectState["manifest"]["datasets"][0]["steps"];
 
 export const CODE_LANGUAGES: CodeLanguage[] = [
-  { id: "broom", label: "Python (Databroom)", extension: ".py" },
-  { id: "pandas", label: "Python (pandas)", extension: ".py" },
-  { id: "polars", label: "Python (polars)", extension: ".py" },
-  { id: "r", label: "R (tidyverse)", extension: ".R" },
-  { id: "tsql", label: "SQL Server (T-SQL)", extension: ".sql" },
+  { id: "broom", label: "Python (Databroom)", extension: ".py", notebook: true },
+  { id: "pandas", label: "Python (pandas)", extension: ".py", notebook: true },
+  { id: "polars", label: "Python (polars)", extension: ".py", notebook: true },
+  { id: "r", label: "R (tidyverse)", extension: ".R", notebook: true },
+  { id: "tsql", label: "SQL Server (T-SQL)", extension: ".sql", notebook: false },
 ];
 
 export const HEALTH = { status: "ok", gui_version: "0.1.0.dev0", core_version: "0.6.0", languages: { en: "English", es: "Español" } };
@@ -168,7 +168,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/code|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -207,11 +207,26 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           const code = ran.length
             ? [`${comment} Date: ${state.calls.length}`, `${comment} ${found.label}`, ...ran.map((step) => `df.${step.function}()`)].join("\n") + "\n"
             : "";
+          // step j of the ones that ran is on line 3 + j (after the two header lines)
+          const spans = ran.map((step, j) => ({ index: dataset.steps.indexOf(step), first: 3 + j, last: 3 + j }));
           return json({
             dataset_id: id, at: at !== null && at < dataset.steps.length ? at : null, steps: dataset.steps.length,
             history_steps: ran.length, language, label: found.label, extension: found.extension, code, problems,
-            notes: [], issue: state.issues[id] ?? null,
+            notes: [], issue: state.issues[id] ?? null, spans,
           });
+        }
+        if (route === "POST /notebook") {
+          // like the backend: an export to scripts/ (not listed) or another folder; T-SQL has none
+          const found = CODE_LANGUAGES.find((item) => item.id === body.language);
+          if (!found) return fail("invalid_language");
+          if (!found.notebook) return fail("notebook_unavailable");
+          const stem = String(body.name).replace(/\.ipynb$/, "");
+          const target = `${body.folder ?? `${state.project!.path}\\scripts`}\\${stem}.ipynb`;
+          if (target in state.scriptFiles && !body.overwrite) {
+            return json({ detail: { code: "file_exists", message: "exists", path: target } }, 409);
+          }
+          state.scriptFiles[target] = JSON.stringify({ language: found.id, at: body.at ?? null });
+          return json({ written: target });
         }
         if (route === "GET /rows") {
           const preview = state.previews[id];

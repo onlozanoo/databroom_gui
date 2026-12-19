@@ -56,6 +56,25 @@ export const useSaveScript = () =>
     sendJson<ProjectState & { written: string }>("POST", "/scripts", variables),
   );
 
+export interface ExportNotebookVariables {
+  datasetId: string;
+  language: CodeLanguageId;
+  /** The state after ``at`` steps; null = the current state. */
+  at: number | null;
+  name: string;
+  /** Export to this folder; omitted = the project's scripts/ folder (not listed: an export). */
+  folder?: string;
+  overwrite?: boolean;
+}
+
+/** Writes the dataset's code as a Jupyter notebook (a cell per step); ``written`` is the path of the file. */
+export function useExportNotebook() {
+  return useMutation({
+    mutationFn: ({ datasetId, ...body }: ExportNotebookVariables) =>
+      sendJson<{ written: string }>("POST", `/datasets/${encodeURIComponent(datasetId)}/notebook`, body),
+  });
+}
+
 /** Reads a script of the project (its entry and text). */
 export function useReadScript() {
   return useMutation({
