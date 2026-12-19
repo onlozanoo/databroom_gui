@@ -1162,7 +1162,7 @@ class ProjectSession:
             path = ds.source_path(self.folder, source) if source else None
             try:
                 data = core_adapter.generate_code(frame, language, str(path) if path else "",
-                                                  source.get("read_options") or {})
+                                                  source.get("read_options") or {}, source.get("file_type"))
             except CoreOperationError as exc:
                 status = 400 if exc.code == "invalid_language" else 422
                 raise ProjectError(exc.code, exc.message, status_code=status) from exc

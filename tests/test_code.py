@@ -1,5 +1,6 @@
 """GUI 0.4 (GUI-040-001): generated code of a dataset (Core CodeGenerator) and the project's scripts/."""
 
+import io
 import json
 import os
 import subprocess
@@ -132,12 +133,44 @@ def test_join_reads_the_snapshot(api, project, tmp_path):
                                   check_dtype=False)
 
 
-def test_read_options_the_script_does_not_repeat(api, project):
+def test_read_options_the_script_does_not_repeat(api, project, monkeypatch):
+    # Core 0.8 writes only the separator in scripts: the GUI names the other read options
+    from databroom_gui.services import core_adapter
+
+    monkeypatch.setattr(core_adapter, "_repeated_read_options", lambda: ("sep",))
     _, data = project
     dataset_id = import_file(api, data / "sales.csv", encoding="latin-1")
     apply(api, dataset_id, "remove_empty_rows")
     body = generate(api, dataset_id).json()
     assert body["notes"] == [{"code": "read_option", "option": "encoding", "value": "latin-1"}]
+
+
+LATIN = "Código;Ciudad\n1;Bogotá\n2;Medellín\n;\n3;Cúcuta\n"
+
+
+@pytest.mark.parametrize("language", ["broom", "pandas", "polars"])
+@pytest.mark.parametrize("kind", ["latin-1", "sheet"])
+def test_the_script_reads_the_source_like_the_gui(api, project, tmp_path, language, kind):
+    """CORE-090-001: the encoding and the Excel sheet chosen on import are in the script."""
+    _, data = project
+    if kind == "latin-1":
+        path = data / "ciudades.csv"
+        path.write_bytes(LATIN.encode("latin-1"))
+        dataset_id = import_file(api, path, encoding="latin-1")
+    else:
+        path = data / "ciudades.xlsx"
+        with pd.ExcelWriter(path) as writer:
+            pd.DataFrame({"x": [0]}).to_excel(writer, sheet_name="Portada", index=False)
+            pd.read_csv(io.StringIO(LATIN), sep=";").to_excel(writer, sheet_name="Datos", index=False)
+        dataset_id = import_file(api, path, sep=None, sheet="Datos")
+    apply(api, dataset_id, "clean_columns", remove_empty=False, snake_case=True, remove_accents=True)
+    apply(api, dataset_id, "remove_empty_rows")
+    body = generate(api, dataset_id, language).json()
+    assert body["notes"] == []
+    expected = gui_result(api, dataset_id, tmp_path)
+    result = run_script(body["code"], tmp_path)
+    assert list(result.columns) == list(expected.columns) == ["codigo", "ciudad"]
+    assert result["ciudad"].tolist() == expected["ciudad"].tolist() == ["Bogotá", "Medellín", "Cúcuta"]
 
 
 def test_invalid_requests(api, project):

@@ -583,7 +583,17 @@ def run_pipeline(frame, steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 CODE_LANGUAGES = {"broom": ".py", "pandas": ".py", "polars": ".py", "r": ".R", "tsql": ".sql"}
 
 #: Read options a generated script does not repeat (it reads the file with the default value).
-_UNREPRODUCED_OPTIONS = ("encoding", "sheet_name")
+#: Read options the import dialog can set.
+_READ_OPTIONS = ("sep", "encoding", "sheet_name")
+
+
+def _repeated_read_options() -> tuple:
+    """Read options the installed Core writes in generated scripts (Core 0.8 repeats only the separator)."""
+    try:
+        from databroom.generators.base import READ_OPTIONS
+    except ImportError:
+        return ("sep",)
+    return tuple(READ_OPTIONS)
 
 
 def code_languages() -> List[Dict[str, str]]:
@@ -592,14 +602,16 @@ def code_languages() -> List[Dict[str, str]]:
     return [{"id": key, "label": LANGUAGE_LABELS[key], "extension": ext} for key, ext in CODE_LANGUAGES.items()]
 
 
-def generate_code(frame, language: str, data_path: str, read_options: Dict[str, Any]) -> Dict[str, Any]:
+def generate_code(frame, language: str, data_path: str, read_options: Dict[str, Any],
+                  file_type: Optional[str] = None) -> Dict[str, Any]:
     """The complete script that rebuilds ``frame``'s state from its source file (Core ``CodeGenerator``).
 
     The script reads ``data_path`` and repeats the operations of the frame's history (the enabled steps it
     ran), with the named datasets those steps use. A step the language cannot express faithfully becomes an
     explicit stop in the script and is listed in ``problems`` (``{"step", "operation", "reason"}``, 1-based,
     Core's English reason); the script never does something different. ``notes`` names read options of the
-    source the script does not repeat; ``history_steps`` counts the operations it repeats. With no step,
+    source the installed Core cannot write in the script (separator, encoding and Excel sheet are repeated
+    since Core 0.9); ``history_steps`` counts the operations it repeats. With no step,
     ``code`` is ``""`` (Core needs a history)."""
     from databroom.generators.base import LANGUAGE_LABELS, CodeGenerator
 
@@ -619,16 +631,22 @@ def generate_code(frame, language: str, data_path: str, read_options: Dict[str, 
     datasets = {alias: sources[alias] for alias in used if alias in sources}
     report = frame.load_report
     csv_sep = read_options.get("sep") or (report.separator if report is not None else None)
+    repeated = _repeated_read_options()
+    options: Dict[str, Any] = {"csv_sep": csv_sep}
+    if "encoding" in repeated:  # Core >= 0.9: the script reads the file like the GUI did
+        options["source"] = {"file_type": file_type or (report.file_type if report is not None else None),
+                             "read_options": {key: read_options[key] for key in _READ_OPTIONS
+                                              if read_options.get(key) not in (None, "")}}
     generator = CodeGenerator(language)
     generator.load_history(history, datasets=datasets)
     try:
-        code = generator.render_script(data_filename=data_path, engine=frame.engine, strict=False, csv_sep=csv_sep)
+        code = generator.render_script(data_filename=data_path, engine=frame.engine, strict=False, **options)
     except Exception as exc:  # an operation the emitter cannot read (corrupt step), template errors
         raise CoreOperationError("code_failed", str(exc)) from exc
     problems = [{"step": index, "operation": operation, "reason": reason}
                 for index, operation, reason in generator.problems]
     notes = [{"code": "read_option", "option": key, "value": read_options[key]}
-             for key in _UNREPRODUCED_OPTIONS if read_options.get(key) not in (None, "")]
+             for key in _READ_OPTIONS if key not in repeated and read_options.get(key) not in (None, "")]
     return dict(base, code=code, problems=problems, notes=notes)
 
 
