@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from databroom_gui.projects.session import ProjectSession
-from databroom_gui.services import core_adapter
+from databroom_gui.services import core_adapter, script_runner
 
 router = APIRouter()
 
@@ -36,9 +36,9 @@ class NotebookBody(BaseModel):
 
 @router.get("/code/languages")
 def languages() -> List[Dict[str, Any]]:
-    """Languages code can be generated in: Core target id, label, script file extension and whether a
-    Jupyter notebook can be written in it."""
-    return core_adapter.code_languages()
+    """Languages code can be generated in: Core target id, label, script file extension, whether a Jupyter
+    notebook can be written in it and whether its scripts can run from the app (R: when Rscript is found)."""
+    return [dict(item, runnable=script_runner.runnable(item["extension"])) for item in core_adapter.code_languages()]
 
 
 @router.get("/datasets/{dataset_id}/code")

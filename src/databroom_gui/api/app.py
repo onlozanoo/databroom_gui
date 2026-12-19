@@ -9,10 +9,11 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from databroom_gui import __version__
-from databroom_gui.api.routes import code, datasets, fs, health, operations, pipelines, projects, snapshots
+from databroom_gui.api.routes import code, datasets, fs, health, operations, pipelines, projects, runs, snapshots
 from databroom_gui.api.security import LOOPBACK_HOSTS, LocalOnlyMiddleware
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.session import ProjectSession
+from databroom_gui.services.script_runner import ScriptRunner
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -24,17 +25,20 @@ _NOT_BUILT = """<!doctype html><html><body style="font-family:sans-serif;padding
 def create_app(static_dir: Optional[Path] = None, allowed_hosts: Iterable[str] = LOOPBACK_HOSTS) -> FastAPI:
     static_dir = STATIC_DIR if static_dir is None else static_dir
     session = ProjectSession()
+    runner = ScriptRunner()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         yield
+        runner.shutdown()  # scripts still running stop with the app
         session.close(discard=True)  # deletes the folder of an open quick session
 
     app = FastAPI(title="Databroom GUI", version=__version__, docs_url="/api/docs",
                   openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.session = session
+    app.state.runner = runner
     app.add_middleware(LocalOnlyMiddleware, allowed_hosts=allowed_hosts)
-    for module in (health, operations, projects, datasets, pipelines, snapshots, code, fs):
+    for module in (health, operations, projects, datasets, pipelines, snapshots, code, runs, fs):
         app.include_router(module.router, prefix="/api")
 
     @app.exception_handler(ProjectError)

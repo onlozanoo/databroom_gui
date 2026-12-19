@@ -14,8 +14,9 @@ from databroom_gui.projects import datasets as ds
 from databroom_gui.projects import manifest as mf
 from databroom_gui.projects import recent
 from databroom_gui.projects import snapshots as sn
+from databroom_gui.projects import trust
 from databroom_gui.projects.errors import ProjectError
-from databroom_gui.services import core_adapter
+from databroom_gui.services import core_adapter, script_runner
 from databroom_gui.services.core_adapter import CoreOperationError
 
 TEMP_PREFIX = "databroom-session-"
@@ -1228,6 +1229,10 @@ class ProjectSession:
         target = target_dir / f"{stem}{extension}"
         if target.exists() and not overwrite:
             raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
+        try:
+            before = trust.digest(target) if target.is_file() else None
+        except OSError:
+            before = None
         temporary = target_dir / f".{stem}.{mf.new_id('tmp')}{extension}"
         try:
             temporary.write_text(text, encoding="utf-8", newline="\n")
@@ -1235,6 +1240,7 @@ class ProjectSession:
         except OSError as exc:
             temporary.unlink(missing_ok=True)
             raise ProjectError("write_failed", f"Cannot write the file: {exc}", str(target)) from exc
+        trust.carry(target, before, trust.digest(target))  # an edit made in the app keeps a script trusted
         return target
 
     def _script_entry(self, script_id: str) -> Dict[str, Any]:
@@ -1287,6 +1293,31 @@ class ProjectSession:
             except (OSError, UnicodeDecodeError) as exc:
                 raise ProjectError("read_failed", f"Cannot read the script: {exc}", str(file), 422) from exc
             return {"script": dict(entry), "code": code}
+
+    def prepare_run(self, script_id: str, trust_sha256: Optional[str] = None) -> Dict[str, Path]:
+        """Where and how a project script runs: ``{"path", "cwd", "log_dir"}`` (the project folder is the working
+        folder; logs go to ``.databroom/logs/``).
+
+        A script runs only when this computer trusts its current content. Without that, ``untrusted`` (409)
+        gives the file's ``sha256``; sending it back as ``trust_sha256`` trusts that content (the user
+        confirmed). A file changed since then is ``untrusted`` again, so the confirmation is about the code
+        that runs."""
+        with self._lock:
+            entry = self._script_entry(script_id)
+            file = self.folder / entry["path"]
+            if not file.is_file():
+                raise ProjectError("not_found", "The script file was not found", str(file), 404)
+            script_runner.command_for(file)  # not_runnable / rscript_missing before asking for trust
+            try:
+                sha256 = trust.digest(file)
+            except OSError as exc:
+                raise ProjectError("read_failed", f"Cannot read the script: {exc}", str(file), 422) from exc
+            if not trust.is_trusted(file, sha256):
+                if trust_sha256 != sha256:
+                    raise ProjectError("untrusted", "Confirm that you trust the script before running it", str(file),
+                                       409, details={"sha256": sha256, "name": file.name})
+                trust.trust(file, sha256)
+            return {"path": file, "cwd": self.folder, "log_dir": self.folder / ".databroom" / "logs"}
 
     def remove_script(self, script_id: str) -> Dict[str, Any]:
         """Take a script out of the project's list. Its file stays in scripts/ (nothing is deleted)."""
