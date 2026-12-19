@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 
+import { limitText } from "../code/RunParts";
+import { RUN_TIMEOUTS, useCodeWorkspace } from "../code/store";
 import { isLanguage, LANGUAGES, setLanguage } from "../i18n";
 import { useTheme, type ThemePreference } from "../theme/theme";
 import styles from "./PreferencesControls.module.css";
@@ -10,11 +12,13 @@ const THEMES: { value: ThemePreference; key: string }[] = [
   { value: "system", key: "settings.themeSystem" },
 ];
 
-/** Theme and language as radio groups (Home > Settings). */
+/** Theme, language and the time limit of script runs as radio groups (Home > Settings). */
 export function PreferencesControls() {
   const { t, i18n } = useTranslation();
   const preference = useTheme((state) => state.preference);
   const setPreference = useTheme((state) => state.setPreference);
+  const runTimeout = useCodeWorkspace((state) => state.runTimeout);
+  const setRunTimeout = useCodeWorkspace((state) => state.setRunTimeout);
 
   return (
     <div className={styles.groups}>
@@ -45,6 +49,22 @@ export function PreferencesControls() {
               onChange={() => isLanguage(code) && setLanguage(code)}
             />
             {name}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className={styles.group}>
+        <legend className={styles.legend}>{t("runs.timeoutPreference")}</legend>
+        <p className={styles.hint}>{t("runs.timeoutHint")}</p>
+        {RUN_TIMEOUTS.map((seconds) => (
+          <label key={seconds} className={styles.option}>
+            <input
+              type="radio"
+              name="run-timeout"
+              value={seconds}
+              checked={runTimeout === seconds}
+              onChange={() => setRunTimeout(seconds)}
+            />
+            {limitText(t, seconds)}
           </label>
         ))}
       </fieldset>

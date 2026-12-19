@@ -28,3 +28,10 @@
 .option input {
   accent-color: var(--accent);
 }
+
+.hint {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}

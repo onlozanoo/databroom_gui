@@ -16,6 +16,16 @@ export const CODE_PREVIEW_KEY = "databroom.codePreview";
 export const CODE_PREVIEW_MIN_WIDTH = 1366;
 const LANGUAGES: CodeLanguageId[] = ["broom", "pandas", "polars", "r", "tsql"];
 
+export const RUN_TIMEOUT_KEY = "databroom.runTimeout";
+/** Time limits a script run can have, in seconds (a preference; 10 minutes by default). */
+export const RUN_TIMEOUTS = [60, 300, 600, 1800, 3600, 14400];
+export const DEFAULT_RUN_TIMEOUT = 600;
+
+function initialTimeout(): number {
+  const saved = Number(localStorage.getItem(RUN_TIMEOUT_KEY));
+  return RUN_TIMEOUTS.includes(saved) ? saved : DEFAULT_RUN_TIMEOUT;
+}
+
 function initialLanguage(): CodeLanguageId {
   const saved = localStorage.getItem(CODE_LANGUAGE_KEY) as CodeLanguageId | null;
   return saved && LANGUAGES.includes(saved) ? saved : "broom";
@@ -76,6 +86,14 @@ interface CodeWorkspaceState {
   /** Folder last used to export a script (this app session only). */
   scriptFolder: string | null;
   setScriptFolder: (path: string) => void;
+  /** Time limit of a script run in seconds (remembered on this computer). */
+  runTimeout: number;
+  setRunTimeout: (seconds: number) => void;
+  /** The run shown in the console of the Code module, and whether the console is open. */
+  consoleRun: string | null;
+  consoleOpen: boolean;
+  showRun: (runId: string) => void;
+  setConsoleOpen: (open: boolean) => void;
 }
 
 const updateScript = (scripts: OpenScript[], scriptId: string, change: Partial<OpenScript>) =>
@@ -126,4 +144,13 @@ export const useCodeWorkspace = create<CodeWorkspaceState>((set) => ({
   },
   scriptFolder: null,
   setScriptFolder: (scriptFolder) => set({ scriptFolder }),
+  runTimeout: initialTimeout(),
+  setRunTimeout: (runTimeout) => {
+    localStorage.setItem(RUN_TIMEOUT_KEY, String(runTimeout));
+    set({ runTimeout });
+  },
+  consoleRun: null,
+  consoleOpen: false,
+  showRun: (consoleRun) => set({ consoleRun, consoleOpen: true }),
+  setConsoleOpen: (consoleOpen) => set({ consoleOpen }),
 }));

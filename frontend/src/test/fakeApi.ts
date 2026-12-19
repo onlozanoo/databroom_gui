@@ -2,18 +2,18 @@ import { vi } from "vitest";
 
 import { OPERATIONS } from "./operations";
 import type {
-  CodeLanguage, CodeLanguageId,
+  CodeLanguage, CodeLanguageId, RunInfo,
   DatasetPreview, FolderListing, ProjectState, RecentProject, SnapshotStatus, StepIssue,
 } from "../api/types";
 
 type Steps = ProjectState["manifest"]["datasets"][0]["steps"];
 
 export const CODE_LANGUAGES: CodeLanguage[] = [
-  { id: "broom", label: "Python (Databroom)", extension: ".py", notebook: true },
-  { id: "pandas", label: "Python (pandas)", extension: ".py", notebook: true },
-  { id: "polars", label: "Python (polars)", extension: ".py", notebook: true },
-  { id: "r", label: "R (tidyverse)", extension: ".R", notebook: true },
-  { id: "tsql", label: "SQL Server (T-SQL)", extension: ".sql", notebook: false },
+  { id: "broom", label: "Python (Databroom)", extension: ".py", notebook: true, runnable: true },
+  { id: "pandas", label: "Python (pandas)", extension: ".py", notebook: true, runnable: true },
+  { id: "polars", label: "Python (polars)", extension: ".py", notebook: true, runnable: true },
+  { id: "r", label: "R (tidyverse)", extension: ".R", notebook: true, runnable: true },
+  { id: "tsql", label: "SQL Server (T-SQL)", extension: ".sql", notebook: false, runnable: false },
 ];
 
 export const HEALTH = { status: "ok", gui_version: "0.1.0.dev0", core_version: "0.6.0", languages: { en: "English", es: "Español" } };
@@ -78,6 +78,10 @@ interface FakeState {
   snapshotUndo: Record<string, number>;
   /** Text of the script files written (full path -> code). */
   scriptFiles: Record<string, string>;
+  /** Script runs, oldest first; tests move them along (status, output) by hand. */
+  runs: RunInfo[];
+  /** Trusted content per script path (the backend keeps it on the user's computer). */
+  trusted: Record<string, string>;
 }
 
 /** In-memory stand-in for the FastAPI backend, installed as global fetch. */
@@ -106,6 +110,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     snapshots: {},
     snapshotUndo: {},
     scriptFiles: {},
+    runs: [],
+    trusted: {},
     ...initial,
   };
   const counts = (stacks: Record<string, Steps[]>) =>
@@ -420,6 +426,45 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           state.project = { ...state.project!, dirty: true };
           return json(state.project);
         }
+      }
+      const runScript = path.match(/^\/api\/scripts\/([^/]+)\/run$/);
+      if (runScript && manifest && method === "POST") {
+        // like the backend: T-SQL cannot run; a script runs once its current text is trusted
+        const entry = manifest.scripts.find((item) => item.id === decodeURIComponent(runScript[1]));
+        if (!entry) return fail("script_not_found", 404);
+        const file = `${state.project!.path}\\${entry.path.replace("/", "\\")}`;
+        if (entry.path.endsWith(".sql")) return fail("not_runnable");
+        if (state.runs.some((run) => run.script_id === entry.id && run.status === "running")) {
+          return fail("already_running", 409);
+        }
+        const sha256 = `sha-${(state.scriptFiles[file] ?? "").length}-${entry.id}`;
+        if (state.trusted[file] !== sha256) {
+          if (body.trust_sha256 !== sha256) {
+            return json({ detail: { code: "untrusted", message: "untrusted", path: file,
+                                    details: { sha256, name: entry.path.split("/").pop() } } }, 409);
+          }
+          state.trusted[file] = sha256;
+        }
+        const run: RunInfo = {
+          id: `run_${state.runs.length + 1}`, script_id: entry.id ?? "", name: entry.path.split("/").pop()!, path: file,
+          log: `${state.project!.path}\\.databroom\\logs\\run_${state.runs.length + 1}.log`, status: "running",
+          exit_code: null, started_at: "2026-12-19T00:00:00+00:00", ended_at: null, timeout: body.timeout_seconds ?? 600,
+          elapsed: 0, output: "", truncated: false,
+        };
+        state.runs.push(run);
+        return json(run);
+      }
+      const runRoute = path.match(/^\/api\/runs\/([^/]+)(\/cancel)?$/);
+      if (runRoute) {
+        const run = state.runs.find((item) => item.id === decodeURIComponent(runRoute[1]));
+        if (!run) return fail("run_not_found", 404);
+        if (runRoute[2] && run.status === "running") {
+          Object.assign(run, { status: "cancelled", exit_code: 1, output: `${run.output}\n[databroom] Cancelled.\n` });
+        }
+        return json({ ...run });
+      }
+      if (method === "GET" && path === "/api/runs") {
+        return json([...state.runs].reverse().map((run) => ({ ...run, output: undefined, truncated: undefined })));
       }
       const scriptRoute = path.match(/^\/api\/scripts\/([^/]+)$/);
       if (scriptRoute && manifest) {

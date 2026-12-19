@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ProjectState } from "../../api/types";
-import { useCodeWorkspace } from "../../code/store";
+import { RUN_TIMEOUT_KEY, useCodeWorkspace } from "../../code/store";
 import i18n from "../../i18n";
 import { useProjectDialogs } from "../../projects/actions";
 import { installFakeApi, makePreview, makeProjectWithDataset } from "../../test/fakeApi";
@@ -25,6 +25,7 @@ beforeEach(async () => {
   useWorkspaceDialogs.setState({ dialog: null, importFolder: null });
   useCodeWorkspace.setState({
     language: "broom", drafts: {}, at: {}, scripts: [], active: "generated", previewOpen: true, scriptFolder: null,
+    runTimeout: 600, consoleRun: null, consoleOpen: false,
   });
 });
 
@@ -276,5 +277,121 @@ describe("Step lines and notebooks", () => {
     const button = screen.getByRole("button", { name: "Exportar notebook…" });
     await waitFor(() => expect(button).toBeDisabled());
     expect(button).toHaveAttribute("title", "SQL Server (T-SQL) no tiene notebooks de Jupyter.");
+  });
+});
+
+describe("Running scripts", () => {
+  const PROJECT = "C:\\Docs\\Databroom\\Ventas";
+
+  function setupScript(file = "limpieza.py", language: "pandas" | "tsql" = "pandas") {
+    const project = makeProjectWithDataset("Ventas", STEPS);
+    project.manifest.scripts = [{ id: "sc_1", name: "limpieza", path: `scripts/${file}`, language }];
+    const api = installFakeApi({
+      project,
+      previews: { ds_1: makePreview("ds_1") },
+      scriptFiles: { [`${PROJECT}\\scripts\\${file}`]: "print('hola')\n" },
+    });
+    const user = userEvent.setup();
+    renderAt("/m/code");
+    return { api, user };
+  }
+
+  async function openScript(user: ReturnType<typeof userEvent.setup>) {
+    const list = await screen.findByRole("list", { name: "Scripts" });
+    await user.click(within(list).getByRole("button", { name: "Abrir el script limpieza" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "limpieza" })).toHaveAttribute("aria-selected", "true"));
+  }
+
+  const runCalls = (api: ReturnType<typeof installFakeApi>) => api.calls.filter((call) => call.url === "/api/scripts/sc_1/run");
+  const statusBar = () => screen.getByTestId("running-scripts");
+
+  it("asks for trust before the first run, then shows the output and how it ended", async () => {
+    const { api, user } = setupScript();
+    await openScript(user);
+    expect(screen.getByText(/Se ejecuta como un programa aparte, en la carpeta del proyecto, con un límite de 10 minutos/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Ejecutar" }));
+    let dialog = await screen.findByRole("dialog", { name: "¿Ejecutar limpieza?" });
+    expect(within(dialog).getByText(`${PROJECT}\\scripts\\limpieza.py`)).toBeInTheDocument();
+    expect(within(dialog).getByText(/puede leer, cambiar o borrar archivos/)).toBeInTheDocument();
+    // nothing runs without the explicit confirmation
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(api.runs).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "Ejecutar" }));
+    dialog = await screen.findByRole("dialog", { name: "¿Ejecutar limpieza?" });
+    const confirm = within(dialog).getByRole("button", { name: "Ejecutar" });
+    expect(confirm).toBeDisabled();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Confío en este script" }));
+    await user.click(confirm);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(runCalls(api).at(-1)!.body).toEqual({ timeout_seconds: 600, trust_sha256: "sha-14-sc_1" });
+
+    const console = await screen.findByRole("region", { name: "Consola" });
+    expect(within(console).getByText("limpieza.py")).toBeInTheDocument();
+    expect(within(console).getByText("En ejecución · 0 s")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "En ejecución…" })).toBeDisabled();
+    await waitFor(() => expect(statusBar()).toHaveTextContent("Ejecutando limpieza.py"));
+
+    // the backend reports the end: the console follows it
+    Object.assign(api.runs[0], { status: "succeeded", exit_code: 0, output: "hola\n", elapsed: 1.2 });
+    expect(await within(console).findByText("Terminó bien · 1,2 s", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(within(console).getByRole("log", { name: "Salida de limpieza.py" })).toHaveTextContent("hola");
+    expect(within(console).getByText(/Registro completo: .*run_1\.log/)).toBeInTheDocument();
+    await waitFor(() => expect(statusBar()).toHaveTextContent(""), { timeout: 3000 });
+
+    // trusted now: the next run starts at once
+    await user.click(screen.getByRole("button", { name: "Ejecutar" }));
+    await waitFor(() => expect(api.runs).toHaveLength(2));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(runCalls(api).at(-1)!.body).toEqual({ timeout_seconds: 600 });
+  });
+
+  it("saves the edits before running, uses the time limit preference and cancels", async () => {
+    localStorage.setItem(RUN_TIMEOUT_KEY, "60");
+    useCodeWorkspace.setState({ runTimeout: 60 });
+    const { api, user } = setupScript();
+    await openScript(user);
+    typeInEditor("Script scripts/limpieza.py", "print('más')\n");
+    await user.click(await screen.findByRole("button", { name: "Guardar y ejecutar" }));
+    const dialog = await screen.findByRole("dialog", { name: "¿Ejecutar limpieza?" });
+    const saved = api.calls.find((call) => call.url === "/api/scripts")!.body as Record<string, unknown>;
+    expect(saved.code).toBe("print('hola')\nprint('más')\n");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Confío en este script" }));
+    await user.click(within(dialog).getByRole("button", { name: "Ejecutar" }));
+    await waitFor(() => expect(api.runs).toHaveLength(1));
+    expect(runCalls(api).at(-1)!.body).toMatchObject({ timeout_seconds: 60 });
+    expect(screen.getByText(/con un límite de 1 minuto/)).toBeInTheDocument();
+
+    const console = await screen.findByRole("region", { name: "Consola" });
+    await user.click(within(console).getByRole("button", { name: "Cancelar ejecución" }));
+    expect(await within(console).findByText(/^Cancelado ·/)).toBeInTheDocument();
+    expect(within(console).getByRole("log")).toHaveTextContent("[databroom] Cancelled.");
+    expect(within(console).queryByRole("button", { name: "Cancelar ejecución" })).not.toBeInTheDocument();
+
+    // folded, the console still says how the run ended
+    await user.click(within(console).getByRole("button", { name: "Ocultar consola" }));
+    expect(screen.queryByRole("region", { name: "Consola" })).not.toBeInTheDocument();
+    expect(screen.getByText(/^Cancelado ·/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mostrar consola" }));
+    expect(screen.getByRole("region", { name: "Consola" })).toBeInTheDocument();
+  });
+
+  it("says why a SQL Server script cannot run", async () => {
+    const { user } = setupScript("consulta.sql", "tsql");
+    await openScript(user);
+    expect(screen.getByRole("button", { name: "Ejecutar" })).toBeDisabled();
+    expect(screen.getByText("Los scripts de SQL Server se ejecutan en SQL Server, no desde la app.")).toBeInTheDocument();
+  });
+
+  it("sets the time limit in Home > Settings", async () => {
+    installFakeApi();
+    const user = userEvent.setup();
+    renderAt("/settings");
+    const group = await screen.findByRole("group", { name: "Límite de tiempo de los scripts" });
+    expect(within(group).getByRole("radio", { name: "10 minutos" })).toBeChecked();
+    await user.click(within(group).getByRole("radio", { name: "1 hora" }));
+    expect(localStorage.getItem(RUN_TIMEOUT_KEY)).toBe("3600");
+    expect(useCodeWorkspace.getState().runTimeout).toBe(3600);
   });
 });

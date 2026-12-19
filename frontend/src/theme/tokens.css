@@ -70,4 +70,5 @@
   /* Code module columns (GUI-040-003): steps | code | preview */
   --code-steps-width: 240px;
   --code-preview-width: minmax(260px, 30%);
+  --code-console-height: 220px;
 }

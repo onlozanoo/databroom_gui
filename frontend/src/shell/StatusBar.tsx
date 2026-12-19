@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { useActiveDataset, useDatasetPreview } from "../api/datasets";
 import { useHealth } from "../api/queries";
+import { useRuns } from "../api/runs";
 import { useViewedStep } from "../modules/data-cleaning/history";
 import styles from "./StatusBar.module.css";
 
@@ -14,6 +15,7 @@ export function StatusBar() {
   const none = t("status.none");
   const data = preview.data?.dataset_id === dataset?.id ? preview.data : undefined;
   const number = new Intl.NumberFormat(i18n.language);
+  const running = useRuns().data?.filter((run) => run.status === "running") ?? [];
 
   let connection;
   if (health.isPending) {
@@ -46,6 +48,16 @@ export function StatusBar() {
       </span>
       <span className={styles.item}>
         {t("status.columns")}: {data ? number.format(data.total_columns) : none}
+      </span>
+      <span role="status" className={styles.item} data-testid="running-scripts">
+        {running.length > 0 && (
+          <>
+            <LoaderCircle size={14} aria-hidden="true" />
+            {running.length === 1
+              ? t("runs.statusOne", { name: running[0].name })
+              : t("runs.statusMany", { count: running.length })}
+          </>
+        )}
       </span>
       <span className={styles.spacer} />
       {health.data && (

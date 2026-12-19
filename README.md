@@ -7,7 +7,8 @@ FastAPI backend that consumes Databroom Core through its public Python API.
 **Status:** **v0.3.0 — Advanced Editing** (step management, work from historical states, grid selection and
 keyboard, direct editing and paste, combine datasets with snapshots, project format v2). Not published on PyPI yet.
 **In development for v0.4.0 — Professional Workspace:** the **Código** module (generated scripts with the
-chosen step's lines marked, Jupyter notebooks, project scripts) and the module picker; see *Code module* below. Parity with the legacy Streamlit GUI:
+chosen step's lines marked, Jupyter notebooks, project scripts that run in their own process) and the module
+picker; see *Code module* below. Parity with the legacy Streamlit GUI:
 [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -252,8 +253,22 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   - *Scripts:* while the Code module is open, a script of the *Scripts* section opens in its own tab (arrow keys
     move between tabs, a dot marks unsaved edits, **×** closes the tab) and is saved back to its file
     (**Guardar script**). In other modules the section only lists the scripts. **×** in the section takes a
-    script out of the list (the file is kept). Running scripts and code from saved pipelines come in the next
-    v0.4.0 blocks.
+    script out of the list (the file is kept). Code from saved pipelines comes in the next v0.4.0 block.
+  - *Running scripts (user decision 2026-12-18):* **Ejecutar** in a script tab runs the saved file (**Guardar y
+    ejecutar** saves the edits first) as a program of its own — the app's Python for `.py`, `Rscript` for `.R`
+    (when R is installed; `DATABROOM_RSCRIPT` points to it), never inside the server — in the project folder,
+    with a time limit (10 minutes by default; *Inicio > Ajustes*). SQL Server scripts do not run from the app.
+    - *Trust:* the first run of a script on a computer asks for confirmation (path, what a script can do, a
+      required "Confío en este script" box). The answer is kept on this computer, in the user config folder
+      (`trusted_scripts.json`: absolute path → SHA-256 of the content), never in the project, so a project
+      received from someone else carries no trust and a file changed outside the app asks again. Saving a
+      trusted script from the app's editor keeps it trusted. (The approved plan placed `trusted_sha256` in the
+      manifest; it moved to the user's computer for that reason.)
+    - *Console:* below the columns, the output (stdout and stderr in order, the last 100 000 characters; the
+      whole output is in `.databroom/logs/<run>.log`), how the run ended (finished, failed with its exit code,
+      cancelled, stopped by the time limit) and **Cancelar ejecución**, which kills the script and every process
+      it started. The status bar says which scripts are running. Closing the app stops them; up to four run at
+      a time, one per script.
   - Verified: the pandas, polars and Databroom scripts of a history with a join through a snapshot, and of
     sources read with an encoding or from an Excel sheet, run on their own in a child process, give the same
     data as the app (`tests/test_code.py`); so do the cells of the exported notebooks run in order.
@@ -298,8 +313,10 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `POST /api/pipelines` | save `{dataset_id, name, folder?, overwrite?}` as `<name>.json`: in the project's `pipelines/` (no `folder`) or exported; `file_exists` (409) unless `overwrite`; snapshots the steps use are copied to `<name>_snapshots/`; the response adds `written` (path) and `warnings` (`[{code: "snapshots", aliases} \| {code: "edit_cells", count}]`) |
 | `POST /api/pipelines/apply` | append `{dataset_id, pipeline_id \| path}` to the dataset, run on the full data, all or nothing (`pipeline_failed`, `invalid_pipeline`, `no_steps`); the pipeline's datasets become snapshots (`snapshot_conflict`, `snapshot_failed`) |
 | `POST /api/snapshots/{id}/update` · `/revert` · `DELETE /api/snapshots/{id}` | freeze the origin dataset's current state again (`origin_missing`, `input_failing`), undo the last update (`nothing_to_undo`), remove an unused snapshot (`snapshot_in_use` with `details.datasets`) |
-| `GET /api/code/languages` | code languages: Core target `id` (`broom`, `pandas`, `polars`, `r`, `tsql`), `label`, file `extension`, `notebook` (a Jupyter notebook can be written: Core >= 0.9, not `tsql`) |
+| `GET /api/code/languages` | code languages: Core target `id` (`broom`, `pandas`, `polars`, `r`, `tsql`), `label`, file `extension`, `notebook` (a Jupyter notebook can be written: Core >= 0.9, not `tsql`), `runnable` (its scripts can run from the app: Python, R with Rscript) |
 | `GET /api/datasets/{id}/code?language=broom&at=` | the script that rebuilds the current state (or the state after `at` steps) from its source: `code` (`""` with no step), `problems` `[{step, operation, reason}]` (steps the language cannot express: explicit stop), `notes` `[{code: "read_option", option, value}]`, `history_steps`, `issue`, `at`, `steps`, `label`, `extension`, `spans` `[{index, first, last}]` (script lines of each step that wrote code, `index` = position in the dataset's steps; `null` before Core 0.9); `invalid_language` (400), `code_failed` (422) |
+| `POST /api/scripts/{id}/run` | run a project script in a child process `{timeout_seconds? (1–86400, default 600), trust_sha256?}` → the run; `untrusted` (409, `details.sha256`: send it back as `trust_sha256` once the user confirms), `not_runnable` (400), `rscript_missing` / `already_running` / `too_many_runs` (409), `not_found` (404) |
+| `GET /api/runs` · `GET /api/runs/{id}` · `POST /api/runs/{id}/cancel` | runs of the app session, newest first `[{id, script_id, name, path, log, status, exit_code, started_at, ended_at, timeout, elapsed}]` (`status`: `running`, `succeeded`, `failed`, `cancelled`, `timed_out`) · one run with `output` (the last part) and `truncated` · stop it and what it started; `run_not_found` (404) |
 | `POST /api/datasets/{id}/notebook` | write `{language, name, at?, folder?, overwrite?}` as a Jupyter notebook `<name>.ipynb` in the project's `scripts/` (not listed) or exported to `folder` → `{written}`; nothing in the project changes; `notebook_unavailable` / `invalid_language` (400), `not_found` (404), `file_exists` (409), `no_steps` / `code_failed` (422) |
 | `POST /api/scripts` · `GET` / `DELETE /api/scripts/{id}` | write `{name, language, code, dataset_id?, folder?, overwrite?}` as `<name><ext>` in the project's `scripts/` (listed) or exported (`file_exists` 409 unless `overwrite`; response adds `written`) · read a project script `{script, code}` · take it out of the list (file kept); `script_not_found` (404) |
 | `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |

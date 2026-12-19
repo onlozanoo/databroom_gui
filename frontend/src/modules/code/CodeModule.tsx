@@ -4,21 +4,28 @@ import {
   FileCode2,
   FileUp,
   NotebookPen,
+  PanelBottomClose,
   PanelRightClose,
   PanelRightOpen,
+  Play,
   RotateCcw,
   Save,
+  Square,
+  SquareTerminal,
   X,
 } from "lucide-react";
 import type { TFunction } from "i18next";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useSaveScript } from "../../api/code";
+import { ApiError } from "../../api/client";
+import { useCodeLanguages, useSaveScript } from "../../api/code";
 import { useActiveDataset, useDatasetIssue, useDatasetPreview } from "../../api/datasets";
 import { useOperations } from "../../api/queries";
+import { useCancelRun, useRun, useRunScript, useRuns } from "../../api/runs";
 import type { CellValue, DatasetEntry, GeneratedCode, Step } from "../../api/types";
 import { CodeBody, CodeNotices, LanguageSelect, useCopy } from "../../code/parts";
+import { limitText, RunStatusText, TrustDialog } from "../../code/RunParts";
 import { ExportNotebookDialog, SaveScriptDialog } from "../../code/SaveScriptDialog";
 import { scriptTab, useCodeWorkspace, type CodeTabId, type OpenScript } from "../../code/store";
 import { useDatasetCode } from "../../code/useCode";
@@ -257,21 +264,52 @@ function GeneratedView({ dataset, at }: { dataset: DatasetEntry; at: number | nu
   );
 }
 
-/** A project script in its tab: edited and saved back to its file. */
+/** A project script in its tab: edited, saved back to its file and run in its own process. */
 function ScriptView({ script }: { script: OpenScript }) {
   const { t } = useTranslation();
   const editScript = useCodeWorkspace((state) => state.editScript);
   const scriptSaved = useCodeWorkspace((state) => state.scriptSaved);
+  const runTimeout = useCodeWorkspace((state) => state.runTimeout);
+  const showRun = useCodeWorkspace((state) => state.showRun);
   const save = useSaveScript();
+  const runScript = useRunScript();
+  const runs = useRuns();
+  const languages = useCodeLanguages();
   const { copied, copy } = useCopy();
+  const [trustAsked, setTrustAsked] = useState<{ sha256: string; path: string } | null>(null);
   const dirty = script.code !== script.saved;
+  const language = languages.data?.find((item) => item.id === script.language);
+  const runnable = Boolean(language?.runnable);
+  const running = Boolean(runs.data?.some((run) => run.script_id === script.id && run.status === "running"));
 
+  /** Saves the edits; false when the file could not be written (the error is shown). */
   const submit = async () => {
     try {
       await save.mutateAsync({ name: script.name, language: script.language, code: script.code, overwrite: true });
       scriptSaved(script.id, script.code);
+      return true;
     } catch {
-      // shown below
+      return false; // shown below
+    }
+  };
+
+  /** Runs the saved file (saving the edits first); a script not trusted yet asks for confirmation. */
+  const execute = async (trustSha256?: string) => {
+    if (dirty && !(await submit())) return;
+    try {
+      const run = await runScript.mutateAsync({
+        scriptId: script.id,
+        timeout_seconds: runTimeout,
+        ...(trustSha256 ? { trust_sha256: trustSha256 } : {}),
+      });
+      setTrustAsked(null);
+      showRun(run.id);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "untrusted") {
+        setTrustAsked({ sha256: String(error.details?.sha256 ?? ""), path: error.path ?? script.path });
+      } else {
+        setTrustAsked(null);
+      }
     }
   };
 
@@ -286,14 +324,32 @@ function ScriptView({ script }: { script: OpenScript }) {
           <Copy size={14} aria-hidden="true" />
           {t("code.copy")}
         </button>
-        <button type="button" className={buttons.primary} disabled={!dirty || save.isPending} onClick={() => void submit()}>
+        <button type="button" className={buttons.button} disabled={!dirty || save.isPending} onClick={() => void submit()}>
           <Save size={14} aria-hidden="true" />
           {t("code.saveScriptFile")}
         </button>
+        <button
+          type="button"
+          className={buttons.primary}
+          disabled={!runnable || running || runScript.isPending || save.isPending}
+          onClick={() => void execute()}
+        >
+          <Play size={14} aria-hidden="true" />
+          {running ? t("runs.running") : dirty ? t("runs.saveAndRun") : t("runs.run")}
+        </button>
       </div>
+      {language && !runnable && (
+        <p className={styles.muted}>{t(script.language === "r" ? "runs.rMissing" : "runs.notRunnable")}</p>
+      )}
+      {runnable && <p className={styles.muted}>{t("runs.where", { limit: limitText(t, runTimeout) })}</p>}
       {save.isError && (
         <p role="alert" className={styles.alert}>
           {errorText(t, save.error)}
+        </p>
+      )}
+      {runScript.isError && !(runScript.error instanceof ApiError && runScript.error.code === "untrusted") && (
+        <p role="alert" className={styles.alert}>
+          {errorText(t, runScript.error)}
         </p>
       )}
       {copied && (
@@ -309,7 +365,105 @@ function ScriptView({ script }: { script: OpenScript }) {
           onChange={(code) => editScript(script.id, code)}
         />
       </div>
+      {trustAsked && (
+        <TrustDialog
+          name={script.name}
+          path={trustAsked.path}
+          pending={runScript.isPending}
+          onCancel={() => setTrustAsked(null)}
+          onConfirm={() => void execute(trustAsked.sha256)}
+        />
+      )}
     </>
+  );
+}
+
+/**
+ * Console of the Code module: the output of the last run started here (polled while it runs), how it ended,
+ * Cancel while it runs. Folded to a bar it still says how the run is going.
+ */
+function ConsoleDrawer() {
+  const { t } = useTranslation();
+  const runId = useCodeWorkspace((state) => state.consoleRun);
+  const open = useCodeWorkspace((state) => state.consoleOpen);
+  const setConsoleOpen = useCodeWorkspace((state) => state.setConsoleOpen);
+  const run = useRun(runId).data;
+  const cancel = useCancelRun();
+  const output = useRef<HTMLPreElement>(null);
+  // follow the newest output unless the user scrolled up to read (then stay there)
+  const follow = useRef(true);
+  const text = run?.output ?? "";
+  const status = run?.status;
+
+  useEffect(() => {
+    follow.current = true; // another run: start at its end
+  }, [runId]);
+
+  useEffect(() => {
+    const element = output.current;
+    if (element && follow.current) element.scrollTop = element.scrollHeight;
+  }, [text, status, open]);
+
+  if (!runId || !run) return null;
+  if (!open) {
+    return (
+      <div className={styles.consoleBar}>
+        <button type="button" className={styles.toggle} onClick={() => setConsoleOpen(true)}>
+          <SquareTerminal size={14} aria-hidden="true" />
+          {t("runs.showConsole")}
+        </button>
+        <span className={styles.consoleName}>{run.name}</span>
+        <RunStatusText run={run} />
+      </div>
+    );
+  }
+  const running = run.status === "running";
+  return (
+    <section className={styles.console} aria-labelledby="code-console-title">
+      <div className={styles.consoleHeader}>
+        <h2 id="code-console-title" className={styles.columnTitle}>
+          {t("runs.console")}
+        </h2>
+        <span className={styles.consoleName}>{run.name}</span>
+        <RunStatusText run={run} />
+        <span className={styles.spacer} />
+        {running && (
+          <button
+            type="button"
+            className={buttons.danger}
+            disabled={cancel.isPending}
+            onClick={() => cancel.mutate(run.id)}
+          >
+            <Square size={14} aria-hidden="true" />
+            {t("runs.cancel")}
+          </button>
+        )}
+        <button
+          type="button"
+          className={buttons.icon}
+          aria-label={t("runs.hideConsole")}
+          title={t("runs.hideConsole")}
+          onClick={() => setConsoleOpen(false)}
+        >
+          <PanelBottomClose size={14} aria-hidden="true" />
+        </button>
+      </div>
+      {run.truncated && <p className={styles.muted}>{t("runs.truncated", { log: run.log })}</p>}
+      <pre
+        ref={output}
+        className={styles.consoleOutput}
+        role="log"
+        aria-label={t("runs.outputOf", { name: run.name })}
+        tabIndex={0}
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
+        }}
+      >
+        {text || t("runs.noOutput")}
+      </pre>
+      {!running && <p className={`${styles.muted} ${styles.consoleLog}`}>{t("runs.log", { log: run.log })}</p>}
+    </section>
   );
 }
 
@@ -432,6 +586,7 @@ export function CodeModule() {
         </div>
         {previewOpen && <PreviewColumn dataset={dataset} at={at} onHide={() => setPreviewOpen(false)} />}
       </div>
+      <ConsoleDrawer />
     </div>
   );
 }

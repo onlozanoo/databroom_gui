@@ -300,6 +300,32 @@ export interface CodeLanguage {
   extension: string;
   /** A Jupyter notebook can be written in it (Core 0.9; never T-SQL). */
   notebook?: boolean;
+  /** Its scripts can run from the app (Python always; R when Rscript is found; never T-SQL). */
+  runnable?: boolean;
+}
+
+export type RunStatus = "running" | "succeeded" | "failed" | "cancelled" | "timed_out";
+
+/** A script run in a child process (GET /runs, GET /runs/{id}). */
+export interface RunInfo {
+  id: string;
+  script_id: string;
+  /** File name and full path of the script. */
+  name: string;
+  path: string;
+  /** Log file with the whole output. */
+  log: string;
+  status: RunStatus;
+  exit_code: number | null;
+  started_at: string;
+  ended_at: string | null;
+  /** Time limit in seconds. */
+  timeout: number;
+  /** Seconds since it started (until it ended). */
+  elapsed: number;
+  /** The last part of the output (GET /runs/{id} only); ``truncated``: older output is only in the log. */
+  output?: string;
+  truncated?: boolean;
 }
 
 /** Script lines (1-based, inclusive) written by the step at ``index`` (0-based position in the dataset's steps). */
