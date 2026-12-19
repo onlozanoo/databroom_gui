@@ -70,6 +70,8 @@ class ProjectSession:
         self._redo: Dict[str, List[List[Dict[str, Any]]]] = {}
         # The one earlier state being viewed: (dataset id, steps it was built from) -> frame
         self._view: Optional[Tuple[str, str, Any]] = None
+        # The one pipeline result shown in the Code module: (what it was built from, frame, issue)
+        self._pipeline_view: Optional[Tuple[str, Any, Optional[Dict[str, Any]]]] = None
         # Snapshots: earlier versions of updated snapshots (snapshot id -> entries), to undo an update
         self._snapshot_undo: Dict[str, List[Dict[str, Any]]] = {}
         # Snapshot files written by this session and files no longer referenced (relative paths): deleted
@@ -124,6 +126,7 @@ class ProjectSession:
         self._undo = {}
         self._redo = {}
         self._view = None
+        self._pipeline_view = None
         self._snapshot_undo = {}
         self._created = set()
         self._orphans = set()
@@ -1204,6 +1207,114 @@ class ProjectSession:
                 text = core_adapter.generate_notebook(frame, language, str(path) if path else "",
                                                       source.get("read_options") or {}, source.get("file_type"),
                                                       title=dataset.get("name"))
+            except CoreOperationError as exc:
+                status = 400 if exc.code in ("invalid_language", "notebook_unavailable") else 422
+                raise ProjectError(exc.code, exc.message, status_code=status) from exc
+            target = self._write_code_file(name, ".ipynb", text, folder, overwrite)
+            return {"written": str(target)}
+
+    # -- code of a project pipeline applied to a dataset's source (nothing is saved) --------------
+    def _pipeline_state(self, pipeline_id: str, dataset_id: str, at: Optional[int]) -> Dict[str, Any]:
+        """The project pipeline's steps (``steps[:at]``, all when ``at`` is ``None``) run on a temporary frame
+        read from the dataset's source, as applying the pipeline would (Core ``run_steps``). The dataset and
+        the project do not change.
+
+        The pipeline's own datasets (join / concat inputs) are read from its file's folder; the others are the
+        project's snapshots. A failing step is reported as ``issue`` (the frame then holds the state before it).
+        The last result is kept while the pipeline file, the source and the snapshots stay the same."""
+        manifest = self._require()
+        entry = next((item for item in manifest["pipelines"] if item.get("id") == pipeline_id), None)
+        if entry is None:
+            raise ProjectError("pipeline_not_found", "The pipeline is not in the project", status_code=404)
+        dataset = ds.find(manifest, dataset_id)
+        file = self.folder / entry["path"]
+        if not file.is_file():
+            raise ProjectError("not_found", "The pipeline file was not found", str(file), 404)
+        try:
+            document = core_adapter.read_pipeline_document(str(file))
+        except CoreOperationError as exc:
+            raise ProjectError(exc.code, exc.message, str(file), 422) from exc
+        steps = document["steps"]
+        if at is not None and at >= len(steps):
+            at = None
+        files = [file] + [file.parent / source["path"] for source in (document.get("datasets") or {}).values()
+                          if isinstance(source, dict) and isinstance(source.get("path"), str)]
+        stats = [(str(item), item.stat().st_mtime_ns, item.stat().st_size) if item.is_file() else (str(item),)
+                 for item in files]  # the pipeline file and its own datasets
+        key = json.dumps([pipeline_id, stats, dataset_id, manifest["sources"].get(dataset.get("source")), at,
+                          sorted((item["alias"], item.get("sha256")) for item in manifest["snapshots"])],
+                         sort_keys=True, default=str)
+        if self._pipeline_view is not None and self._pipeline_view[0] == key:
+            frame, issue = self._pipeline_view[1], self._pipeline_view[2]
+        else:
+            self._pipeline_view = None  # release the previous one before building the next
+            frame, _ = self._build(dataset, None, [])
+            selected = steps if at is None else steps[:at]
+            try:
+                sources = core_adapter.pipeline_sources(document, str(file.parent),
+                                                        core_adapter.referenced_aliases(selected))
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, str(file), 422) from exc
+            errors = core_adapter.register_datasets(frame, sources)
+            if errors:
+                alias, message = next(iter(errors.items()))
+                raise ProjectError("invalid_pipeline", f"Dataset '{alias}' of the pipeline: {message}", str(file),
+                                   422, details={"alias": alias})
+            issue = self._resume(frame, steps, 0, at)
+            self._pipeline_view = (key, frame, issue)
+        return {"entry": entry, "dataset": dataset, "steps": steps, "at": at, "frame": frame, "issue": issue}
+
+    def _source_args(self, dataset: Dict[str, Any]) -> Tuple[str, Dict[str, Any], Optional[str]]:
+        """Path, read options and file type of the dataset's source, as a generated script reads it."""
+        source = self.manifest["sources"].get(dataset.get("source")) or {}
+        path = ds.source_path(self.folder, source) if source else None
+        return str(path) if path else "", source.get("read_options") or {}, source.get("file_type")
+
+    def _pipeline_shown(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        steps = state["steps"]
+        return {"pipeline_id": state["entry"]["id"], "dataset_id": state["dataset"]["id"], "at": state["at"],
+                "steps": len(steps), "issue": state["issue"],
+                "pipeline_steps": [{"function": step.get("function"), "kwargs": step.get("kwargs") or {}}
+                                   for step in steps]}
+
+    def pipeline_code(self, pipeline_id: str, dataset_id: str, language: str,
+                      at: Optional[int] = None) -> Dict[str, Any]:
+        """The script that applies the project pipeline (its first ``at`` steps, or all) to the dataset's source
+        file, generated like a dataset's code (:meth:`generate_code`). ``spans`` index the pipeline's steps,
+        ``pipeline_steps`` lists them (``function``, ``kwargs``; a pipeline file holds only steps that run).
+        Nothing is saved."""
+        with self._lock:
+            state = self._pipeline_state(pipeline_id, dataset_id, at)
+            try:
+                data = core_adapter.generate_code(state["frame"], language, *self._source_args(state["dataset"]))
+            except CoreOperationError as exc:
+                status = 400 if exc.code == "invalid_language" else 422
+                raise ProjectError(exc.code, exc.message, status_code=status) from exc
+            data["spans"] = self._step_spans({"steps": state["steps"]}, state["at"], data.get("spans"),
+                                             data["history_steps"])
+            data.update(self._pipeline_shown(state))
+            return data
+
+    def pipeline_preview(self, pipeline_id: str, dataset_id: str, limit: int,
+                         at: Optional[int] = None) -> Dict[str, Any]:
+        """First rows, shape and columns of the pipeline (its first ``at`` steps, or all) applied to the
+        dataset's source; nothing is saved."""
+        with self._lock:
+            state = self._pipeline_state(pipeline_id, dataset_id, at)
+            data = core_adapter.preview(state["frame"], limit)
+            data.update(self._pipeline_shown(state))
+            del data["pipeline_steps"]
+            return data
+
+    def export_pipeline_notebook(self, pipeline_id: str, dataset_id: str, language: str, at: Optional[int],
+                                 name: str, folder: Optional[str] = None, overwrite: bool = False) -> Dict[str, Any]:
+        """:meth:`pipeline_code` as a Jupyter notebook ``<name>.ipynb`` (an export, like
+        :meth:`export_notebook`: the project does not change)."""
+        with self._lock:
+            state = self._pipeline_state(pipeline_id, dataset_id, at)
+            try:
+                text = core_adapter.generate_notebook(state["frame"], language, *self._source_args(state["dataset"]),
+                                                      title=state["entry"].get("name"))
             except CoreOperationError as exc:
                 status = 400 if exc.code in ("invalid_language", "notebook_unavailable") else 422
                 raise ProjectError(exc.code, exc.message, status_code=status) from exc

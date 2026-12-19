@@ -56,6 +56,32 @@ def notebook(dataset_id: str, body: NotebookBody, request: Request) -> Dict[str,
                                              body.overwrite)
 
 
+class PipelineNotebookBody(NotebookBody):
+    dataset_id: str  # the dataset whose source file the pipeline reads
+
+
+@router.get("/pipelines/{pipeline_id}/code")
+def pipeline_code(pipeline_id: str, request: Request, dataset: str = Query(...), language: str = Query("broom"),
+                  at: Optional[int] = Query(None, ge=0)) -> Dict[str, Any]:
+    """The script that applies a project pipeline (its first ``at`` steps, or all) to a dataset's source file.
+    Nothing is saved: the dataset and the project do not change."""
+    return _session(request).pipeline_code(pipeline_id, dataset, language, at)
+
+
+@router.get("/pipelines/{pipeline_id}/preview")
+def pipeline_preview(pipeline_id: str, request: Request, dataset: str = Query(...),
+                     limit: int = Query(50, ge=1, le=1000), at: Optional[int] = Query(None, ge=0)) -> Dict[str, Any]:
+    """The first rows of a project pipeline (its first ``at`` steps, or all) applied to a dataset's source."""
+    return _session(request).pipeline_preview(pipeline_id, dataset, limit, at)
+
+
+@router.post("/pipelines/{pipeline_id}/notebook")
+def pipeline_notebook(pipeline_id: str, body: PipelineNotebookBody, request: Request) -> Dict[str, Any]:
+    """Write the code of a project pipeline applied to a dataset's source as a Jupyter notebook."""
+    return _session(request).export_pipeline_notebook(pipeline_id, body.dataset_id, body.language, body.at,
+                                                      body.name, body.folder, body.overwrite)
+
+
 @router.post("/scripts")
 def save(body: ScriptBody, request: Request) -> Dict[str, Any]:
     """Write a script in the project (listed) or export it to a folder."""

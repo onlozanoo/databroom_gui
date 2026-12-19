@@ -488,6 +488,30 @@ def write_snapshot(frame, path: str) -> Dict[str, Any]:
     return {"sha256": info.sha256, "rows": info.rows, "columns": info.columns, "schema": info.schema}
 
 
+def pipeline_sources(document: Dict[str, Any], base_dir: str, aliases: List[str]) -> Dict[str, Any]:
+    """The pipeline's own datasets among ``aliases`` as sources :func:`register_datasets` reads: relative
+    paths from ``base_dir`` (the pipeline's folder), their ``sha256`` kept, never a pickle file."""
+    import os
+
+    from databroom.core import file_io
+
+    sources: Dict[str, Any] = {}
+    for alias, source in (document.get("datasets") or {}).items():
+        if alias not in aliases or not isinstance(source, dict):
+            continue
+        file = source.get("path")
+        if not isinstance(file, str) or not file:
+            raise CoreOperationError("invalid_pipeline", f"The dataset '{alias}' of the pipeline has no path")
+        full = file if os.path.isabs(file) else os.path.join(base_dir, file)
+        file_type = source.get("file_type") or file_io.detect_file_type(full)
+        if file_type in _EXCLUDED_TYPES:
+            raise CoreOperationError("unsupported_file", f"{file_type} files cannot be read from a pipeline")
+        options = dict(source.get("read_options") or {})
+        options.pop("trust_pickle", None)
+        sources[alias] = dict(source, path=os.path.abspath(full), file_type=file_type, read_options=options)
+    return sources
+
+
 def snapshot_from_source(source: Dict[str, Any], base_dir: str, path: str) -> Dict[str, Any]:
     """Read a pipeline dataset source (checked with its ``sha256`` when it has one; relative paths from
     ``base_dir``) and write it as the snapshot ``path``. Pickle files are never read."""
