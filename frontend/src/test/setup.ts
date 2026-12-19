@@ -14,6 +14,11 @@ for (const [property, size] of [["clientHeight", 600], ["clientWidth", 1200]] as
   });
 }
 
+// jsdom has no layout for ranges either; CodeMirror measures text with them.
+const emptyRects = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
+Range.prototype.getClientRects ??= emptyRects;
+Range.prototype.getBoundingClientRect ??= () => new DOMRect(0, 0, 0, 0);
+
 afterEach(() => {
   cleanup();
   localStorage.clear();

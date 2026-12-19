@@ -5,7 +5,9 @@ Local, modular workspace to explore, clean and transform data with
 FastAPI backend that consumes Databroom Core through its public Python API.
 
 **Status:** **v0.3.0 — Advanced Editing** (step management, work from historical states, grid selection and
-keyboard, direct editing and paste, combine datasets with snapshots, project format v2). Not published on PyPI yet. Parity with the legacy Streamlit GUI:
+keyboard, direct editing and paste, combine datasets with snapshots, project format v2). Not published on PyPI yet.
+**In development for v0.4.0 — Professional Workspace:** code panel and **Código** tab (generated scripts, project
+scripts); see *Code* below. Parity with the legacy Streamlit GUI:
 [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -29,7 +31,7 @@ GUI 0.3 writes projects in format v2; GUI 0.2 refuses them (`unsupported_version
 src/databroom_gui/
 ├── cli.py                    # `databroom-gui` entry point (uvicorn, opens the browser)
 ├── api/app.py                # create_app(): JSON API under /api, compiled React app elsewhere
-├── api/routes/               # health, operations, projects, datasets, fs (folder and file browser)
+├── api/routes/               # health, operations, projects, datasets, pipelines, snapshots, code, fs
 ├── api/security.py           # loopback-only host check + client header on writes
 ├── projects/                 # manifest.py (project.broom.json v2), session.py, datasets.py, snapshots.py, recent.py
 ├── services/core_adapter.py  # the only module that imports `databroom`
@@ -40,10 +42,10 @@ frontend/src/
 ├── app/        # providers and routes: / (Home), /modules, /settings, /m/<module-id>
 ├── home/       # Home: projects (new / open / quick session / recent), modules, settings
 ├── projects/   # project actions + dialogs (new, open, save as, rename, unsaved changes), FolderBrowser
-├── ui/         # shared Dialog (Radix), buttons and form styles
+├── ui/         # shared Dialog (Radix), CodeEditor (CodeMirror 6), buttons and form styles
 ├── shell/      # Application Shell: TopBar, SidePanel (fixed workspace panel), StatusBar, SettingsMenu
 ├── workspace/  # Datasets section of the side panel, import and remove dialogs
-├── modules/    # internal module registry; data-cleaning/ (table, operation forms, steps)
+├── modules/    # internal module registry; data-cleaning/ (table, operation forms, steps, code/)
 ├── api/        # fetch client, response types, TanStack Query hooks
 ├── theme/      # DESIGN_GUIDE tokens (tokens.css), light / dark / system theme
 └── i18n/       # es / en (react-i18next); a test enforces identical keys
@@ -207,6 +209,35 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   (`protected_file`). Data is written to a temporary file in the same folder first, so a failed export
   (`export_failed`) leaves any previous file untouched. Excel is the slowest writer (about 16 s for 48 614 rows
   × 24 columns, openpyxl); the others take well under a second for that size.
+- **Code (0.4, in development):** the dataset has two views, **Datos** and **Código** (tabs; arrow keys move
+  between them). Profile and Schema will join them later in v0.4.0.
+  - *Code panel:* beside the table (300 px, DESIGN_GUIDE section 6) the code of the state shown, read only,
+    with long lines wrapped, a language selector, **Copiar** and **Abrir en la pestaña Código**. It can be
+    hidden and shown again (*Panel de código*); it starts open on windows at least 1 366 px wide and folded
+    below, and the choice and the language are remembered on this computer (`localStorage`). Nothing is
+    generated while it is folded.
+  - *Generation:* Core's `CodeGenerator` (`render_script`) turns the operations the state repeats (the frame's
+    Core history: the enabled steps that ran, up to the viewed step) into a complete script in **Python
+    (Databroom)** (default), **Python (pandas)**, **Python (polars)**, **R (tidyverse)** or **SQL Server
+    (T-SQL)**. The script reads the source by its absolute path, with the separator Core used, and the
+    snapshots its `join` / `concat` steps use by theirs. A step the language cannot express faithfully (for
+    example `edit_cells` in T-SQL) becomes an explicit stop in the script and is listed; the script never does
+    something different. Read options the templates do not repeat (encoding, Excel sheet) are listed too. With a
+    failing step the script covers the steps before it. The code is regenerated whenever the steps or the
+    snapshots change.
+  - *Code tab:* CodeMirror 6 editor (line numbers, undo, search with `Ctrl+F`, highlighting from the theme
+    tokens `--code-*`). On the current state the generated code can be edited: the edit is never synced back to
+    the steps, is marked *Editado a mano* (or as outdated once the steps change) and lasts until the app is
+    closed; **Regenerar** discards it. An earlier state is shown read only. **Guardar como script…** writes the
+    code to the project's `scripts/` folder (listed in the *Scripts* section and in the manifest
+    `scripts: [{id, name, path, language, dataset, updated_at}]`) or exports it to another folder; an existing
+    file is replaced only after confirming, and the file is written to a temporary file first. **Exportar →
+    Código…** opens the tab.
+  - *Scripts section:* a script opens in the Code tab, where it is edited and saved back to its file
+    (**Guardar script**); **×** takes it out of the list (the file is kept). Running a script from the app is
+    planned with tasks and cancellation (child process, after an explicit confirmation).
+  - Verified: the pandas, polars and Databroom scripts of a history with a join through a snapshot, run on
+    their own in a child process, give the same data as the app (`tests/test_code.py`).
 - **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
   by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source
   (`source_missing`) is reported in the table area, and a step that no longer applies is kept and marked as
@@ -243,6 +274,9 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `POST /api/pipelines` | save `{dataset_id, name, folder?, overwrite?}` as `<name>.json`: in the project's `pipelines/` (no `folder`) or exported; `file_exists` (409) unless `overwrite`; snapshots the steps use are copied to `<name>_snapshots/`; the response adds `written` (path) and `warnings` (`[{code: "snapshots", aliases} \| {code: "edit_cells", count}]`) |
 | `POST /api/pipelines/apply` | append `{dataset_id, pipeline_id \| path}` to the dataset, run on the full data, all or nothing (`pipeline_failed`, `invalid_pipeline`, `no_steps`); the pipeline's datasets become snapshots (`snapshot_conflict`, `snapshot_failed`) |
 | `POST /api/snapshots/{id}/update` · `/revert` · `DELETE /api/snapshots/{id}` | freeze the origin dataset's current state again (`origin_missing`, `input_failing`), undo the last update (`nothing_to_undo`), remove an unused snapshot (`snapshot_in_use` with `details.datasets`) |
+| `GET /api/code/languages` | code languages: Core target `id` (`broom`, `pandas`, `polars`, `r`, `tsql`), `label`, file `extension` |
+| `GET /api/datasets/{id}/code?language=broom&at=` | the script that rebuilds the current state (or the state after `at` steps) from its source: `code` (`""` with no step), `problems` `[{step, operation, reason}]` (steps the language cannot express: explicit stop), `notes` `[{code: "read_option", option, value}]`, `history_steps`, `issue`, `at`, `steps`, `label`, `extension`; `invalid_language` (400), `code_failed` (422) |
+| `POST /api/scripts` · `GET` / `DELETE /api/scripts/{id}` | write `{name, language, code, dataset_id?, folder?, overwrite?}` as `<name><ext>` in the project's `scripts/` (listed) or exported (`file_exists` 409 unless `overwrite`; response adds `written`) · read a project script `{script, code}` · take it out of the list (file kept); `script_not_found` (404) |
 | `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `GET /api/docs` | OpenAPI UI |

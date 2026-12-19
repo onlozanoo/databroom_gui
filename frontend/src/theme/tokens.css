@@ -14,6 +14,11 @@
   --muted: #526077;
   --warn: #8a5a00;
   --error: #b42318;
+  /* Code highlighting (GUI 0.4; not in DESIGN_GUIDE): text contrast >= 4.5:1 on surface and surface-alt */
+  --code-keyword: var(--accent);
+  --code-string: #a3460a;
+  --code-number: #7c3aed;
+  --code-comment: var(--muted);
 }
 
 [data-theme="dark"] {
@@ -30,6 +35,10 @@
   --muted: #a3b0c4;
   --warn: #facc55;
   --error: #fda29b;
+  --code-keyword: var(--accent);
+  --code-string: #f4a261;
+  --code-number: #c4b5fd;
+  --code-comment: var(--muted);
 }
 
 :root {
@@ -58,4 +67,6 @@
   --topbar-height: 48px;
   --sidepanel-width: 240px;
   --statusbar-height: 28px;
+  /* Code panel of Data Cleaning (DESIGN_GUIDE section 6: 260-320 px, folds first) */
+  --codepanel-width: 300px;
 }

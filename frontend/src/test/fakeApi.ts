@@ -2,10 +2,19 @@ import { vi } from "vitest";
 
 import { OPERATIONS } from "./operations";
 import type {
+  CodeLanguage, CodeLanguageId,
   DatasetPreview, FolderListing, ProjectState, RecentProject, SnapshotStatus, StepIssue,
 } from "../api/types";
 
 type Steps = ProjectState["manifest"]["datasets"][0]["steps"];
+
+export const CODE_LANGUAGES: CodeLanguage[] = [
+  { id: "broom", label: "Python (Databroom)", extension: ".py" },
+  { id: "pandas", label: "Python (pandas)", extension: ".py" },
+  { id: "polars", label: "Python (polars)", extension: ".py" },
+  { id: "r", label: "R (tidyverse)", extension: ".R" },
+  { id: "tsql", label: "SQL Server (T-SQL)", extension: ".sql" },
+];
 
 export const HEALTH = { status: "ok", gui_version: "0.1.0.dev0", core_version: "0.6.0", languages: { en: "English", es: "Español" } };
 
@@ -67,6 +76,8 @@ interface FakeState {
   /** Per snapshot id, like ``ProjectState.snapshots``; ``snapshotUndo``: updates that can be undone. */
   snapshots: Record<string, SnapshotStatus>;
   snapshotUndo: Record<string, number>;
+  /** Text of the script files written (full path -> code). */
+  scriptFiles: Record<string, string>;
 }
 
 /** In-memory stand-in for the FastAPI backend, installed as global fetch. */
@@ -94,6 +105,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     written: [],
     snapshots: {},
     snapshotUndo: {},
+    scriptFiles: {},
     ...initial,
   };
   const counts = (stacks: Record<string, Steps[]>) =>
@@ -156,7 +168,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/code|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -178,6 +190,28 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             return json({ ...preview, total_rows: total, at: Number(at), steps, issue: issue && issue.index < Number(at) ? issue : null });
           }
           return json({ ...preview, at: null, steps, issue });
+        }
+        if (route === "GET /code") {
+          // like the backend: one line per enabled step before ``at``; T-SQL cannot express edit_cells
+          const params = new URLSearchParams(query ?? "");
+          const language = params.get("language") as CodeLanguageId;
+          const found = CODE_LANGUAGES.find((item) => item.id === language);
+          if (!found) return fail("invalid_language");
+          const at = params.get("at") === null ? null : Number(params.get("at"));
+          const ran = dataset.steps.slice(0, at ?? undefined).filter((step) => step.enabled);
+          const problems = language === "tsql"
+            ? ran.flatMap((step, index) => step.function === "edit_cells"
+              ? [{ step: index + 1, operation: "edit_cells", reason: "cell edits need row positions" }] : [])
+            : [];
+          const comment = language === "tsql" ? "--" : "#";
+          const code = ran.length
+            ? [`${comment} Date: ${state.calls.length}`, `${comment} ${found.label}`, ...ran.map((step) => `df.${step.function}()`)].join("\n") + "\n"
+            : "";
+          return json({
+            dataset_id: id, at: at !== null && at < dataset.steps.length ? at : null, steps: dataset.steps.length,
+            history_steps: ran.length, language, label: found.label, extension: found.extension, code, problems,
+            notes: [], issue: state.issues[id] ?? null,
+          });
         }
         if (route === "GET /rows") {
           const preview = state.previews[id];
@@ -372,6 +406,16 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           return json(state.project);
         }
       }
+      const scriptRoute = path.match(/^\/api\/scripts\/([^/]+)$/);
+      if (scriptRoute && manifest) {
+        const entry = manifest.scripts.find((item) => item.id === decodeURIComponent(scriptRoute[1]));
+        if (!entry) return fail("script_not_found", 404);
+        if (method === "DELETE") {
+          manifest.scripts.splice(manifest.scripts.indexOf(entry), 1);
+          return changed();
+        }
+        return json({ script: entry, code: state.scriptFiles[`${state.project!.path}\\${entry.path.replace("/", "\\")}`] ?? "" });
+      }
       const snapshotRoute = path.match(/^\/api\/snapshots\/([^/]+)(\/update|\/revert)?$/);
       if (snapshotRoute && manifest) {
         const id = decodeURIComponent(snapshotRoute[1]);
@@ -399,6 +443,30 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         return changed();
       }
       switch (`${method} ${path}`) {
+        case "GET /api/code/languages":
+          return json(CODE_LANGUAGES);
+        case "POST /api/scripts": {
+          const found = CODE_LANGUAGES.find((item) => item.id === body.language);
+          if (!found) return fail("invalid_language");
+          const stem = String(body.name).replace(new RegExp(`\\${found.extension}$`), "");
+          const folder = body.folder ?? `${state.project!.path}\\scripts`;
+          const target = `${folder}\\${stem}${found.extension}`;
+          if (target in state.scriptFiles && !body.overwrite) {
+            return json({ detail: { code: "file_exists", message: "exists", path: target } }, 409);
+          }
+          state.scriptFiles[target] = body.code;
+          if (!body.folder) {
+            const relative = `scripts/${stem}${found.extension}`;
+            let entry = manifest!.scripts.find((item) => item.path === relative);
+            if (!entry) {
+              entry = { id: `sc_${manifest!.scripts.length + 1}`, name: stem, path: relative, dataset: body.dataset_id ?? null };
+              manifest!.scripts.push(entry);
+            }
+            entry.language = found.id;
+            changed();
+          }
+          return json({ ...state.project!, written: target });
+        }
         case "GET /api/health":
           return json(HEALTH);
         case "GET /api/operations":

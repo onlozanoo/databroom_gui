@@ -3,11 +3,9 @@ import { useTranslation } from "react-i18next";
 
 import { DatasetsSection } from "../workspace/DatasetsSection";
 import { PipelinesSection } from "../workspace/PipelinesSection";
+import { ScriptsSection } from "../workspace/ScriptsSection";
 import { SnapshotsSection } from "../workspace/SnapshotsSection";
 import styles from "./SidePanel.module.css";
-
-// Scripts get their content in a later version
-const RESOURCES = ["scripts"] as const;
 
 /** Fixed workspace panel: owned by the shell, kept when switching modules. */
 export function SidePanel({ Context }: { Context?: ComponentType }) {
@@ -16,14 +14,7 @@ export function SidePanel({ Context }: { Context?: ComponentType }) {
     <aside className={styles.panel} aria-label={t("workspace.label")}>
       <DatasetsSection />
       <PipelinesSection />
-      {RESOURCES.map((resource) => (
-        <section key={resource} className={styles.section} aria-labelledby={`ws-${resource}`}>
-          <h2 id={`ws-${resource}`} className={styles.heading}>
-            {t(`workspace.${resource}`)}
-          </h2>
-          <p className={styles.empty}>{t("workspace.empty")}</p>
-        </section>
-      ))}
+      <ScriptsSection />
       <SnapshotsSection />
       {Context && (
         <div className={styles.context} data-testid="module-context">

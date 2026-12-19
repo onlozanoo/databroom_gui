@@ -62,7 +62,7 @@ export interface ProjectManifest {
   sources: Record<string, DataSource>;
   datasets: DatasetEntry[];
   pipelines: PipelineEntry[];
-  scripts: { id?: string; name?: string; path: string }[];
+  scripts: ScriptEntry[];
   snapshots: SnapshotEntry[];
   ui: { active_dataset?: string | null; active_module?: string | null };
   [key: string]: unknown;
@@ -277,4 +277,52 @@ export interface FolderListing {
   roots: string[];
   shortcuts: { id: "home" | "documents" | "projects"; path: string }[];
   default_projects_dir: string;
+}
+
+/** A script saved in the project's scripts/ folder (GUI 0.4). */
+export interface ScriptEntry {
+  id?: string;
+  name?: string;
+  path: string;
+  /** Core code target: broom, pandas, polars, r or tsql. */
+  language?: CodeLanguageId;
+  /** The dataset it was generated from. */
+  dataset?: string | null;
+  updated_at?: string;
+}
+
+export type CodeLanguageId = "broom" | "pandas" | "polars" | "r" | "tsql";
+
+/** A language code can be generated in (GET /code/languages). */
+export interface CodeLanguage {
+  id: CodeLanguageId;
+  label: string;
+  extension: string;
+}
+
+/** A step the language cannot express faithfully: the script stops there instead (1-based ``step``). */
+export interface CodeProblem {
+  step: number;
+  operation: string;
+  reason: string;
+}
+
+/** The script that rebuilds a dataset state from its source (GET /datasets/{id}/code). */
+export interface GeneratedCode {
+  dataset_id: string;
+  /** The state it rebuilds: after ``at`` steps, or null for the current state. */
+  at: number | null;
+  /** Steps of the dataset. */
+  steps: number;
+  /** Operations the script repeats (the enabled steps before ``at`` that ran). */
+  history_steps: number;
+  language: CodeLanguageId;
+  label: string;
+  extension: string;
+  /** Empty when there is no step to repeat. */
+  code: string;
+  problems: CodeProblem[];
+  /** Read options of the source the script does not repeat. */
+  notes: { code: "read_option"; option: string; value: string }[];
+  issue: StepIssue | null;
 }

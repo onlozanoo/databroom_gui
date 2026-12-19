@@ -17,7 +17,7 @@ Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on p
 | Separator presets and custom separator; encoding (utf-8, latin-1, cp1252) | ✅ any single symbol or `\t`; same encodings; automatic = UTF-8 with Core's latin-1 fallback | — |
 | Preview of the first rows before loading | ✅ first 50 rows, live while options change; detected separator suggested | — |
 | Excel sheet chosen from the workbook | ✅ | — |
-| Pickle with "I trust this file" | ⛔ not offered (loading a pickle can run code) | pending user decision |
+| Pickle with "I trust this file" | ❌ not offered yet (loading a pickle can run code) | v0.4.0, with a warning and an explicit "I trust this file" confirmation (user decision 2026-12-18) |
 | Engine choice on import (auto / pandas / polars) | ⚠️ always automatic (Core picks by file size); no control in the UI | preferences, v0.4.0 |
 | Current data: table with dtype in headers, rows, columns, engine | ✅ virtualized full table, dtype and missing count per column, status bar; since 0.3 range selection, keyboard, copy, direct cell editing and paste (recorded as reproducible `edit_cells` steps) and context menus | — |
 | Metrics: missing %, memory usage | ❌ | Profile, v0.4.0 |
@@ -29,10 +29,10 @@ Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on p
 | Reload Broom (developer helper) | ⛔ not needed (operations come from the Core registry at start) | — |
 | History list and pipeline load / save | ✅ steps panel; pipelines saved in the project or exported, applied from the project or a file (all or nothing); pipelines that use snapshots carry them beside the file, with a warning (also for cell edits) | — |
 | Download cleaned data (CSV, Parquet) | ✅ written to a chosen folder as CSV, Excel, JSON or Parquet, current or viewed state | — |
-| Export code (Databroom, pandas, polars, R, T-SQL) | ❌ | code panel and editor, v0.4.0 |
+| Export code (Databroom, pandas, polars, R, T-SQL) | ✅ since 0.4 (in development): code panel beside the table and **Código** tab (same five languages, untranslatable steps listed), editable, copied or saved as a script in the project or another folder | — |
 | Data info (ydata-profiling report) | ❌ | Profile v0.4.0; Data Profiling module 1.2.0 |
 | Convert to Parquet / Parquet bridge notice | ❌ (snapshots of join / concat inputs are Parquet since 0.3) | cache, v0.4.0 |
-| "Learn" tab (guided demo of every operation) | ❌ not in the GUI roadmap | pending user decision |
+| "Learn" tab (guided demo of every operation) | ⛔ out of scope (user decision 2026-12-18); the operation modals keep their descriptions and parameter help from Core's guides | — |
 | Spanish / English | ✅ plus light / dark / system theme | — |
 
 ## Conclusion for v0.2.0
