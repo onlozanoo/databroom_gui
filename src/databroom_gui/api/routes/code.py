@@ -1,0 +1,59 @@
+"""Generated code of a dataset and the scripts of the project."""
+
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, Field
+
+from databroom_gui.projects.session import ProjectSession
+from databroom_gui.services import core_adapter
+
+router = APIRouter()
+
+MAX_SCRIPT_CHARS = 5_000_000  # a script larger than this is not a hand-edited script
+
+
+def _session(request: Request) -> ProjectSession:
+    return request.app.state.session
+
+
+class ScriptBody(BaseModel):
+    name: str
+    language: str
+    code: str = Field(max_length=MAX_SCRIPT_CHARS)
+    dataset_id: Optional[str] = None  # the dataset the script was generated from (listed with it)
+    folder: Optional[str] = None  # export to this folder; None = the project's scripts/ folder
+    overwrite: bool = False
+
+
+@router.get("/code/languages")
+def languages() -> List[Dict[str, str]]:
+    """Languages code can be generated in: Core target id, label and script file extension."""
+    return core_adapter.code_languages()
+
+
+@router.get("/datasets/{dataset_id}/code")
+def generate(dataset_id: str, request: Request, language: str = Query("broom"),
+             at: Optional[int] = Query(None, ge=0)) -> Dict[str, Any]:
+    """The script that rebuilds the dataset's current state (or the state after ``at`` steps) from its
+    source file, with the steps the language cannot express listed in ``problems``."""
+    return _session(request).generate_code(dataset_id, language, at)
+
+
+@router.post("/scripts")
+def save(body: ScriptBody, request: Request) -> Dict[str, Any]:
+    """Write a script in the project (listed) or export it to a folder."""
+    return _session(request).save_script(body.name, body.language, body.code, body.dataset_id, body.folder,
+                                          body.overwrite)
+
+
+@router.get("/scripts/{script_id}")
+def read(script_id: str, request: Request) -> Dict[str, Any]:
+    """A script of the project and its text."""
+    return _session(request).read_script(script_id)
+
+
+@router.delete("/scripts/{script_id}")
+def remove(script_id: str, request: Request) -> Dict[str, Any]:
+    """Take a script out of the project's list (its file is kept)."""
+    return _session(request).remove_script(script_id)

@@ -1147,6 +1147,109 @@ class ProjectSession:
             created.append(entry)
             known[alias] = entry
 
+    # -- code: generated scripts and the project's scripts/ ---------------------------------
+    def generate_code(self, dataset_id: str, language: str, at: Optional[int] = None) -> Dict[str, Any]:
+        """The script that rebuilds the dataset's current state (or the state after ``at`` steps) from its
+        source file, in ``language`` (Core code generator). Nothing changes.
+
+        The script reads the source by its absolute path and the snapshots its steps use by theirs. When a
+        step fails the script covers the steps before it (``issue`` names the failing one)."""
+        with self._lock:
+            manifest = self._require()
+            dataset = ds.find(manifest, dataset_id)
+            frame = self._frame_at(dataset, at)
+            source = manifest["sources"].get(dataset.get("source")) or {}
+            path = ds.source_path(self.folder, source) if source else None
+            try:
+                data = core_adapter.generate_code(frame, language, str(path) if path else "",
+                                                  source.get("read_options") or {})
+            except CoreOperationError as exc:
+                status = 400 if exc.code == "invalid_language" else 422
+                raise ProjectError(exc.code, exc.message, status_code=status) from exc
+            data.update(self._shown(dataset, at))
+            data["issue"] = self._issues.get(dataset_id)
+            return data
+
+    def _script_entry(self, script_id: str) -> Dict[str, Any]:
+        manifest = self._require()
+        entry = next((item for item in manifest["scripts"] if item.get("id") == script_id), None)
+        if entry is None:
+            raise ProjectError("script_not_found", "The script is not in the project", status_code=404)
+        return entry
+
+    def save_script(self, name: str, language: str, code: str, dataset_id: Optional[str] = None,
+                    folder: Optional[str] = None, overwrite: bool = False) -> Dict[str, Any]:
+        """Write ``code`` as a script file named after ``name`` with the extension of ``language``.
+
+        Without ``folder`` it goes to the project's scripts/ folder and is listed in the project (an entry with
+        the same file is updated); with ``folder`` it is exported there (not listed). An existing file is
+        replaced only with ``overwrite`` (script extensions are never those of the project's data files). The
+        file is written to a temporary file first, so a failed write leaves no partial script."""
+        with self._lock:
+            manifest = self._require()
+            extensions = core_adapter.CODE_LANGUAGES
+            if language not in extensions:
+                raise ProjectError("invalid_language", f"Unsupported language: {language}")
+            if dataset_id is not None:
+                ds.find(manifest, dataset_id)
+            extension = extensions[language]
+            stem = name.strip()
+            if stem.lower().endswith(extension.lower()):
+                stem = stem[: -len(extension)]
+            stem = check_name(stem)
+            if folder:
+                target_dir = Path(folder).expanduser()
+                if not target_dir.is_dir():
+                    raise ProjectError("not_found", "The folder does not exist", str(target_dir), 404)
+            else:
+                target_dir = self.folder / "scripts"
+                target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / f"{stem}{extension}"
+            if target.exists() and not overwrite:
+                raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
+            temporary = target_dir / f".{stem}.{mf.new_id('tmp')}{extension}"
+            try:
+                temporary.write_text(code, encoding="utf-8", newline="\n")
+                temporary.replace(target)
+            except OSError as exc:
+                temporary.unlink(missing_ok=True)
+                raise ProjectError("write_failed", f"Cannot write the script: {exc}", str(target)) from exc
+            if not folder:
+                relative = f"scripts/{target.name}"
+                entry = next((item for item in manifest["scripts"] if item.get("path") == relative), None)
+                if entry is None:
+                    entry = {"id": mf.new_id("sc"), "name": stem, "path": relative, "dataset": dataset_id}
+                    manifest["scripts"].append(entry)
+                elif dataset_id is not None:
+                    entry["dataset"] = dataset_id
+                entry.update({"language": language, "updated_at": mf.now_iso()})
+                self.dirty = True
+            state = self.state()
+            state["written"] = str(target)
+            return state
+
+    def read_script(self, script_id: str) -> Dict[str, Any]:
+        """A script of the project and its text."""
+        with self._lock:
+            entry = self._script_entry(script_id)
+            file = self.folder / entry["path"]
+            try:
+                code = file.read_text(encoding="utf-8")
+            except FileNotFoundError as exc:
+                raise ProjectError("not_found", "The script file was not found", str(file), 404) from exc
+            except (OSError, UnicodeDecodeError) as exc:
+                raise ProjectError("read_failed", f"Cannot read the script: {exc}", str(file), 422) from exc
+            return {"script": dict(entry), "code": code}
+
+    def remove_script(self, script_id: str) -> Dict[str, Any]:
+        """Take a script out of the project's list. Its file stays in scripts/ (nothing is deleted)."""
+        with self._lock:
+            manifest = self._require()
+            entry = self._script_entry(script_id)
+            manifest["scripts"].remove(entry)
+            self.dirty = True
+            return self.state()
+
     # -- exporting data ---------------------------------------------------------------
     def _protected_files(self) -> List[Path]:
         """Files an export must never replace: the manifest, every source file and snapshot of the project."""

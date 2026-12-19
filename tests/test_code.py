@@ -1,0 +1,204 @@
+"""GUI 0.4 (GUI-040-001): generated code of a dataset (Core CodeGenerator) and the project's scripts/."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from databroom_gui.projects import manifest as mf
+
+SALES = "Order ID;Client Name;Amount\n1;Ana;10.5\n2;Luis;\n;;\n3;Eva;7\n"
+CLIENTS = "client_name;region\nAna;North\nLuis;South\nEva;North\n"
+
+
+@pytest.fixture
+def project(api, tmp_path):
+    body = api.post("/api/projects", json={"parent": str(tmp_path / "work"), "name": "Code"}).json()
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "sales.csv").write_text(SALES, encoding="utf-8")
+    (data / "clients.csv").write_text(CLIENTS, encoding="utf-8")
+    return Path(body["path"]), data
+
+
+def import_file(api, path, **options):
+    state = api.post("/api/datasets/import", json={"path": str(path), "sep": ";", **options}).json()
+    return state["manifest"]["datasets"][-1]["id"]
+
+
+def apply(api, dataset_id, function, **kwargs):
+    response = api.post(f"/api/datasets/{dataset_id}/steps", json={"function": function, "kwargs": kwargs})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def generate(api, dataset_id, language="broom", at=None):
+    params = {"language": language, **({"at": at} if at is not None else {})}
+    return api.get(f"/api/datasets/{dataset_id}/code", params=params)
+
+
+def cleaned(api, data):
+    dataset_id = import_file(api, data / "sales.csv")
+    apply(api, dataset_id, "clean_columns", remove_empty=False, snake_case=True, remove_accents=False)
+    apply(api, dataset_id, "remove_empty_rows")
+    apply(api, dataset_id, "rename_columns", mapping={"client_name": "client"})
+    return dataset_id
+
+
+def run_script(code, folder: Path) -> pd.DataFrame:
+    """Run a generated Python script on its own (a child process) and read the data it ends with."""
+    out = folder / "script_result.parquet"
+    script = folder / "script.py"
+    script.write_text(code + "\n_df = df_cleaned\n"
+                      "(_df.to_parquet if hasattr(_df, 'to_parquet') else _df.write_parquet)"
+                      f"({str(out)!r})\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}  # polars prints box characters
+    done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8",
+                          cwd=folder, timeout=120, env=env)
+    assert done.returncode == 0, done.stderr
+    return pd.read_parquet(out)
+
+
+def gui_result(api, dataset_id, folder: Path) -> pd.DataFrame:
+    response = api.post(f"/api/datasets/{dataset_id}/export",
+                        json={"folder": str(folder), "name": "gui_result", "format": "parquet"})
+    assert response.status_code == 200, response.text
+    return pd.read_parquet(folder / "gui_result.parquet")
+
+
+def test_languages(api):
+    languages = api.get("/api/code/languages").json()
+    assert [(item["id"], item["extension"]) for item in languages] == [
+        ("broom", ".py"), ("pandas", ".py"), ("polars", ".py"), ("r", ".R"), ("tsql", ".sql")]
+    assert all(item["label"] for item in languages)
+
+
+@pytest.mark.parametrize("language", ["broom", "pandas", "polars"])
+def test_the_script_rebuilds_the_dataset(api, project, tmp_path, language):
+    _, data = project
+    dataset_id = cleaned(api, data)
+    body = generate(api, dataset_id, language).json()
+    assert (body["language"], body["extension"], body["history_steps"], body["steps"]) == (language, ".py", 3, 3)
+    assert body["problems"] == [] and body["notes"] == [] and body["issue"] is None and body["at"] is None
+    assert json.dumps(str(data / "sales.csv")) in body["code"]  # the source by its absolute path
+    expected = gui_result(api, dataset_id, tmp_path)
+    pd.testing.assert_frame_equal(run_script(body["code"], tmp_path), expected, check_dtype=False)
+
+
+def test_earlier_state_and_disabled_steps(api, project):
+    _, data = project
+    dataset_id = cleaned(api, data)
+    earlier = generate(api, dataset_id, at=1).json()
+    assert earlier["at"] == 1 and earlier["history_steps"] == 1 and earlier["steps"] == 3
+    assert "clean_columns" in earlier["code"] and "rename_columns" not in earlier["code"]
+
+    step = api.get("/api/project").json()["manifest"]["datasets"][0]["steps"][2]
+    api.patch(f"/api/datasets/{dataset_id}/steps/{step['id']}", json={"enabled": False})
+    body = generate(api, dataset_id).json()
+    assert body["history_steps"] == 2 and "rename_columns" not in body["code"]
+
+
+def test_no_steps_gives_no_code(api, project):
+    _, data = project
+    dataset_id = import_file(api, data / "sales.csv")
+    body = generate(api, dataset_id, "pandas").json()
+    assert (body["code"], body["history_steps"], body["problems"]) == ("", 0, [])
+
+
+def test_untranslatable_steps_are_reported_never_rewritten(api, project):
+    _, data = project
+    dataset_id = import_file(api, data / "sales.csv")
+    api.post(f"/api/datasets/{dataset_id}/edit-cells", json={"row": 0, "column": 1, "mode": "edit", "text": "Ann"})
+    body = generate(api, dataset_id, "tsql").json()
+    assert body["extension"] == ".sql"
+    [problem] = body["problems"]
+    assert problem["step"] == 1 and problem["operation"] == "edit_cells" and problem["reason"]
+    assert "THROW" in body["code"]  # an explicit stop instead of different code
+
+
+def test_join_reads_the_snapshot(api, project, tmp_path):
+    folder, data = project
+    sales = cleaned(api, data)
+    clients = import_file(api, data / "clients.csv")
+    apply(api, sales, "join", other=clients, left_on=["client"], right_on=["client_name"], how="left")
+    body = generate(api, sales, "pandas").json()
+    [snapshot] = api.get("/api/project").json()["manifest"]["snapshots"]
+    assert json.dumps(str(folder / snapshot["path"])) in body["code"]
+    pd.testing.assert_frame_equal(run_script(body["code"], tmp_path), gui_result(api, sales, tmp_path),
+                                  check_dtype=False)
+
+
+def test_read_options_the_script_does_not_repeat(api, project):
+    _, data = project
+    dataset_id = import_file(api, data / "sales.csv", encoding="latin-1")
+    apply(api, dataset_id, "remove_empty_rows")
+    body = generate(api, dataset_id).json()
+    assert body["notes"] == [{"code": "read_option", "option": "encoding", "value": "latin-1"}]
+
+
+def test_invalid_requests(api, project):
+    _, data = project
+    dataset_id = import_file(api, data / "sales.csv")
+    response = generate(api, dataset_id, "cobol")
+    assert (response.status_code, response.json()["detail"]["code"]) == (400, "invalid_language")
+    response = generate(api, "ds_missing")
+    assert response.status_code == 404
+
+
+def test_save_read_and_remove_project_scripts(api, project):
+    folder, data = project
+    dataset_id = cleaned(api, data)
+    api.post("/api/project/save")
+    code = generate(api, dataset_id, "r").json()["code"] + "# edited by hand\n"
+    state = api.post("/api/scripts", json={"name": "limpieza", "language": "r", "code": code,
+                                           "dataset_id": dataset_id}).json()
+    file = folder / "scripts" / "limpieza.R"
+    assert state["written"] == str(file) and state["dirty"] is True
+    assert file.read_text(encoding="utf-8") == code
+    [entry] = state["manifest"]["scripts"]
+    assert entry["id"].startswith("sc_") and entry["path"] == "scripts/limpieza.R"
+    assert (entry["name"], entry["language"], entry["dataset"]) == ("limpieza", "r", dataset_id)
+    assert not [path for path in (folder / "scripts").iterdir() if path.name.startswith(".")]  # no temp file left
+
+    again = api.post("/api/scripts", json={"name": "limpieza.R", "language": "r", "code": "x"})
+    assert (again.status_code, again.json()["detail"]["code"]) == (409, "file_exists")
+    state = api.post("/api/scripts", json={"name": "limpieza", "language": "r", "code": "y <- 1\n",
+                                           "overwrite": True}).json()
+    assert len(state["manifest"]["scripts"]) == 1
+    assert state["manifest"]["scripts"][0]["dataset"] == dataset_id  # kept when saved again without it
+    assert api.get(f"/api/scripts/{entry['id']}").json() == {"script": state["manifest"]["scripts"][0],
+                                                              "code": "y <- 1\n"}
+
+    api.post("/api/project/save")
+    saved = json.loads((folder / mf.MANIFEST_NAME).read_text(encoding="utf-8"))
+    assert saved["scripts"][0]["path"] == "scripts/limpieza.R"
+    reopened = api.post("/api/projects/open", json={"path": str(folder)}).json()
+    assert reopened["manifest"]["scripts"][0]["id"] == entry["id"]
+
+    state = api.delete(f"/api/scripts/{entry['id']}").json()
+    assert state["manifest"]["scripts"] == [] and state["dirty"] is True
+    assert file.is_file()  # taken out of the list only
+    assert api.get(f"/api/scripts/{entry['id']}").status_code == 404
+
+
+def test_export_a_script_and_invalid_scripts(api, project, tmp_path):
+    folder, data = project
+    out = tmp_path / "out"
+    out.mkdir()
+    state = api.post("/api/scripts", json={"name": "clean", "language": "tsql", "code": "SELECT 1;",
+                                           "folder": str(out)}).json()
+    assert state["written"] == str(out / "clean.sql") and state["manifest"]["scripts"] == []
+    assert state["dirty"] is False
+
+    for body, expected in (
+        ({"name": "a/b", "language": "broom", "code": ""}, (400, "invalid_name")),
+        ({"name": "ok", "language": "java", "code": ""}, (400, "invalid_language")),
+        ({"name": "ok", "language": "broom", "code": "", "folder": str(tmp_path / "nope")}, (404, "not_found")),
+        ({"name": "ok", "language": "broom", "code": "", "dataset_id": "ds_missing"}, (404, "dataset_not_found")),
+    ):
+        response = api.post("/api/scripts", json=body)
+        assert (response.status_code, response.json()["detail"]["code"]) == expected

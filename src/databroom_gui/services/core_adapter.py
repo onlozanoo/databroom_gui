@@ -576,6 +576,63 @@ def run_pipeline(frame, steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Code generation (Core generators.CodeGenerator)
+# ---------------------------------------------------------------------------
+
+#: Script languages the GUI offers: Core target -> file extension. Core gives the labels.
+CODE_LANGUAGES = {"broom": ".py", "pandas": ".py", "polars": ".py", "r": ".R", "tsql": ".sql"}
+
+#: Read options a generated script does not repeat (it reads the file with the default value).
+_UNREPRODUCED_OPTIONS = ("encoding", "sheet_name")
+
+
+def code_languages() -> List[Dict[str, str]]:
+    from databroom.generators.base import LANGUAGE_LABELS
+
+    return [{"id": key, "label": LANGUAGE_LABELS[key], "extension": ext} for key, ext in CODE_LANGUAGES.items()]
+
+
+def generate_code(frame, language: str, data_path: str, read_options: Dict[str, Any]) -> Dict[str, Any]:
+    """The complete script that rebuilds ``frame``'s state from its source file (Core ``CodeGenerator``).
+
+    The script reads ``data_path`` and repeats the operations of the frame's history (the enabled steps it
+    ran), with the named datasets those steps use. A step the language cannot express faithfully becomes an
+    explicit stop in the script and is listed in ``problems`` (``{"step", "operation", "reason"}``, 1-based,
+    Core's English reason); the script never does something different. ``notes`` names read options of the
+    source the script does not repeat; ``history_steps`` counts the operations it repeats. With no step,
+    ``code`` is ``""`` (Core needs a history)."""
+    from databroom.generators.base import LANGUAGE_LABELS, CodeGenerator
+
+    if language not in CODE_LANGUAGES:
+        raise CoreOperationError("invalid_language", f"Unsupported language: {language}")
+    history = [record for record in frame.get_history() if isinstance(record, dict) and record.get("function")]
+    base = {"language": language, "label": LANGUAGE_LABELS[language], "extension": CODE_LANGUAGES[language],
+            "history_steps": len(history)}
+    if not history:
+        return dict(base, code="", problems=[], notes=[])
+    used: List[str] = []
+    for record in history:
+        for alias in step_aliases(record["function"], record.get("kwargs") or {}):
+            if alias not in used:
+                used.append(alias)
+    sources = frame.pipeline.datasets.sources()
+    datasets = {alias: sources[alias] for alias in used if alias in sources}
+    report = frame.load_report
+    csv_sep = read_options.get("sep") or (report.separator if report is not None else None)
+    generator = CodeGenerator(language)
+    generator.load_history(history, datasets=datasets)
+    try:
+        code = generator.render_script(data_filename=data_path, engine=frame.engine, strict=False, csv_sep=csv_sep)
+    except Exception as exc:  # an operation the emitter cannot read (corrupt step), template errors
+        raise CoreOperationError("code_failed", str(exc)) from exc
+    problems = [{"step": index, "operation": operation, "reason": reason}
+                for index, operation, reason in generator.problems]
+    notes = [{"code": "read_option", "option": key, "value": read_options[key]}
+             for key in _UNREPRODUCED_OPTIONS if read_options.get(key) not in (None, "")]
+    return dict(base, code=code, problems=problems, notes=notes)
+
+
+# ---------------------------------------------------------------------------
 # Exporting data (Core file_io.write_file)
 # ---------------------------------------------------------------------------
 
