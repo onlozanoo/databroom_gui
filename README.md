@@ -253,7 +253,15 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   - *Scripts:* while the Code module is open, a script of the *Scripts* section opens in its own tab (arrow keys
     move between tabs, a dot marks unsaved edits, **×** closes the tab) and is saved back to its file
     (**Guardar script**). In other modules the section only lists the scripts. **×** in the section takes a
-    script out of the list (the file is kept). Code from saved pipelines comes in the next v0.4.0 block.
+    script out of the list (the file is kept).
+  - *Code from a project pipeline:* when the project has pipelines, **Origen del código** next to the title
+    switches the generated code from the active dataset's steps to a saved pipeline, and **Aplicado a** chooses
+    the dataset whose source file it reads (the active one at first). The pipeline's steps run on a temporary
+    copy of that file, as **Aplicar pipeline** would, and the code, the step lines, the preview and the
+    notebook/script exports follow it, step by step like a dataset. Nothing is saved: the dataset keeps its steps
+    and the project does not change. Join/concat inputs are the pipeline's own copies (`pipelines/<name>_snapshots/`,
+    checked with their SHA-256), else the project's snapshots. A step that fails on that data is marked and the
+    code stops before it.
   - *Running scripts (user decision 2026-12-18):* **Ejecutar** in a script tab runs the saved file (**Guardar y
     ejecutar** saves the edits first) as a program of its own — the app's Python for `.py`, `Rscript` for `.R`
     (when R is installed; `DATABROOM_RSCRIPT` points to it), never inside the server — in the project folder,
@@ -317,6 +325,9 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `GET /api/datasets/{id}/code?language=broom&at=` | the script that rebuilds the current state (or the state after `at` steps) from its source: `code` (`""` with no step), `problems` `[{step, operation, reason}]` (steps the language cannot express: explicit stop), `notes` `[{code: "read_option", option, value}]`, `history_steps`, `issue`, `at`, `steps`, `label`, `extension`, `spans` `[{index, first, last}]` (script lines of each step that wrote code, `index` = position in the dataset's steps; `null` before Core 0.9); `invalid_language` (400), `code_failed` (422) |
 | `POST /api/scripts/{id}/run` | run a project script in a child process `{timeout_seconds? (1–86400, default 600), trust_sha256?}` → the run; `untrusted` (409, `details.sha256`: send it back as `trust_sha256` once the user confirms), `not_runnable` (400), `rscript_missing` / `already_running` / `too_many_runs` (409), `not_found` (404) |
 | `GET /api/runs` · `GET /api/runs/{id}` · `POST /api/runs/{id}/cancel` | runs of the app session, newest first `[{id, script_id, name, path, log, status, exit_code, started_at, ended_at, timeout, elapsed}]` (`status`: `running`, `succeeded`, `failed`, `cancelled`, `timed_out`) · one run with `output` (the last part) and `truncated` · stop it and what it started; `run_not_found` (404) |
+| `GET /api/pipelines/{id}/code?dataset=&language=&at=` | the script that applies a project pipeline (its first `at` steps, or all) to the dataset's source, like `GET /datasets/{id}/code` plus `pipeline_id` and `pipeline_steps` `[{function, kwargs}]`; `spans`/`issue` index the pipeline's steps; nothing is saved; `pipeline_not_found` / `not_found` (404), `invalid_pipeline` (422: unreadable file, or one of its datasets missing or changed) |
+| `GET /api/pipelines/{id}/preview?dataset=&limit=&at=` | first rows of that result, like `GET /datasets/{id}/preview` plus `pipeline_id` |
+| `POST /api/pipelines/{id}/notebook` | that code as a Jupyter notebook `{dataset_id, language, name, at?, folder?, overwrite?}` → `{written}`, like `POST /datasets/{id}/notebook` |
 | `POST /api/datasets/{id}/notebook` | write `{language, name, at?, folder?, overwrite?}` as a Jupyter notebook `<name>.ipynb` in the project's `scripts/` (not listed) or exported to `folder` → `{written}`; nothing in the project changes; `notebook_unavailable` / `invalid_language` (400), `not_found` (404), `file_exists` (409), `no_steps` / `code_failed` (422) |
 | `POST /api/scripts` · `GET` / `DELETE /api/scripts/{id}` | write `{name, language, code, dataset_id?, folder?, overwrite?}` as `<name><ext>` in the project's `scripts/` (listed) or exported (`file_exists` 409 unless `overwrite`; response adds `written`) · read a project script `{script, code}` · take it out of the list (file kept); `script_not_found` (404) |
 | `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |

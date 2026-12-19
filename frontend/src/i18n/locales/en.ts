@@ -355,6 +355,13 @@ const en: Messages = {
       stepLine: "Step {{step}}: line {{first}} of the code, marked in the editor.",
       stepNoLines: "Step {{step}} writes no line in this language.",
       stepDisabledNoLines: "Step {{step}} is disabled: it writes no code.",
+      origin: "Code source",
+      originDataset: "Steps of {{name}}",
+      originPipelines: "Project pipelines",
+      appliedTo: "Applied to",
+      pipelineSource: "Source of {{dataset}}",
+      pipelineNote: "Code of the pipeline “{{pipeline}}” applied to the source file of {{dataset}}. Neither the dataset nor the project changes.",
+      loadingSteps: "Loading the steps…",
     },
   },
   exportData: {

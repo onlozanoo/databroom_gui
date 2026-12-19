@@ -25,7 +25,7 @@ beforeEach(async () => {
   useWorkspaceDialogs.setState({ dialog: null, importFolder: null });
   useCodeWorkspace.setState({
     language: "broom", drafts: {}, at: {}, scripts: [], active: "generated", previewOpen: true, scriptFolder: null,
-    runTimeout: 600, consoleRun: null, consoleOpen: false,
+    runTimeout: 600, consoleRun: null, consoleOpen: false, codeSource: null, pipelineDataset: {},
   });
 });
 
@@ -393,5 +393,110 @@ describe("Running scripts", () => {
     await user.click(within(group).getByRole("radio", { name: "1 hora" }));
     expect(localStorage.getItem(RUN_TIMEOUT_KEY)).toBe("3600");
     expect(useCodeWorkspace.getState().runTimeout).toBe(3600);
+  });
+});
+
+describe("Code of a project pipeline", () => {
+  function setupPipeline() {
+    const project = makeProjectWithDataset("Ventas", STEPS);
+    project.manifest.sources.clientes = { path: "C:\\Data\\clientes.csv", storage: "linked", file_type: "csv" };
+    project.manifest.datasets.push({ id: "ds_2", name: "clientes", source: "clientes", steps: [] });
+    project.manifest.pipelines = [{ id: "pl_1", name: "limpieza", path: "pipelines/limpieza.json", steps: 3 }];
+    const api = installFakeApi({
+      project,
+      previews: { ds_1: makePreview("ds_1"), ds_2: makePreview("ds_2", ["client", "region"]) },
+      pipelineSteps: { pl_1: ["clean_columns", "remove_empty_rows", "sort_rows"] },
+    });
+    const user = userEvent.setup();
+    renderAt("/m/code");
+    return { api, user };
+  }
+
+  const pipelineCalls = (api: ReturnType<typeof installFakeApi>, kind: "code" | "preview") =>
+    api.calls.filter((call) => call.url.startsWith(`/api/pipelines/pl_1/${kind}?`)).map((call) => call.url);
+
+  it("applies a pipeline to the source of the chosen dataset, without changing it", async () => {
+    const { api, user } = setupPipeline();
+    const origin = await screen.findByRole("combobox", { name: "Origen del código" });
+    expect(within(origin).getByRole("option", { name: "Pasos de ventas" })).toBeInTheDocument();
+    expect(within(origin).getByRole("group", { name: "Pipelines del proyecto" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Aplicado a" })).not.toBeInTheDocument();
+
+    await user.selectOptions(origin, "limpieza");
+    expect(await screen.findByRole("heading", { level: 1, name: "limpieza" })).toBeInTheDocument();
+    const appliedTo = screen.getByRole("combobox", { name: "Aplicado a" });
+    expect(appliedTo).toHaveValue("ds_1"); // the active dataset at first
+    expect(screen.getByText(/Código del pipeline «limpieza» aplicado al archivo de origen de ventas/)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Generado · limpieza" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(editorText(/Script Python/)).toContain("df.sort_rows()"));
+    expect(editorText(/Script Python/)).toContain("limpieza @ ventas");
+    expect(pipelineCalls(api, "code").at(-1)).toBe("/api/pipelines/pl_1/code?dataset=ds_1&language=broom");
+    // the steps column lists the pipeline's steps, from the source of the dataset
+    await waitFor(() => expect(stepButtons()).toHaveLength(4));
+    expect(stepButtons()[0]).toHaveTextContent("Origen de ventas");
+    expect(stepButtons()[3]).toHaveAttribute("aria-current", "step");
+    expect(await screen.findByText("12.477 filas · 2 columnas (primeras 2)")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Primeras filas de limpieza" })).toBeInTheDocument();
+    // the context section shows the file the pipeline reads
+    expect(screen.getAllByText("C:\\Data\\ventas.csv").length).toBeGreaterThan(0);
+
+    // another dataset's source
+    await user.selectOptions(appliedTo, "clientes");
+    await waitFor(() => expect(editorText(/Script Python/)).toContain("limpieza @ clientes"));
+    expect(pipelineCalls(api, "code").at(-1)).toBe("/api/pipelines/pl_1/code?dataset=ds_2&language=broom");
+    expect(screen.getByText("C:\\Data\\clientes.csv")).toBeInTheDocument();
+    expect(await screen.findByRole("columnheader", { name: /region/ })).toBeInTheDocument();
+    expect(stepButtons()[0]).toHaveTextContent("Origen de clientes");
+
+    // an earlier state of the pipeline: its code, lines and data
+    await user.click(stepButtons()[2]);
+    await waitFor(() => expect(pipelineCalls(api, "code").at(-1)).toContain("&at=2"));
+    await waitFor(() => expect(editorText(/Script Python/)).not.toContain("df.sort_rows()"));
+    expect(screen.getByTestId("step-lines")).toHaveTextContent("Paso 2: línea 4 del código, marcada en el editor.");
+    await waitFor(() => expect(pipelineCalls(api, "preview").at(-1)).toContain("dataset=ds_2&limit=50&at=2"));
+
+    // nothing was saved: the datasets keep their steps and the project is not changed
+    expect(api.project!.dirty).toBe(false);
+    expect(api.project!.manifest.datasets.map((dataset) => dataset.steps.length)).toEqual([2, 0]);
+    expect(api.calls.filter((call) => call.method !== "GET" && !call.url.includes("active-"))).toEqual([]);
+
+    // back to the dataset's own steps
+    await user.selectOptions(screen.getByRole("combobox", { name: "Origen del código" }), "Pasos de ventas");
+    expect(await screen.findByRole("heading", { level: 1, name: "ventas" })).toBeInTheDocument();
+    await waitFor(() => expect(editorText(/Script Python/)).toContain("df.remove_empty_rows()"));
+    expect(editorText(/Script Python/)).not.toContain("limpieza");
+    expect(screen.queryByRole("combobox", { name: "Aplicado a" })).not.toBeInTheDocument();
+  });
+
+  it("exports a pipeline's notebook and saves its script", async () => {
+    const { api, user } = setupPipeline();
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Origen del código" }), "limpieza");
+    await waitFor(() => expect(editorText(/Script Python/)).toContain("df.sort_rows()"));
+
+    await user.click(screen.getByRole("button", { name: "Exportar notebook…" }));
+    let dialog = await screen.findByRole("dialog", { name: "Exportar como notebook de Jupyter" });
+    expect(within(dialog).getByLabelText("Nombre")).toHaveValue("limpieza");
+    await user.click(within(dialog).getByRole("button", { name: "Exportar" }));
+    expect(await within(dialog).findByText(/\\scripts\\limpieza\.ipynb$/)).toBeInTheDocument();
+    const exported = api.calls.find((call) => call.url === "/api/pipelines/pl_1/notebook")!;
+    expect(exported.body).toEqual({ dataset_id: "ds_1", language: "broom", name: "limpieza", at: null });
+    expect(api.calls.some((call) => call.url.includes("/datasets/ds_1/notebook"))).toBe(false);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "Guardar como script…" }));
+    dialog = await screen.findByRole("dialog", { name: "Guardar script" });
+    expect(within(dialog).getByLabelText("Nombre")).toHaveValue("limpieza");
+    await user.click(within(dialog).getByRole("button", { name: "Guardar" }));
+    expect(await within(dialog).findByText(/\\scripts\\limpieza\.py$/)).toBeInTheDocument();
+    const saved = api.calls.find((call) => call.url === "/api/scripts")!.body as Record<string, unknown>;
+    expect(saved).toMatchObject({ name: "limpieza", language: "broom", dataset_id: "ds_1" });
+    expect(String(saved.code)).toContain("df.sort_rows()");
+  });
+
+  it("offers no source choice when the project has no pipelines", async () => {
+    setup();
+    await waitFor(() => expect(editorText(/Script Python/)).toContain("df.remove_empty_rows()"));
+    expect(screen.queryByRole("combobox", { name: "Origen del código" })).not.toBeInTheDocument();
   });
 });

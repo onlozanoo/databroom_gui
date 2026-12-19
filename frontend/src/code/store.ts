@@ -58,6 +58,8 @@ export type CodeTabId = "generated" | `script:${string}`;
 
 export const scriptTab = (scriptId: string): CodeTabId => `script:${scriptId}`;
 export const draftKey = (datasetId: string, language: CodeLanguageId) => `${datasetId}:${language}`;
+/** Key of a pipeline's code applied to a dataset, in place of a dataset id (drafts, chosen step). */
+export const pipelineKey = (pipelineId: string, datasetId: string) => `pipeline:${pipelineId}@${datasetId}`;
 
 interface CodeWorkspaceState {
   /** Language of the generated code (remembered on this computer). */
@@ -67,9 +69,16 @@ interface CodeWorkspaceState {
   drafts: Record<string, CodeDraft>;
   setDraft: (key: string, draft: CodeDraft) => void;
   discardDraft: (key: string) => void;
-  /** State shown per dataset: the steps included (``null`` = the current state). The Code module's own. */
+  /** State shown per dataset (or pipeline applied to a dataset, :func:`pipelineKey`): the steps included
+   *  (``null`` = the current state / the whole pipeline). The Code module's own. */
   at: Record<string, number | null>;
   setAt: (datasetId: string, at: number | null) => void;
+  /** Source of the generated code: ``null`` = the active dataset's steps, or a project pipeline's id. */
+  codeSource: string | null;
+  setCodeSource: (pipelineId: string | null) => void;
+  /** The dataset whose source file each pipeline is applied to (the active one until another is chosen). */
+  pipelineDataset: Record<string, string>;
+  setPipelineDataset: (pipelineId: string, datasetId: string) => void;
   /** Open scripts, in tab order. */
   scripts: OpenScript[];
   active: CodeTabId;
@@ -115,6 +124,11 @@ export const useCodeWorkspace = create<CodeWorkspaceState>((set) => ({
     }),
   at: {},
   setAt: (datasetId, at) => set((state) => ({ at: { ...state.at, [datasetId]: at } })),
+  codeSource: null,
+  setCodeSource: (codeSource) => set({ codeSource }),
+  pipelineDataset: {},
+  setPipelineDataset: (pipelineId, datasetId) =>
+    set((state) => ({ pipelineDataset: { ...state.pipelineDataset, [pipelineId]: datasetId } })),
   scripts: [],
   active: "generated",
   activate: (active) => set({ active }),

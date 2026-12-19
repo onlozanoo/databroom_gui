@@ -244,6 +244,8 @@ export function SaveScriptDialog({ code, language, datasetId, defaultName, onClo
 interface ExportNotebookDialogProps {
   language: CodeLanguage;
   datasetId: string;
+  /** Export the code of this project pipeline applied to the dataset's source (omitted: the dataset's code). */
+  pipelineId?: string;
   /** The state whose code is exported: after ``at`` steps, null = the current state. */
   at: number | null;
   defaultName: string;
@@ -251,7 +253,8 @@ interface ExportNotebookDialogProps {
 }
 
 /** Export the dataset's code as a Jupyter notebook (a cell per step), made from the steps (not the editor). */
-export function ExportNotebookDialog({ language, datasetId, at, defaultName, onClose }: ExportNotebookDialogProps) {
+export function ExportNotebookDialog({ language, datasetId, pipelineId, at, defaultName,
+                                       onClose }: ExportNotebookDialogProps) {
   const { t } = useTranslation();
   const exportNotebook = useExportNotebook();
   return (
@@ -266,7 +269,7 @@ export function ExportNotebookDialog({ language, datasetId, at, defaultName, onC
       pending={exportNotebook.isPending}
       error={exportNotebook.isError ? exportNotebook.error : null}
       write={async (target) =>
-        (await exportNotebook.mutateAsync({ ...target, datasetId, language: language.id, at })).written
+        (await exportNotebook.mutateAsync({ ...target, datasetId, pipelineId, language: language.id, at })).written
       }
       resetError={exportNotebook.reset}
       onClose={onClose}

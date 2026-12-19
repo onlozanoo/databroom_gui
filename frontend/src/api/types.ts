@@ -149,6 +149,8 @@ export interface DatasetPreview {
   steps?: number;
   /** The first failing step when known; the data shown is then the state before it. */
   issue?: StepIssue | null;
+  /** Rows of a project pipeline applied to the dataset's source (GET /pipelines/{id}/preview). */
+  pipeline_id?: string;
 }
 
 /** A step of the history that fails when the history runs: it is kept, and the state before it is shown. */
@@ -362,4 +364,13 @@ export interface GeneratedCode {
   issue: StepIssue | null;
   /** Lines of each step that wrote code; null when the installed Core does not report them. */
   spans?: CodeSpan[] | null;
+  /** Code of a project pipeline applied to the dataset's source (GET /pipelines/{id}/code): its id and steps. */
+  pipeline_id?: string;
+  pipeline_steps?: PipelineStep[];
+}
+
+/** A step of a pipeline file (every step of a pipeline runs). */
+export interface PipelineStep {
+  function: string;
+  kwargs: Record<string, unknown>;
 }

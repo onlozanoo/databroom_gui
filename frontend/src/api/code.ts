@@ -2,7 +2,9 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 
 import { getJson, sendJson } from "./client";
 import { datasetsKey, useProject, useProjectMutation } from "./projects";
-import type { CodeLanguage, CodeLanguageId, DatasetEntry, GeneratedCode, ProjectState, ScriptEntry } from "./types";
+import type {
+  CodeLanguage, CodeLanguageId, DatasetEntry, DatasetPreview, GeneratedCode, PipelineEntry, ProjectState, ScriptEntry,
+} from "./types";
 
 export function useCodeLanguages() {
   return useQuery({
@@ -40,6 +42,55 @@ export function useGeneratedCode(dataset: DatasetEntry | null, language: CodeLan
   });
 }
 
+/**
+ * Identity of what a pipeline's code depends on: the pipeline file as saved (its entry changes when it is saved
+ * again), the dataset's source and the snapshots of the project.
+ */
+function pipelineRevision(pipeline: PipelineEntry, dataset: DatasetEntry, project: ProjectState | null | undefined) {
+  const snapshots = (project?.manifest.snapshots ?? []).map((entry) => [entry.alias, entry.sha256]);
+  return JSON.stringify([pipeline.path, pipeline.steps ?? null, pipeline.updated_at ?? null, dataset.source, snapshots]);
+}
+
+const pipelinesKey = ["pipelines"] as const;
+
+/** The script that applies a project pipeline (its first ``at`` steps, or all) to a dataset's source file. */
+export function usePipelineCode(pipeline: PipelineEntry | null, dataset: DatasetEntry | null, language: CodeLanguageId,
+                                at: number | null, enabled = true) {
+  const project = useProject();
+  const revision = pipeline && dataset ? pipelineRevision(pipeline, dataset, project.data) : "";
+  return useQuery({
+    queryKey: [...pipelinesKey, pipeline?.id ?? "none", "code", dataset?.id ?? "none", language, at ?? "all", revision],
+    queryFn: () =>
+      getJson<GeneratedCode>(
+        `/pipelines/${encodeURIComponent(pipeline!.id)}/code?dataset=${encodeURIComponent(dataset!.id)}` +
+          `&language=${language}${at === null ? "" : `&at=${at}`}`,
+      ),
+    enabled: Boolean(pipeline && dataset) && enabled,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+/** The first rows of a project pipeline (its first ``at`` steps, or all) applied to a dataset's source. */
+export function usePipelinePreview(pipeline: PipelineEntry | null, dataset: DatasetEntry | null, at: number | null,
+                                   limit: number) {
+  const project = useProject();
+  const revision = pipeline && dataset ? pipelineRevision(pipeline, dataset, project.data) : "";
+  return useQuery({
+    queryKey: [...pipelinesKey, pipeline?.id ?? "none", "preview", dataset?.id ?? "none", at ?? "all", revision],
+    queryFn: () =>
+      getJson<DatasetPreview>(
+        `/pipelines/${encodeURIComponent(pipeline!.id)}/preview?dataset=${encodeURIComponent(dataset!.id)}` +
+          `&limit=${limit}${at === null ? "" : `&at=${at}`}`,
+      ),
+    enabled: Boolean(pipeline && dataset),
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
 export interface SaveScriptVariables {
   name: string;
   language: CodeLanguageId;
@@ -58,6 +109,8 @@ export const useSaveScript = () =>
 
 export interface ExportNotebookVariables {
   datasetId: string;
+  /** The code of this project pipeline applied to the dataset's source; omitted = the dataset's own code. */
+  pipelineId?: string;
   language: CodeLanguageId;
   /** The state after ``at`` steps; null = the current state. */
   at: number | null;
@@ -67,11 +120,15 @@ export interface ExportNotebookVariables {
   overwrite?: boolean;
 }
 
-/** Writes the dataset's code as a Jupyter notebook (a cell per step); ``written`` is the path of the file. */
+/** Writes the dataset's code (or a pipeline's applied to it) as a Jupyter notebook (a cell per step); ``written``
+ *  is the path of the file. */
 export function useExportNotebook() {
   return useMutation({
-    mutationFn: ({ datasetId, ...body }: ExportNotebookVariables) =>
-      sendJson<{ written: string }>("POST", `/datasets/${encodeURIComponent(datasetId)}/notebook`, body),
+    mutationFn: ({ datasetId, pipelineId, ...body }: ExportNotebookVariables) =>
+      pipelineId
+        ? sendJson<{ written: string }>("POST", `/pipelines/${encodeURIComponent(pipelineId)}/notebook`,
+                                        { ...body, dataset_id: datasetId })
+        : sendJson<{ written: string }>("POST", `/datasets/${encodeURIComponent(datasetId)}/notebook`, body),
   });
 }
 

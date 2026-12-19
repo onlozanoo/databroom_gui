@@ -353,6 +353,13 @@ const es = {
       stepLine: "Paso {{step}}: línea {{first}} del código, marcada en el editor.",
       stepNoLines: "El paso {{step}} no escribe ninguna línea en este lenguaje.",
       stepDisabledNoLines: "El paso {{step}} está desactivado: no escribe código.",
+      origin: "Origen del código",
+      originDataset: "Pasos de {{name}}",
+      originPipelines: "Pipelines del proyecto",
+      appliedTo: "Aplicado a",
+      pipelineSource: "Origen de {{dataset}}",
+      pipelineNote: "Código del pipeline «{{pipeline}}» aplicado al archivo de origen de {{dataset}}. Ni el dataset ni el proyecto cambian.",
+      loadingSteps: "Cargando los pasos…",
     },
   },
   exportData: {

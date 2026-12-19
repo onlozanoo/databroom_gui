@@ -82,6 +82,9 @@ interface FakeState {
   runs: RunInfo[];
   /** Trusted content per script path (the backend keeps it on the user's computer). */
   trusted: Record<string, string>;
+  /** Operations of each project pipeline file (pipeline id -> functions); by default clean_columns, then
+   *  remove_empty_rows as many times as the entry's step count asks. */
+  pipelineSteps: Record<string, string[]>;
 }
 
 /** In-memory stand-in for the FastAPI backend, installed as global fetch. */
@@ -112,6 +115,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     scriptFiles: {},
     runs: [],
     trusted: {},
+    pipelineSteps: {},
     ...initial,
   };
   const counts = (stacks: Record<string, Steps[]>) =>
@@ -453,6 +457,43 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         };
         state.runs.push(run);
         return json(run);
+      }
+      const pipelineRoute = path.match(/^\/api\/pipelines\/([^/]+)\/(code|preview|notebook)$/);
+      if (pipelineRoute && manifest) {
+        // like the backend: the pipeline's steps run on the chosen dataset's source; nothing is saved
+        const entry = manifest.pipelines.find((item) => item.id === decodeURIComponent(pipelineRoute[1]));
+        if (!entry) return fail("pipeline_not_found", 404);
+        const params = new URLSearchParams(query ?? "");
+        const datasetId = pipelineRoute[2] === "notebook" ? body.dataset_id : params.get("dataset");
+        const dataset = manifest.datasets.find((item) => item.id === datasetId);
+        if (!dataset) return fail("dataset_not_found", 404);
+        const functions = state.pipelineSteps[entry.id ?? ""] ??
+          Array.from({ length: entry.steps ?? 2 }, (_, i) => (i ? "remove_empty_rows" : "clean_columns"));
+        const rawAt = pipelineRoute[2] === "notebook" ? body.at ?? null : params.get("at");
+        const at = rawAt === null || Number(rawAt) >= functions.length ? null : Number(rawAt);
+        const ran = functions.slice(0, at ?? undefined);
+        const shown = { pipeline_id: entry.id, dataset_id: dataset.id, at, steps: functions.length, issue: null };
+        if (pipelineRoute[2] === "preview") {
+          const preview = state.previews[dataset.id];
+          return json({ ...preview, ...shown, total_rows: preview.total_rows - ran.length });
+        }
+        const language = (pipelineRoute[2] === "notebook" ? body.language : params.get("language")) as CodeLanguageId;
+        const found = CODE_LANGUAGES.find((item) => item.id === language);
+        if (!found) return fail("invalid_language");
+        if (pipelineRoute[2] === "notebook") {
+          if (!found.notebook) return fail("notebook_unavailable");
+          const target = `${body.folder ?? `${state.project!.path}\\scripts`}\\${String(body.name).replace(/\.ipynb$/, "")}.ipynb`;
+          state.scriptFiles[target] = JSON.stringify({ language, pipeline: entry.id, dataset: dataset.id, at });
+          return json({ written: target });
+        }
+        const comment = language === "tsql" ? "--" : "#";
+        const code = [`${comment} Date: ${state.calls.length}`, `${comment} ${found.label} · ${entry.name} @ ${dataset.name}`,
+          ...ran.map((name) => `df.${name}()`)].join("\n") + "\n";
+        return json({
+          ...shown, history_steps: ran.length, language, label: found.label, extension: found.extension, code,
+          problems: [], notes: [], spans: ran.map((_, j) => ({ index: j, first: 3 + j, last: 3 + j })),
+          pipeline_steps: functions.map((name) => ({ function: name, kwargs: {} })),
+        });
       }
       const runRoute = path.match(/^\/api\/runs\/([^/]+)(\/cancel)?$/);
       if (runRoute) {

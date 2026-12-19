@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useOperations } from "../api/queries";
-import type { CodeLanguage, CodeLanguageId, DatasetEntry } from "../api/types";
+import type { CodeLanguage, CodeLanguageId } from "../api/types";
 import { errorText } from "../i18n/errors";
 import { CodeEditor, type MarkedLines } from "../ui/CodeEditor";
 import styles from "./Code.module.css";
@@ -95,10 +95,10 @@ export function CodeNotices({ code, viewed }: { code: DatasetCode; viewed: numbe
   );
 }
 
-/** The generated code in the editor, or why there is none yet (loading, error, no steps). ``mark``: lines to
- *  highlight (the chosen step's). */
-export function CodeBody({ code, dataset, label, mark = null }: { code: DatasetCode; dataset: DatasetEntry;
-                                                                 label: string; mark?: MarkedLines | null }) {
+/** The generated code in the editor, or why there is none yet (loading, error, no steps). ``name``: the dataset or
+ *  pipeline it comes from; ``mark``: lines to highlight (the chosen step's). */
+export function CodeBody({ code, name, label, mark = null }: { code: DatasetCode; name: string; label: string;
+                                                               mark?: MarkedLines | null }) {
   const { t } = useTranslation();
   const language = useCodeWorkspace((state) => state.language);
   if (code.error) {
@@ -116,7 +116,7 @@ export function CodeBody({ code, dataset, label, mark = null }: { code: DatasetC
     );
   }
   if (!code.generated.code) {
-    return <p className={styles.state}>{t("code.noSteps", { dataset: dataset.name })}</p>;
+    return <p className={styles.state}>{t("code.noSteps", { dataset: name })}</p>;
   }
   return (
     <CodeEditor
