@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { AlertTriangle, ChevronDown, FileUp, History, LoaderCircle, PanelRightOpen, Redo2, Undo2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, FileUp, History, LoaderCircle, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -13,16 +13,12 @@ import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./DataCleaningModule.module.css";
 import { DataTable, type TableAction } from "./DataTable";
 import { BranchDialog } from "./BranchDialog";
-import { CodePanel, CodeTab } from "./code/CodeViews";
-import { useCodeView, type CleaningTab } from "./code/store";
 import { useBranchDialog, useHistoryView, useStepEditor, useViewedStep } from "./history";
 import type { DatasetEntry, Operation, Step } from "../../api/types";
 import { OperationDialog } from "./OperationDialog";
 import { menuGroups, type MenuId } from "./operations/menus";
 
 const MENUS: MenuId[] = ["clean", "transform", "combine"];
-// Profile and Schema join these in a later block of v0.4.0 (DESIGN_GUIDE section 6)
-const TABS: CleaningTab[] = ["data", "code"];
 
 /** Keys typed in a field or inside a dialog keep their own meaning (Ctrl+Z in a text box undoes the typing). */
 function isOwnShortcut(event: KeyboardEvent): boolean {
@@ -81,10 +77,6 @@ export function DataCleaningModule() {
   const branching = useBranchDialog((state) => state.branching);
   const openBranch = useBranchDialog((state) => state.open);
   const closeBranch = useBranchDialog((state) => state.close);
-  const tab = useCodeView((state) => state.tab);
-  const setTab = useCodeView((state) => state.setTab);
-  const panelOpen = useCodeView((state) => state.panelOpen);
-  const setPanelOpen = useCodeView((state) => state.setPanelOpen);
 
   const viewing = viewed !== null;
   const busy = undo.isPending || redo.isPending;
@@ -244,46 +236,10 @@ export function DataCleaningModule() {
                 >
                   {t("modules.dataCleaning.exportPipeline")}
                 </DropdownMenu.Item>
-                <DropdownMenu.Item className={styles.menuItem} onSelect={() => setTab("code")}>
-                  {t("modules.dataCleaning.exportCode")}
-                </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
         </div>
-      </div>
-
-      <div className={styles.tabBar}>
-        <div className={styles.tabs} role="tablist" aria-label={t("modules.dataCleaning.views")}>
-          {TABS.map((item) => (
-            <button
-              key={item}
-              type="button"
-              role="tab"
-              id={`cleaning-tab-${item}`}
-              aria-selected={tab === item}
-              aria-controls="cleaning-tabpanel"
-              tabIndex={tab === item ? 0 : -1}
-              className={styles.tab}
-              onClick={() => setTab(item)}
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-                const step = event.key === "ArrowRight" ? 1 : TABS.length - 1;
-                const next = TABS[(TABS.indexOf(item) + step) % TABS.length];
-                setTab(next);
-                document.getElementById(`cleaning-tab-${next}`)?.focus();
-              }}
-            >
-              {t(`modules.dataCleaning.tab_${item}`)}
-            </button>
-          ))}
-        </div>
-        {tab === "data" && !panelOpen && (
-          <button type="button" className={styles.panelToggle} onClick={() => setPanelOpen(true)}>
-            <PanelRightOpen size={14} aria-hidden="true" />
-            {t("code.showPanel")}
-          </button>
-        )}
       </div>
 
       {viewing && (
@@ -325,45 +281,29 @@ export function DataCleaningModule() {
           {errorText(t, historyError)}
         </p>
       )}
-      <div
-        id="cleaning-tabpanel"
-        role="tabpanel"
-        aria-labelledby={`cleaning-tab-${tab}`}
-        className={styles.tabPanel}
-      >
-        {tab === "code" ? (
-          <CodeTab dataset={dataset} viewed={viewed} />
-        ) : (
-          <div className={styles.workArea}>
-            <div className={styles.tableArea}>
-              {preview.isFetching && !ready && (
-                <p role="status" className={styles.state}>
-                  <LoaderCircle size={14} aria-hidden="true" /> {t("modules.dataCleaning.loadingData")}
-                </p>
-              )}
-              {preview.isError && (
-                <div role="alert" className={styles.problem}>
-                  <p className={styles.problemTitle}>{t("modules.dataCleaning.loadError")}</p>
-                  <p>{errorText(t, preview.error)}</p>
-                  {preview.error instanceof ApiError && preview.error.path && (
-                    <p className={styles.problemPath}>{preview.error.path}</p>
-                  )}
-                </div>
-              )}
-              {ready && (
-                <DataTable
-                  key={dataset.id}
-                  preview={preview.data}
-                  revision={preview.dataUpdatedAt}
-                  editable={!viewing && issue === null}
-                  onAction={blocked ? undefined : openAction}
-                />
-              )}
-            </div>
-            {panelOpen && <CodePanel dataset={dataset} viewed={viewed} />}
-          </div>
-        )}
-      </div>
+      {preview.isFetching && !ready && (
+        <p role="status" className={styles.state}>
+          <LoaderCircle size={14} aria-hidden="true" /> {t("modules.dataCleaning.loadingData")}
+        </p>
+      )}
+      {preview.isError && (
+        <div role="alert" className={styles.problem}>
+          <p className={styles.problemTitle}>{t("modules.dataCleaning.loadError")}</p>
+          <p>{errorText(t, preview.error)}</p>
+          {preview.error instanceof ApiError && preview.error.path && (
+            <p className={styles.problemPath}>{preview.error.path}</p>
+          )}
+        </div>
+      )}
+      {ready && (
+        <DataTable
+          key={dataset.id}
+          preview={preview.data}
+          revision={preview.dataUpdatedAt}
+          editable={!viewing && issue === null}
+          onAction={blocked ? undefined : openAction}
+        />
+      )}
 
       {editing && editing.datasetId === dataset.id && (
         <EditStepDialog dataset={dataset} stepId={editing.stepId} onClose={closeEditor} />

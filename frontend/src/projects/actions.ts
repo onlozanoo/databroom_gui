@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { useNavigate } from "react-router";
 import { create } from "zustand";
 
 import { projectKey, useOpenProject, useQuickSession, useSaveProject } from "../api/projects";
@@ -15,7 +14,9 @@ export type ProjectDialog =
   | { kind: "open"; discard: boolean }
   | { kind: "saveAs" }
   | { kind: "rename" }
-  | { kind: "unsaved"; proceed: Proceed };
+  | { kind: "unsaved"; proceed: Proceed }
+  /** After a project is opened, created or continued: choose the module to open (GUI-040-003). */
+  | { kind: "modules" };
 
 interface DialogStore {
   dialog: ProjectDialog | null;
@@ -32,15 +33,14 @@ export const useProjectDialogs = create<DialogStore>((set) => ({
   setError: (error) => set({ error }),
 }));
 
-export function moduleRoute(state: ProjectState): string {
-  const module = findModule(state.manifest.ui?.active_module ?? undefined);
-  return `/m/${module?.id ?? DEFAULT_MODULE_ID}`;
+/** The module last used with the project (the module picker preselects it), or the default one. */
+export function lastModuleId(state: ProjectState | null | undefined): string {
+  return findModule(state?.manifest.ui?.active_module ?? undefined)?.id ?? DEFAULT_MODULE_ID;
 }
 
 /** Entry points for project actions, with the unsaved-changes guard. */
 export function useProjectActions() {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const { show, setError } = useProjectDialogs();
   const quick = useQuickSession();
   const open = useOpenProject();
@@ -56,7 +56,8 @@ export function useProjectActions() {
     [queryClient, show, setError],
   );
 
-  const enter = useCallback((state: ProjectState) => navigate(moduleRoute(state)), [navigate]);
+  // entering a project never jumps into a module: the user chooses one in the module picker
+  const enter = useCallback((_state: ProjectState) => show({ kind: "modules" }), [show]);
 
   return {
     newProject: () => guarded((discard) => show({ kind: "new", discard })),

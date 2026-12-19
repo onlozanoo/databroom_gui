@@ -1,0 +1,38 @@
+import { useTranslation } from "react-i18next";
+
+import { useActiveDataset } from "../../api/datasets";
+import { useProject } from "../../api/projects";
+import panel from "../../shell/SidePanel.module.css";
+import styles from "./CodeModule.module.css";
+
+/** Context section of the side panel: the file the generated code reads and how it is read. */
+export function CodeContext() {
+  const { t } = useTranslation();
+  const project = useProject();
+  const dataset = useActiveDataset();
+  const source = dataset?.source ? project.data?.manifest.sources[dataset.source] : undefined;
+  const options = Object.entries(source?.read_options ?? {}).filter(([, value]) => value !== null && value !== "");
+  return (
+    <section className={panel.section} aria-labelledby="code-source">
+      <h2 id="code-source" className={panel.heading}>
+        {t("modules.code.sourceTitle")}
+      </h2>
+      {!source ? (
+        <p className={panel.empty}>{t("modules.code.noSource")}</p>
+      ) : (
+        <dl className={styles.source}>
+          <dt>{t("modules.code.file")}</dt>
+          <dd title={source.path}>{source.path}</dd>
+          {source.file_type && (
+            <>
+              <dt>{t("modules.code.fileType")}</dt>
+              <dd>{source.file_type}</dd>
+            </>
+          )}
+          <dt>{t("modules.code.readOptions")}</dt>
+          <dd>{options.length ? options.map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join(", ") : t("modules.code.defaults")}</dd>
+        </dl>
+      )}
+    </section>
+  );
+}

@@ -564,6 +564,11 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           state.project = { ...state.project!, dirty: true, redo: redoCounts() };
           return json(state.project);
         }
+        case "POST /api/project/active-module":
+          if (!/^[a-z][a-z0-9-]{0,39}$/.test(String(body.module_id))) return fail("invalid_module");
+          manifest!.ui.active_module = body.module_id;
+          state.project = { ...state.project! };
+          return json(state.project);
         case "POST /api/project/active-dataset":
           manifest!.ui.active_dataset = body.dataset_id;
           state.project = { ...state.project! };

@@ -64,6 +64,11 @@ export const useSaveProjectAs = () =>
   useProjectMutation((v: { parent: string; name: string }) => sendJson<ProjectState>("POST", "/project/save-as", v));
 export const useRenameProject = () =>
   useProjectMutation((v: { name: string }) => sendJson<ProjectState>("PATCH", "/project", v));
+/** Remember the module last used with the project (UI state: the project is not marked as changed). */
+export const useSelectModule = () =>
+  useProjectMutation((moduleId: string) =>
+    sendJson<ProjectState>("POST", "/project/active-module", { module_id: moduleId }),
+  );
 export const useCloseProject = () =>
   useProjectMutation<{ discard?: boolean }, null>(async (v) => {
     await sendJson<null>("POST", "/project/close", v);

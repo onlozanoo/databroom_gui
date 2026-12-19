@@ -1,8 +1,8 @@
 import { useCallback } from "react";
 
-import { useCodeLanguages, useGeneratedCode } from "../../../api/code";
-import type { CodeLanguage, DatasetEntry, GeneratedCode } from "../../../api/types";
-import { draftKey, useCodeView, type CodeDraft } from "./store";
+import { useCodeLanguages, useGeneratedCode } from "../api/code";
+import type { CodeLanguage, DatasetEntry, GeneratedCode } from "../api/types";
+import { draftKey, useCodeWorkspace, type CodeDraft } from "./store";
 
 export interface DatasetCode {
   languages: CodeLanguage[];
@@ -28,13 +28,13 @@ const withoutDate = (code: string) => code.replace(/^(#|--) Date: .*$/m, "");
  * or the current one) and, on the current state, the user's edits. Edits are never synced back to the steps.
  */
 export function useDatasetCode(dataset: DatasetEntry | null, viewed: number | null, enabled = true): DatasetCode {
-  const language = useCodeView((state) => state.language);
+  const language = useCodeWorkspace((state) => state.language);
   const languages = useCodeLanguages();
   const query = useGeneratedCode(dataset, language, viewed, enabled);
   const key = dataset ? draftKey(dataset.id, language) : "";
-  const draft = useCodeView((state) => (key ? state.drafts[key] : undefined));
-  const setDraft = useCodeView((state) => state.setDraft);
-  const discardDraft = useCodeView((state) => state.discardDraft);
+  const draft = useCodeWorkspace((state) => (key ? state.drafts[key] : undefined));
+  const setDraft = useCodeWorkspace((state) => state.setDraft);
+  const discardDraft = useCodeWorkspace((state) => state.discardDraft);
 
   // placeholder data of another dataset, language or state is not shown as this one's code
   const generated =

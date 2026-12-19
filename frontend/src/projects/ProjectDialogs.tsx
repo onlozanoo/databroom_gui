@@ -17,6 +17,7 @@ import { Dialog } from "../ui/Dialog";
 import forms from "../ui/forms.module.css";
 import { useProjectActions, useProjectDialogs, type Proceed } from "./actions";
 import { FolderBrowser } from "./FolderBrowser";
+import { ModulePickerDialog } from "./ModulePickerDialog";
 
 function joinPath(parent: string, name: string): string {
   const separator = parent.includes("\\") ? "\\" : "/";
@@ -36,6 +37,7 @@ export function ProjectDialogs() {
       {dialog?.kind === "open" && <OpenProjectDialog discard={dialog.discard} onClose={close} />}
       {dialog?.kind === "rename" && <RenameDialog onClose={close} />}
       {dialog?.kind === "unsaved" && <UnsavedDialog proceed={dialog.proceed} onClose={close} />}
+      {dialog?.kind === "modules" && <ModulePickerDialog onClose={close} />}
       {error != null && dialog === null && (
         <Dialog
           open

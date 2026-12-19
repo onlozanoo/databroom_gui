@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ApiError } from "../../../api/client";
-import { useSaveScript } from "../../../api/code";
-import type { CodeLanguage } from "../../../api/types";
-import { errorText } from "../../../i18n/errors";
-import { FolderBrowser } from "../../../projects/FolderBrowser";
-import buttons from "../../../ui/buttons.module.css";
-import { Dialog } from "../../../ui/Dialog";
-import forms from "../../../ui/forms.module.css";
-import workspace from "../../../workspace/Workspace.module.css";
-import { useCodeView } from "./store";
+import { ApiError } from "../api/client";
+import { useSaveScript } from "../api/code";
+import type { CodeLanguage } from "../api/types";
+import { errorText } from "../i18n/errors";
+import { FolderBrowser } from "../projects/FolderBrowser";
+import buttons from "../ui/buttons.module.css";
+import { Dialog } from "../ui/Dialog";
+import forms from "../ui/forms.module.css";
+import workspace from "../workspace/Workspace.module.css";
+import { useCodeWorkspace } from "./store";
 
 interface SaveScriptDialogProps {
   code: string;
@@ -27,7 +27,7 @@ interface SaveScriptDialogProps {
 export function SaveScriptDialog({ code, language, datasetId, defaultName, onClose }: SaveScriptDialogProps) {
   const { t } = useTranslation();
   const save = useSaveScript();
-  const { scriptFolder, setScriptFolder } = useCodeView();
+  const { scriptFolder, setScriptFolder } = useCodeWorkspace();
   const [name, setName] = useState(defaultName);
   const [target, setTarget] = useState<"project" | "folder">("project");
   const [folder, setFolder] = useState<string | null>(scriptFolder);

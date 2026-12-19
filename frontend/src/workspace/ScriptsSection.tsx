@@ -1,23 +1,30 @@
 import { FileCode, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useParams } from "react-router";
 
 import { useReadScript, useRemoveScript } from "../api/code";
 import { useProject } from "../api/projects";
+import { CODE_MODULE_ID, scriptTab, useCodeWorkspace } from "../code/store";
 import { errorText } from "../i18n/errors";
-import { useCodeView } from "../modules/data-cleaning/code/store";
 import panel from "../shell/SidePanel.module.css";
 import styles from "./Workspace.module.css";
 
-/** Scripts saved in the project's scripts/ folder: open one in the Code tab, take one out of the list. */
+/**
+ * Scripts saved in the project's scripts/ folder. While the Code module is open a script opens in an editor
+ * tab there; elsewhere the list only shows them (this section never switches modules). A script can be taken
+ * out of the list at any time (its file is kept).
+ */
 export function ScriptsSection() {
   const { t } = useTranslation();
   const project = useProject();
+  const { moduleId } = useParams();
   const read = useReadScript();
   const remove = useRemoveScript();
-  const openScript = useCodeView((state) => state.openScript);
-  const opened = useCodeView((state) => state.script);
-  const closeScript = useCodeView((state) => state.closeScript);
+  const openScript = useCodeWorkspace((state) => state.openScript);
+  const active = useCodeWorkspace((state) => state.active);
+  const closeScript = useCodeWorkspace((state) => state.closeScript);
   const scripts = (project.data?.manifest.scripts ?? []).filter((entry) => entry.id);
+  const canOpen = moduleId === CODE_MODULE_ID;
 
   const open = async (scriptId: string) => {
     try {
@@ -47,15 +54,16 @@ export function ScriptsSection() {
           {scripts.map((script) => {
             const name = script.name ?? script.path;
             const extension = script.path.slice(script.path.lastIndexOf("."));
-            const active = opened?.id === script.id;
+            const current = canOpen && active === scriptTab(script.id!);
             return (
-              <li key={script.id} className={`${styles.item} ${active ? styles.active : ""}`}>
+              <li key={script.id} className={`${styles.item} ${current ? styles.active : ""}`}>
                 <button
                   type="button"
                   className={styles.itemButton}
                   aria-label={t("code.openScript", { name })}
-                  aria-current={active ? "true" : undefined}
-                  title={script.path}
+                  aria-current={current ? "true" : undefined}
+                  title={canOpen ? script.path : t("code.openInCodeModule")}
+                  disabled={!canOpen}
                   onClick={() => void open(script.id!)}
                 >
                   <FileCode size={14} aria-hidden="true" />
@@ -68,9 +76,7 @@ export function ScriptsSection() {
                   aria-label={t("code.removeScript", { name })}
                   title={t("code.removeScript", { name })}
                   disabled={remove.isPending}
-                  onClick={() =>
-                    void remove.mutateAsync(script.id!).then(() => active && closeScript(), () => undefined)
-                  }
+                  onClick={() => void remove.mutateAsync(script.id!).then(() => closeScript(script.id!), () => undefined)}
                 >
                   <X size={14} aria-hidden="true" />
                 </button>
@@ -79,6 +85,7 @@ export function ScriptsSection() {
           })}
         </ul>
       )}
+      {scripts.length > 0 && !canOpen && <p className={panel.empty}>{t("code.openInCodeModule")}</p>}
       {(read.isError || remove.isError) && (
         <p role="alert" className={styles.warning}>
           {errorText(t, read.error ?? remove.error)}

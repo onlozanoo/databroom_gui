@@ -6,8 +6,8 @@ FastAPI backend that consumes Databroom Core through its public Python API.
 
 **Status:** **v0.3.0 — Advanced Editing** (step management, work from historical states, grid selection and
 keyboard, direct editing and paste, combine datasets with snapshots, project format v2). Not published on PyPI yet.
-**In development for v0.4.0 — Professional Workspace:** code panel and **Código** tab (generated scripts, project
-scripts); see *Code* below. Parity with the legacy Streamlit GUI:
+**In development for v0.4.0 — Professional Workspace:** the **Código** module (generated scripts, project
+scripts) and the module picker; see *Code module* below. Parity with the legacy Streamlit GUI:
 [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -41,11 +41,12 @@ src/databroom_gui/
 frontend/src/
 ├── app/        # providers and routes: / (Home), /modules, /settings, /m/<module-id>
 ├── home/       # Home: projects (new / open / quick session / recent), modules, settings
-├── projects/   # project actions + dialogs (new, open, save as, rename, unsaved changes), FolderBrowser
+├── projects/   # project actions + dialogs (new, open, save as, rename, unsaved changes, module picker), FolderBrowser
 ├── ui/         # shared Dialog (Radix), CodeEditor (CodeMirror 6), buttons and form styles
 ├── shell/      # Application Shell: TopBar, SidePanel (fixed workspace panel), StatusBar, SettingsMenu
 ├── workspace/  # Datasets section of the side panel, import and remove dialogs
-├── modules/    # internal module registry; data-cleaning/ (table, operation forms, steps, code/)
+├── code/       # shared code service: editor state (tabs, drafts, language), notices, save-script dialog
+├── modules/    # internal module registry; data-cleaning/ (table, operation forms, steps), code/ (Code module)
 ├── api/        # fetch client, response types, TanStack Query hooks
 ├── theme/      # DESIGN_GUIDE tokens (tokens.css), light / dark / system theme
 └── i18n/       # es / en (react-i18next); a test enforces identical keys
@@ -209,36 +210,46 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   (`protected_file`). Data is written to a temporary file in the same folder first, so a failed export
   (`export_failed`) leaves any previous file untouched. Excel is the slowest writer (about 16 s for 48 614 rows
   × 24 columns, openpyxl); the others take well under a second for that size.
-- **Code (0.4, in development):** the dataset has two views, **Datos** and **Código** (tabs; arrow keys move
-  between them). Profile and Schema will join them later in v0.4.0.
-  - *Code panel:* beside the table (300 px, DESIGN_GUIDE section 6) the code of the state shown, read only,
-    with long lines wrapped, a language selector, **Copiar** and **Abrir en la pestaña Código**. It can be
-    hidden and shown again (*Panel de código*); it starts open on windows at least 1 366 px wide and folded
-    below, and the choice and the language are remembered on this computer (`localStorage`). Nothing is
-    generated while it is folded.
+- **Code module (0.4, in development):** code generation is its own module, **Código** (`/m/code`), next to
+  Data Cleaning (user decision 2026-12-18; `../Base READMEs/DESIGN_GUIDE.md` section 6 placed a code panel and a
+  Code tab inside Data Cleaning: Data Cleaning has no code view and no link to the module, which is opened from
+  the modules menu on the project already loaded). It works on the dataset active in the workspace.
+  - *Layout:* editor tabs over three columns, **Pasos | código | Vista previa**. *Pasos* numbers the source 0
+    and the steps 1..n (disabled steps struck through, a failing step marked); choosing one shows the code and
+    the first 50 rows of the state after it (the module's own choice, independent of Data Cleaning's history
+    view). The preview can be folded; it starts folded on windows under 1 366 px wide, the columns tighten
+    below that and the preview always folds under 1 100 px. The language, the preview choice and the edits
+    are remembered on this computer (`localStorage`) or for the app session. The side panel's context section
+    shows the source file and its read options.
   - *Generation:* Core's `CodeGenerator` (`render_script`) turns the operations the state repeats (the frame's
-    Core history: the enabled steps that ran, up to the viewed step) into a complete script in **Python
+    Core history: the enabled steps that ran, up to the chosen step) into a complete script in **Python
     (Databroom)** (default), **Python (pandas)**, **Python (polars)**, **R (tidyverse)** or **SQL Server
     (T-SQL)**. The script reads the source by its absolute path, as it was imported (separator, encoding and
-    Excel sheet; Core >= 0.9), and the
-    snapshots its `join` / `concat` steps use by theirs. A step the language cannot express faithfully (for
-    example `edit_cells` in T-SQL) becomes an explicit stop in the script and is listed; the script never does
-    something different. With Core 0.8 the encoding and the Excel sheet are not in the script and are listed. With a
-    failing step the script covers the steps before it. The code is regenerated whenever the steps or the
-    snapshots change.
-  - *Code tab:* CodeMirror 6 editor (line numbers, undo, search with `Ctrl+F`, highlighting from the theme
-    tokens `--code-*`). On the current state the generated code can be edited: the edit is never synced back to
-    the steps, is marked *Editado a mano* (or as outdated once the steps change) and lasts until the app is
-    closed; **Regenerar** discards it. An earlier state is shown read only. **Guardar como script…** writes the
-    code to the project's `scripts/` folder (listed in the *Scripts* section and in the manifest
+    Excel sheet; Core >= 0.9), and the snapshots its `join` / `concat` steps use by theirs. A step the language
+    cannot express faithfully (for example `edit_cells` in T-SQL) becomes an explicit stop in the script and is
+    listed; the script never does something different. With Core 0.8 the encoding and the Excel sheet are not
+    in the script and are listed. With a failing step the script covers the steps before it. The code is
+    regenerated whenever the steps or the snapshots change.
+  - *Editor:* CodeMirror 6 (line numbers, undo, search with `Ctrl+F`, highlighting from the theme tokens
+    `--code-*`). On the current state the generated code can be edited: the edit is never synced back to the
+    steps, is marked *Editado a mano* (or as outdated once the steps change) and lasts until the app is closed;
+    **Regenerar** discards it. An earlier state is shown read only. **Guardar como script…** writes the code to
+    the project's `scripts/` folder (listed in the *Scripts* section and in the manifest
     `scripts: [{id, name, path, language, dataset, updated_at}]`) or exports it to another folder; an existing
-    file is replaced only after confirming, and the file is written to a temporary file first. **Exportar →
-    Código…** opens the tab.
-  - *Scripts section:* a script opens in the Code tab, where it is edited and saved back to its file
-    (**Guardar script**); **×** takes it out of the list (the file is kept). Running a script from the app is
-    planned with tasks and cancellation (child process, after an explicit confirmation).
-  - Verified: the pandas, polars and Databroom scripts of a history with a join through a snapshot, run on
-    their own in a child process, give the same data as the app (`tests/test_code.py`).
+    file is replaced only after confirming, and the file is written to a temporary file first.
+  - *Scripts:* while the Code module is open, a script of the *Scripts* section opens in its own tab (arrow keys
+    move between tabs, a dot marks unsaved edits, **×** closes the tab) and is saved back to its file
+    (**Guardar script**). In other modules the section only lists the scripts. **×** in the section takes a
+    script out of the list (the file is kept). Running scripts, notebook export and code from saved pipelines
+    come in the next v0.4.0 blocks.
+  - Verified: the pandas, polars and Databroom scripts of a history with a join through a snapshot, and of
+    sources read with an encoding or from an Excel sheet, run on their own in a child process, give the same
+    data as the app (`tests/test_code.py`).
+- **Choosing a module (0.4):** opening, creating or continuing a project (and a quick session) shows the window
+  **Elige un módulo**: the module last used with the project is preselected (`manifest.ui.active_module`, saved
+  as UI state, which does not mark the project as changed), arrow keys move the choice and Enter or a double
+  click opens it; closing it stays on Home with the project loaded. **Home → Módulos** opens a module when a
+  project is loaded, and the top bar switches modules keeping the project and the active dataset.
 - **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
   by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source
   (`source_missing`) is reported in the table area, and a step that no longer applies is kept and marked as
@@ -280,6 +291,7 @@ Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM
 | `POST /api/scripts` · `GET` / `DELETE /api/scripts/{id}` | write `{name, language, code, dataset_id?, folder?, overwrite?}` as `<name><ext>` in the project's `scripts/` (listed) or exported (`file_exists` 409 unless `overwrite`; response adds `written`) · read a project script `{script, code}` · take it out of the list (file kept); `script_not_found` (404) |
 | `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
+| `POST /api/project/active-module` | remember the module last used `{module_id}` (UI state, not marked as a change; `invalid_module` 400) |
 | `GET /api/docs` | OpenAPI UI |
 
 Errors are `{"detail": {"code", "message", "path"}}`; the frontend translates `code` (`errors.<code>`).

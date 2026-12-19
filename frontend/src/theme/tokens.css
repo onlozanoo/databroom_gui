@@ -67,6 +67,7 @@
   --topbar-height: 48px;
   --sidepanel-width: 240px;
   --statusbar-height: 28px;
-  /* Code panel of Data Cleaning (DESIGN_GUIDE section 6: 260-320 px, folds first) */
-  --codepanel-width: 300px;
+  /* Code module columns (GUI-040-003): steps | code | preview */
+  --code-steps-width: 240px;
+  --code-preview-width: minmax(260px, 30%);
 }

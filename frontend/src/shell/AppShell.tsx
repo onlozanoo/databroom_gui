@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useParams } from "react-router";
 
-import { useProject } from "../api/projects";
+import { useProject, useSelectModule } from "../api/projects";
 import type { ProjectState } from "../api/types";
 import { findModule } from "../modules/registry";
 import { useProjectActions } from "../projects/actions";
@@ -27,6 +27,15 @@ function Shell({ project }: { project: ProjectState }) {
   const { moduleId } = useParams();
   const module = findModule(moduleId);
   const { save } = useProjectActions();
+  const selectModule = useSelectModule();
+  const remember = useRef(selectModule.mutate);
+  remember.current = selectModule.mutate;
+  const lastModule = project.manifest.ui?.active_module;
+
+  // the module in use is remembered with the project, so the module picker preselects it next time
+  useEffect(() => {
+    if (module && module.id !== lastModule) remember.current(module.id);
+  }, [module, lastModule]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

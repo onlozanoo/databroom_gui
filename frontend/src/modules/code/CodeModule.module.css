@@ -1,0 +1,367 @@
+/* Code module (GUI-040-003): editor tabs over three columns, steps | code | data preview. */
+.module {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-4) var(--space-6) var(--space-4);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.title {
+  margin: 0;
+  font: var(--text-title);
+}
+
+.emptyState {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-6);
+  text-align: center;
+}
+
+.muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.alert {
+  margin: 0;
+  color: var(--error);
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font: var(--text-body-strong);
+  cursor: pointer;
+}
+
+.toggle:hover {
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+/* Editor tabs */
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabItem {
+  display: flex;
+  align-items: center;
+  flex: none;
+  max-width: 260px;
+  border-bottom: 2px solid transparent;
+}
+
+.tabItem.selected {
+  border-bottom-color: var(--accent);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: var(--text-body-strong);
+  cursor: pointer;
+}
+
+.selected .tab,
+.tab:hover {
+  color: var(--ink);
+}
+
+.tabLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dirty {
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.tabClose {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-cell);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tabClose:hover {
+  background: var(--surface-alt);
+  color: var(--ink);
+}
+
+.tab:focus-visible,
+.tabClose:focus-visible,
+.toggle:focus-visible,
+.step:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Columns */
+.columns {
+  display: grid;
+  grid-template-columns: var(--code-steps-width) minmax(0, 1fr) var(--code-preview-width);
+  gap: var(--space-3);
+  flex: 1;
+  min-height: 0;
+  padding-top: var(--space-3);
+}
+
+.columns.noPreview {
+  grid-template-columns: var(--code-steps-width) minmax(0, 1fr);
+}
+
+/* narrower windows: tighter columns (the preview also starts folded below 1366 px, see code/store.ts) */
+@media (max-width: 1365px) {
+  .columns {
+    grid-template-columns: 200px minmax(0, 1fr) minmax(220px, 26%);
+    gap: var(--space-2);
+  }
+}
+
+/* the preview folds first on narrow screens */
+@media (max-width: 1099px) {
+  .columns,
+  .columns.noPreview {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+
+  .preview {
+    display: none;
+  }
+}
+
+.columnHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.columnTitle {
+  margin: 0;
+  font: var(--text-label);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.steps,
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.stepList {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 28px;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-cell);
+  background: transparent;
+  color: var(--ink);
+  font: var(--text-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.step:hover:not(:disabled) {
+  background: var(--surface-alt);
+}
+
+.step[aria-current="step"] {
+  background: var(--surface-alt);
+  box-shadow: inset 3px 0 0 var(--accent);
+  font-weight: 600;
+}
+
+.step:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.stepNumber {
+  flex: none;
+  min-width: 18px;
+  color: var(--muted);
+  font: var(--text-mono);
+  font-size: 12px;
+}
+
+.stepName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.disabled {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.failing {
+  flex: none;
+  color: var(--warn);
+}
+
+.code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.barLabel {
+  font: var(--text-label);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.scriptPath {
+  font: var(--text-mono);
+  overflow-wrap: anywhere;
+}
+
+.editor {
+  flex: 1;
+  min-height: 160px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+
+/* Preview */
+.previewTable {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-cell);
+}
+
+.previewTable table {
+  border-collapse: collapse;
+  font: var(--text-mono);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.previewTable th,
+.previewTable td {
+  max-width: 180px;
+  padding: 2px var(--space-2);
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewTable th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-alt);
+  vertical-align: bottom;
+}
+
+.columnName {
+  display: block;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.dtype {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.null {
+  background: var(--surface-alt);
+}
+
+/* Context section: where the dataset is read from */
+.source {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.source dt {
+  color: var(--muted);
+  font: var(--text-label);
+}
+
+.source dd {
+  margin: 0 0 var(--space-1);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

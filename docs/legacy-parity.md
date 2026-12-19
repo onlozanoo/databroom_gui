@@ -29,7 +29,7 @@ Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on p
 | Reload Broom (developer helper) | ⛔ not needed (operations come from the Core registry at start) | — |
 | History list and pipeline load / save | ✅ steps panel; pipelines saved in the project or exported, applied from the project or a file (all or nothing); pipelines that use snapshots carry them beside the file, with a warning (also for cell edits) | — |
 | Download cleaned data (CSV, Parquet) | ✅ written to a chosen folder as CSV, Excel, JSON or Parquet, current or viewed state | — |
-| Export code (Databroom, pandas, polars, R, T-SQL) | ✅ since 0.4 (in development): code panel beside the table and **Código** tab (same five languages, untranslatable steps listed), editable, copied or saved as a script in the project or another folder | — |
+| Export code (Databroom, pandas, polars, R, T-SQL) | ✅ since 0.4 (in development): the **Código** module (same five languages, untranslatable steps listed, steps | code | preview), editable, copied or saved as a script in the project or another folder; it is a module of its own, not part of Data Cleaning (user decision 2026-12-18) | — |
 | Data info (ydata-profiling report) | ❌ | Profile v0.4.0; Data Profiling module 1.2.0 |
 | Convert to Parquet / Parquet bridge notice | ❌ (snapshots of join / concat inputs are Parquet since 0.3) | cache, v0.4.0 |
 | "Learn" tab (guided demo of every operation) | ⛔ out of scope (user decision 2026-12-18); the operation modals keep their descriptions and parameter help from Core's guides | — |
