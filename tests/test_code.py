@@ -76,6 +76,8 @@ def test_languages(api):
     assert [(item["id"], item["extension"]) for item in languages] == [
         ("broom", ".py"), ("pandas", ".py"), ("polars", ".py"), ("r", ".R"), ("tsql", ".sql")]
     assert all(item["label"] for item in languages)
+    # Core 0.9 writes notebooks for every language but T-SQL
+    assert [item["id"] for item in languages if item["notebook"]] == ["broom", "pandas", "polars", "r"]
 
 
 @pytest.mark.parametrize("language", ["broom", "pandas", "polars"])
@@ -235,3 +237,113 @@ def test_export_a_script_and_invalid_scripts(api, project, tmp_path):
     ):
         response = api.post("/api/scripts", json=body)
         assert (response.status_code, response.json()["detail"]["code"]) == expected
+
+
+# ---------------------------------------------------------------------------
+# GUI-040-004: the lines of each step, and notebooks
+# ---------------------------------------------------------------------------
+
+def _lines(body, span):
+    return "\n".join(body["code"].split("\n")[span["first"] - 1:span["last"]])
+
+
+@pytest.mark.parametrize("language", ["broom", "pandas", "polars", "r", "tsql"])
+def test_each_step_has_its_lines_in_the_script(api, project, language):
+    _, data = project
+    dataset_id = cleaned(api, data)
+    body = generate(api, dataset_id, language).json()
+    assert [span["index"] for span in body["spans"]] == [0, 1, 2]
+    if language in ("broom", "pandas", "polars", "tsql"):
+        mark = {"broom": ".{}(", "tsql": "-- Step {}: "}.get(language, "# Step {}: ")
+        for span, function in zip(body["spans"], ["clean_columns", "remove_empty_rows", "rename_columns"]):
+            text = _lines(body, span)
+            assert (mark.format(function) if language == "broom" else mark.format(span["index"] + 1)) in text
+    else:  # R chains the three steps: each verb is the line of its step
+        assert "rename(" in _lines(body, body["spans"][2]) and "rename(" not in _lines(body, body["spans"][1])
+
+
+def test_step_lines_follow_the_dataset_positions(api, project):
+    _, data = project
+    dataset_id = cleaned(api, data)
+    step = api.get("/api/project").json()["manifest"]["datasets"][0]["steps"][1]
+    api.patch(f"/api/datasets/{dataset_id}/steps/{step['id']}", json={"enabled": False})
+    body = generate(api, dataset_id, "pandas").json()
+    # the disabled step writes nothing: the rename (third step) keeps its position
+    assert [span["index"] for span in body["spans"]] == [0, 2]
+    assert "rename" in _lines(body, body["spans"][1])
+    earlier = generate(api, dataset_id, "pandas", at=2).json()
+    assert [span["index"] for span in earlier["spans"]] == [0]
+    assert generate(api, import_file(api, data / "clients.csv"), "pandas").json()["spans"] == []
+
+
+def test_no_spans_with_a_core_that_does_not_report_them(api, project, monkeypatch):
+    import databroom.generators.base as base
+
+    class Core08(base.CodeGenerator):
+        render_notebook = None
+
+        def render_script(self, *args, **kwargs):
+            script = super().render_script(*args, **kwargs)
+            del self.step_spans
+            return script
+
+    monkeypatch.setattr(base, "CodeGenerator", Core08)
+    _, data = project
+    dataset_id = cleaned(api, data)
+    assert generate(api, dataset_id).json()["spans"] is None
+    assert not any(item["notebook"] for item in api.get("/api/code/languages").json())
+    response = api.post(f"/api/datasets/{dataset_id}/notebook", json={"language": "pandas", "name": "n"})
+    assert response.status_code == 400 and response.json()["detail"]["code"] == "notebook_unavailable"
+
+
+def _code_cells(notebook):
+    return "\n\n".join("".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code")
+
+
+@pytest.mark.parametrize("language", ["broom", "pandas"])
+def test_export_a_notebook_that_rebuilds_the_dataset(api, project, tmp_path, language):
+    folder, data = project
+    dataset_id = cleaned(api, data)
+    api.post("/api/project/save", json={})
+    response = api.post(f"/api/datasets/{dataset_id}/notebook", json={"language": language, "name": "sales"})
+    assert response.status_code == 200, response.text
+    written = Path(response.json()["written"])
+    assert written == folder / "scripts" / "sales.ipynb"
+    notebook = json.loads(written.read_text(encoding="utf-8"))
+    assert notebook["nbformat"] == 4 and notebook["metadata"]["kernelspec"]["name"] == "python3"
+    assert "".join(notebook["cells"][0]["source"]).startswith("# sales")  # titled with the dataset name
+    assert sum("".join(cell["source"]).startswith("## Step ") for cell in notebook["cells"]) == 3
+    # an export: the project's scripts and its saved state do not change
+    project_state = api.get("/api/project").json()
+    assert project_state["manifest"]["scripts"] == [] and not project_state["dirty"]
+    pd.testing.assert_frame_equal(run_script(_code_cells(notebook), tmp_path), gui_result(api, dataset_id, tmp_path),
+                                  check_dtype=False)
+
+
+def test_notebook_of_an_earlier_state_replace_and_errors(api, project, tmp_path):
+    folder, data = project
+    dataset_id = cleaned(api, data)
+    url = f"/api/datasets/{dataset_id}/notebook"
+    first = api.post(url, json={"language": "r", "name": "sales.ipynb", "at": 1})
+    assert first.status_code == 200, first.text
+    notebook = json.loads((folder / "scripts" / "sales.ipynb").read_text(encoding="utf-8"))
+    assert notebook["metadata"]["kernelspec"]["name"] == "ir"
+    assert sum("".join(cell["source"]).startswith("## Step ") for cell in notebook["cells"]) == 1
+
+    again = api.post(url, json={"language": "r", "name": "sales"})
+    assert again.status_code == 409 and again.json()["detail"]["code"] == "file_exists"
+    assert api.post(url, json={"language": "r", "name": "sales", "overwrite": True}).status_code == 200
+    exported = api.post(url, json={"language": "polars", "name": "other", "folder": str(tmp_path)})
+    assert Path(exported.json()["written"]) == tmp_path / "other.ipynb"
+
+    def code(response):
+        return response.status_code, response.json()["detail"]["code"]
+
+    assert code(api.post(url, json={"language": "tsql", "name": "x"})) == (400, "notebook_unavailable")
+    assert code(api.post(url, json={"language": "cobol", "name": "x"})) == (400, "invalid_language")
+    assert code(api.post(url, json={"language": "pandas", "name": "x", "folder": str(tmp_path / "nope")})) == (
+        404, "not_found")
+    plain = import_file(api, data / "clients.csv")
+    assert code(api.post(f"/api/datasets/{plain}/notebook", json={"language": "pandas", "name": "x"})) == (
+        422, "no_steps")
+    assert api.post(url, json={"language": "pandas", "name": "x", "at": -1}).status_code == 422

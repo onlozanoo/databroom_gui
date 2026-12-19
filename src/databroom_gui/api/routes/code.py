@@ -26,9 +26,18 @@ class ScriptBody(BaseModel):
     overwrite: bool = False
 
 
+class NotebookBody(BaseModel):
+    language: str
+    name: str
+    at: Optional[int] = Field(None, ge=0)  # the state after ``at`` steps; None = the current state
+    folder: Optional[str] = None  # export to this folder; None = the project's scripts/ folder
+    overwrite: bool = False
+
+
 @router.get("/code/languages")
-def languages() -> List[Dict[str, str]]:
-    """Languages code can be generated in: Core target id, label and script file extension."""
+def languages() -> List[Dict[str, Any]]:
+    """Languages code can be generated in: Core target id, label, script file extension and whether a
+    Jupyter notebook can be written in it."""
     return core_adapter.code_languages()
 
 
@@ -38,6 +47,13 @@ def generate(dataset_id: str, request: Request, language: str = Query("broom"),
     """The script that rebuilds the dataset's current state (or the state after ``at`` steps) from its
     source file, with the steps the language cannot express listed in ``problems``."""
     return _session(request).generate_code(dataset_id, language, at)
+
+
+@router.post("/datasets/{dataset_id}/notebook")
+def notebook(dataset_id: str, body: NotebookBody, request: Request) -> Dict[str, Any]:
+    """Write the dataset's code as a Jupyter notebook (one cell per step) and return the path written."""
+    return _session(request).export_notebook(dataset_id, body.language, body.at, body.name, body.folder,
+                                             body.overwrite)
 
 
 @router.post("/scripts")

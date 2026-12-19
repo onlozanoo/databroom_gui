@@ -1154,7 +1154,9 @@ class ProjectSession:
         source file, in ``language`` (Core code generator). Nothing changes.
 
         The script reads the source by its absolute path and the snapshots its steps use by theirs. When a
-        step fails the script covers the steps before it (``issue`` names the failing one)."""
+        step fails the script covers the steps before it (``issue`` names the failing one). ``spans`` gives the
+        script lines of each step (``{"index", "first", "last"}``, ``index`` = 0-based position in the dataset's
+        steps; disabled steps write no line); ``None`` when the installed Core does not report them."""
         with self._lock:
             manifest = self._require()
             dataset = ds.find(manifest, dataset_id)
@@ -1167,9 +1169,73 @@ class ProjectSession:
             except CoreOperationError as exc:
                 status = 400 if exc.code == "invalid_language" else 422
                 raise ProjectError(exc.code, exc.message, status_code=status) from exc
+            data["spans"] = self._step_spans(dataset, at, data.get("spans"), data["history_steps"])
             data.update(self._shown(dataset, at))
             data["issue"] = self._issues.get(dataset_id)
             return data
+
+    @staticmethod
+    def _step_spans(dataset: Dict[str, Any], at: Optional[int], spans: Optional[List[Dict[str, int]]],
+                    ran: int) -> Optional[List[Dict[str, int]]]:
+        """Core numbers the operations the frame ran (one per enabled step, in order): give each span the
+        position of its step in the dataset's history instead."""
+        if spans is None:
+            return None
+        steps = dataset["steps"] if at is None else dataset["steps"][:at]
+        enabled = [index for index, step in enumerate(steps) if step.get("enabled", True)]
+        if ran > len(enabled):  # the frame does not match the steps: no line is attributed
+            return []
+        return [{"index": enabled[span["step"] - 1], "first": span["first"], "last": span["last"]}
+                for span in spans if 1 <= span["step"] <= ran]
+
+    def export_notebook(self, dataset_id: str, language: str, at: Optional[int], name: str,
+                        folder: Optional[str] = None, overwrite: bool = False) -> Dict[str, Any]:
+        """Write the dataset's code (current state or after ``at`` steps) as a Jupyter notebook ``<name>.ipynb``
+        in the project's scripts/ folder or in ``folder``. It is an export: the project's list of scripts and
+        the project itself do not change. An existing file is replaced only with ``overwrite``."""
+        with self._lock:
+            manifest = self._require()
+            dataset = ds.find(manifest, dataset_id)
+            frame = self._frame_at(dataset, at)
+            source = manifest["sources"].get(dataset.get("source")) or {}
+            path = ds.source_path(self.folder, source) if source else None
+            try:
+                text = core_adapter.generate_notebook(frame, language, str(path) if path else "",
+                                                      source.get("read_options") or {}, source.get("file_type"),
+                                                      title=dataset.get("name"))
+            except CoreOperationError as exc:
+                status = 400 if exc.code in ("invalid_language", "notebook_unavailable") else 422
+                raise ProjectError(exc.code, exc.message, status_code=status) from exc
+            target = self._write_code_file(name, ".ipynb", text, folder, overwrite)
+            return {"written": str(target)}
+
+    def _write_code_file(self, name: str, extension: str, text: str, folder: Optional[str],
+                         overwrite: bool) -> Path:
+        """Write ``text`` to ``<name><extension>`` in ``folder`` or the project's scripts/ folder, through a
+        temporary file (a failed write leaves no partial file). Code extensions are never those of the
+        project's data files, so only an existing file of the same name is at stake (``overwrite``)."""
+        stem = name.strip()
+        if stem.lower().endswith(extension.lower()):
+            stem = stem[: -len(extension)]
+        stem = check_name(stem)
+        if folder:
+            target_dir = Path(folder).expanduser()
+            if not target_dir.is_dir():
+                raise ProjectError("not_found", "The folder does not exist", str(target_dir), 404)
+        else:
+            target_dir = self.folder / "scripts"
+            target_dir.mkdir(parents=True, exist_ok=True)
+        target = target_dir / f"{stem}{extension}"
+        if target.exists() and not overwrite:
+            raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
+        temporary = target_dir / f".{stem}.{mf.new_id('tmp')}{extension}"
+        try:
+            temporary.write_text(text, encoding="utf-8", newline="\n")
+            temporary.replace(target)
+        except OSError as exc:
+            temporary.unlink(missing_ok=True)
+            raise ProjectError("write_failed", f"Cannot write the file: {exc}", str(target)) from exc
+        return target
 
     def _script_entry(self, script_id: str) -> Dict[str, Any]:
         manifest = self._require()
@@ -1193,28 +1259,8 @@ class ProjectSession:
                 raise ProjectError("invalid_language", f"Unsupported language: {language}")
             if dataset_id is not None:
                 ds.find(manifest, dataset_id)
-            extension = extensions[language]
-            stem = name.strip()
-            if stem.lower().endswith(extension.lower()):
-                stem = stem[: -len(extension)]
-            stem = check_name(stem)
-            if folder:
-                target_dir = Path(folder).expanduser()
-                if not target_dir.is_dir():
-                    raise ProjectError("not_found", "The folder does not exist", str(target_dir), 404)
-            else:
-                target_dir = self.folder / "scripts"
-                target_dir.mkdir(parents=True, exist_ok=True)
-            target = target_dir / f"{stem}{extension}"
-            if target.exists() and not overwrite:
-                raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
-            temporary = target_dir / f".{stem}.{mf.new_id('tmp')}{extension}"
-            try:
-                temporary.write_text(code, encoding="utf-8", newline="\n")
-                temporary.replace(target)
-            except OSError as exc:
-                temporary.unlink(missing_ok=True)
-                raise ProjectError("write_failed", f"Cannot write the script: {exc}", str(target)) from exc
+            target = self._write_code_file(name, extensions[language], code, folder, overwrite)
+            stem = target.stem
             if not folder:
                 relative = f"scripts/{target.name}"
                 entry = next((item for item in manifest["scripts"] if item.get("path") == relative), None)
