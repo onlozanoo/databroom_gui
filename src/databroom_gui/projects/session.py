@@ -22,6 +22,7 @@ TEMP_PREFIX = "databroom-session-"
 MAX_UNDO = 200  # history changes kept per dataset to be undone (this app session only)
 PREVIEW_SAMPLE_ROWS = 1000  # rows a disabled step is validated on when its parameters change
 MAX_COPY_CELLS = 1_000_000  # cells one copy to the clipboard may hold
+MODULE_ID = re.compile(r"[a-z][a-z0-9-]{0,39}")  # frontend module ids (/m/<id>)
 MAX_EDIT_CELLS = 10_000  # cells one edit, paste or clear may change (each one is stored in the project)
 GRID_EDIT = "grid"  # ``source`` of edit_cells steps made in the table: consecutive ones are merged
 MAX_NAME_LENGTH = 100
@@ -1307,6 +1308,17 @@ class ProjectSession:
             if dataset_id is not None:
                 ds.find(manifest, dataset_id)
             manifest["ui"]["active_dataset"] = dataset_id
+            return self.state()
+
+    def select_module(self, module_id: str) -> Dict[str, Any]:
+        """Remember the module last used with the project (UI state: does not mark the project as changed).
+
+        The module ids belong to the frontend; an id the frontend does not know falls back to its default."""
+        with self._lock:
+            manifest = self._require()
+            if not isinstance(module_id, str) or not MODULE_ID.fullmatch(module_id):
+                raise ProjectError("invalid_module", "Invalid module id")
+            manifest["ui"]["active_module"] = module_id
             return self.state()
 
     def remove_dataset(self, dataset_id: str) -> Dict[str, Any]:

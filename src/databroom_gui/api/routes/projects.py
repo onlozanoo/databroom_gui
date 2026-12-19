@@ -41,6 +41,10 @@ class PathBody(BaseModel):
     path: str
 
 
+class ModuleBody(BaseModel):
+    module_id: str
+
+
 @router.get("/project")
 def current(request: Request) -> Optional[Dict[str, Any]]:
     """The open project, or null."""
@@ -68,6 +72,12 @@ def patch(body: PatchBody, request: Request) -> Dict[str, Any]:
     if body.name is not None:
         return session.rename(body.name)
     return session.state()
+
+
+@router.post("/project/active-module")
+def select_module(body: ModuleBody, request: Request) -> Dict[str, Any]:
+    """Remember the module last used with the project (the module picker preselects it)."""
+    return _session(request).select_module(body.module_id)
 
 
 @router.post("/project/save")

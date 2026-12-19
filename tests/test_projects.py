@@ -67,6 +67,21 @@ def test_rename_marks_dirty_and_save_persists(api, tmp_path):
     assert not list(folder.glob(".project.*.tmp"))  # atomic write leaves no temp file
 
 
+def test_the_last_module_is_remembered_without_marking_changes(api, tmp_path):
+    """GUI-040-003: the module picker preselects the module last used with the project."""
+    folder = Path(create(api, tmp_path).json()["path"])
+    assert read_manifest(folder)["ui"]["active_module"] == "data-cleaning"
+    body = api.post("/api/project/active-module", json={"module_id": "code"}).json()
+    assert body["manifest"]["ui"]["active_module"] == "code" and body["dirty"] is False
+    api.post("/api/project/save")
+    assert read_manifest(folder)["ui"]["active_module"] == "code"
+    for bad in ("", "Code", "../x", "a" * 41, "code module"):
+        response = api.post("/api/project/active-module", json={"module_id": bad})
+        assert (response.status_code, response.json()["detail"]["code"]) == (400, "invalid_module")
+    assert api.post("/api/project/close", json={}).status_code == 200
+    assert api.post("/api/project/active-module", json={"module_id": "code"}).status_code == 409
+
+
 def test_open_reads_manifest_and_preserves_unknown_keys(api, tmp_path):
     folder = Path(create(api, tmp_path).json()["path"])
     manifest = read_manifest(folder)
