@@ -36,12 +36,13 @@ def shortcuts() -> List[Dict[str, str]]:
 
 
 PIPELINE_EXTENSIONS = {".json": "pipeline"}
-FUNCTION_EXTENSIONS = {".py": "function"}
+FUNCTION_EXTENSIONS = {".py": "function", ".json": "macro"}  # the user's own operations
 
 
 def list_folder(path: Optional[str], include_files: bool = False, kind: str = "data") -> Dict[str, Any]:
     """Subfolders of ``path`` and, with ``include_files``, its files of ``kind``: importable data files
-    (``"data"``), pipeline files (``"pipeline"``, *.json) or Python files (``"function"``, *.py)."""
+    (``"data"``), pipeline files (``"pipeline"``, *.json) or the user's own operations (``"function"``: *.py
+    functions and *.json macros)."""
     if path:
         folder = Path(path).expanduser()
     else:

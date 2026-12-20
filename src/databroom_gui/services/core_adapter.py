@@ -5,6 +5,8 @@ rest of the backend depends on plain, JSON-serializable data.
 """
 
 import functools
+import hashlib
+import json
 import time
 from dataclasses import dataclass, replace
 from importlib.metadata import PackageNotFoundError, version
@@ -138,13 +140,206 @@ def updated_function(kwargs: Dict[str, Any], source: str) -> Dict[str, Any]:
     """The parameters of a step that runs a function, with other code: the values of the fields that still exist
     are kept. ``missing_values`` when a new field needs one."""
     item = read_function(source)
+    return {"name": item["name"], "source": item["source"], "params": _kept_params(kwargs, item)}
+
+
+def _kept_params(kwargs: Dict[str, Any], item: Dict[str, Any]) -> Dict[str, Any]:
     old = kwargs.get("params") or {}
     params = {param["name"]: old[param["name"]] for param in item["params"] if param["name"] in old}
-    missing = [param["name"] for param in item["params"] if param["required"] and params.get(param["name"]) is None]
+    missing = [(param.get("ui") or {}).get("label", param["name"]) for param in item["params"]
+               if param["required"] and params.get(param["name"]) is None]
     if missing:
         raise CoreOperationError("missing_values", f"These fields need a value: {', '.join(missing)}",
                                  {"fields": missing})
-    return {"name": item["name"], "source": item["source"], "params": params}
+    return params
+
+
+# ---------------------------------------------------------------------------
+# Macros (Core macros): several steps saved as one operation, without code
+# ---------------------------------------------------------------------------
+
+MACRO = "macro"  # Core's operation: the step carries the macro's document and the values of its fields
+
+
+def read_macro(document: Any) -> Dict[str, Any]:
+    """A macro as an operation of :func:`list_operations`, with its ``steps``, ``definition`` (the document, as it is
+    kept) and ``sha256``. ``example`` has what the steps it was made from used in each field. ``invalid_macro`` says
+    why it cannot be used."""
+    from databroom.core import macros
+
+    try:
+        macro = macros.read_macro(document)
+    except registry.OperationError as exc:
+        raise CoreOperationError("invalid_macro", str(exc)) from exc
+    definition = macro.document
+    example = {}
+    for param, entry in zip(macro.params, definition["fields"]):
+        place = entry["targets"][0]
+        value = definition["steps"][place["step"]]["kwargs"].get(place["param"])
+        if param.kind in ("column", "new_column") and isinstance(value, list):
+            value = value[0] if len(value) == 1 else None
+        if value is not None:
+            example[param.name] = value
+    item = macro.describe()
+    item.update({"definition": definition, "sha256": _macro_digest(definition), "example": example,
+                 "category_label": "", "deprecated_by": None})
+    return item
+
+
+def _macro_digest(definition: Dict[str, Any]) -> str:
+    """SHA-256 of a macro's document, whatever the order or the spaces of its file."""
+    return hashlib.sha256(json.dumps(definition, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def macro_problems(steps: List[Dict[str, Any]]) -> List[Optional[str]]:
+    """Per step, why it cannot be part of a macro (a key of Core ``macros.PROBLEMS``) or ``None``."""
+    from databroom.core import macros
+
+    return [macros.step_problem(step) for step in steps]
+
+
+def macro_draft(steps: List[Dict[str, Any]], fields: Optional[List[Dict[str, Any]]] = None,
+                columns: Optional[List[str]] = None) -> Dict[str, Any]:
+    """What a macro made of ``steps`` can ask for: ``{"steps", "fields"}``, every parameter in one field with its
+    ``value``, its schema (``param``), its ``targets`` and whether it is asked (``ask``).
+
+    ``fields``: the ones an existing macro asks for; nothing else is asked then. For a new one (``None``) it is the
+    advice: the columns, unless they are not among ``columns`` (where the first step runs), because the macro makes
+    them."""
+    from databroom.core import macros
+
+    steps = [{"function": step["function"],
+              "kwargs": registry.get(step["function"]).bind(list(step.get("args") or []),
+                                                            dict(step.get("kwargs") or {}))}
+             for step in steps]
+    drafts: List[Dict[str, Any]] = []
+    for entry in fields or []:
+        place = entry["targets"][0]
+        value = entry.get("default")
+        if value is None:
+            value = steps[place["step"]]["kwargs"].get(place["param"])
+        drafts.append({"name": entry["name"], "label": entry["label"], "ask": True, "value": value,
+                       "targets": entry["targets"]})
+    taken = {(target["step"], target["param"]) for draft in drafts for target in draft["targets"]}
+    names = {draft["name"] for draft in drafts}
+    for proposal in macros.propose_fields(steps):
+        targets = [target for target in proposal["targets"] if (target["step"], target["param"]) not in taken]
+        if not targets:
+            continue
+        name, number = proposal["name"], 2
+        while name in names:
+            name, number = f"{proposal['name']}_{number}", number + 1
+        names.add(name)
+        value = proposal["value"]
+        ask = fields is None and proposal["ask"]
+        if ask and columns is not None:
+            ask = set([value] if isinstance(value, str) else value) <= set(columns)
+        drafts.append({"name": name, "label": None, "ask": ask, "value": value, "targets": targets})
+    drafts.sort(key=lambda draft: _position_of(steps, draft["targets"][0]))
+    for draft, param in zip(drafts, _macro_params(steps, drafts)):
+        draft["param"] = param
+    return {"steps": steps, "fields": drafts}
+
+
+def _position_of(steps: List[Dict[str, Any]], target: Dict[str, Any]) -> Tuple[int, int]:
+    """Where a parameter is, to show the fields in the order of the steps and of their forms."""
+    names = registry.get(steps[target["step"]]["function"]).param_names
+    return target["step"], names.index(target["param"])
+
+
+def _macro_params(steps: List[Dict[str, Any]], fields: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The schema of each field as the steps see it: ``required`` when one of them needs a value, else with the
+    ``default`` of its parameter."""
+    from databroom.core import macros
+
+    macro = macros.read_macro({"name": "draft", "steps": steps, "fields": [
+        {"name": field["name"], "targets": field["targets"]} for field in fields]}) if steps else None
+    schemas = []
+    for param, field in zip(macro.params if macro else [], fields):
+        sources = [registry.get(steps[target["step"]]["function"]).param(target["param"])
+                   for target in field["targets"]]
+        required = any(source.required for source in sources)
+        schemas.append({**param.to_dict(), "ui": sources[0].ui, "required": required,
+                        "default": None if required else sources[0].default})
+    return schemas
+
+
+def build_macro(name: str, title: str, description: str, steps: List[Dict[str, Any]],
+                fields: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The macro (as :func:`read_macro`) with the values the user gave to the fields of a draft: ``{"name", "label",
+    "ask", "targets", "value"}``, where the ``value`` ``None`` is the one the operation has by default.
+
+    A field that is asked starts with its value, and can be left empty when its operation allows it. Columns have no
+    default value: another table may not have them."""
+    from databroom.core import macros
+
+    try:
+        draft = macros.read_macro({"name": name, "steps": steps, "fields": [
+            {"name": field["name"], "targets": field["targets"]} for field in fields]})
+        params = _macro_params(steps, fields)
+        filled = [{"function": function, "kwargs": kwargs}
+                  for function, kwargs in draft.expand({field["name"]: field.get("value") for field in fields})]
+    except registry.OperationError as exc:
+        raise CoreOperationError("invalid_macro", str(exc)) from exc
+    asked, missing = [], []
+    for field, param in zip(fields, params):
+        value, label = field.get("value"), field.get("label") or field["name"]
+        for target in field["targets"]:
+            had = steps[target["step"]]["kwargs"]
+            if (value is None and had.get(target["param"], "") is not None) or \
+                    (target["param"] not in had and json.dumps(value) == json.dumps(param["default"])):
+                filled[target["step"]]["kwargs"].pop(target["param"], None)  # not given: the operation's default
+        if value is None and param["required"] and not field.get("ask"):
+            missing.append(label)
+        if field.get("ask"):
+            entry = {"name": field["name"], "label": label, "targets": field["targets"]}
+            if value is not None and param["kind"] not in ("column", "columns"):
+                entry["default"] = value
+            elif param["nullable"] and not param["required"]:
+                entry["default"] = None
+            asked.append(entry)
+    if missing:
+        raise CoreOperationError("missing_values", f"These fields need a value: {', '.join(missing)}",
+                                 {"fields": missing})
+    return read_macro({"name": name, "title": title, "description": description, "steps": filled, "fields": asked})
+
+
+def own_macros(steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The macros ``steps`` run: ``{"name", "title", "sha256", "steps"}`` (positions)."""
+    found: Dict[str, Dict[str, Any]] = {}
+    for index, step in enumerate(steps):
+        if step.get("function") != MACRO:
+            continue
+        try:
+            item = read_macro((step.get("kwargs") or {}).get("definition"))
+        except CoreOperationError:
+            continue
+        macro = found.setdefault(item["sha256"], {"name": item["name"], "title": item["title"],
+                                                  "sha256": item["sha256"], "steps": []})
+        macro["steps"].append(index)
+    return list(found.values())
+
+
+def updated_macro(kwargs: Dict[str, Any], definition: Dict[str, Any]) -> Dict[str, Any]:
+    """The parameters of a step that runs a macro, with another version of it. As in :func:`updated_function`; what
+    the macro had written in its steps and now asks for keeps the value it had."""
+    from databroom.core import macros
+
+    item = read_macro(definition)
+    old = dict(kwargs.get("params") or {})
+    try:
+        before = macros.read_macro(kwargs.get("definition")).expand(old)
+    except registry.OperationError:
+        before = []
+    if [function for function, _ in before] == [step["function"] for step in item["steps"]]:
+        for param, entry in zip(item["params"], item["definition"]["fields"]):
+            place = entry["targets"][0]
+            value = before[place["step"]][1].get(place["param"])
+            if param["kind"] in ("column", "new_column") and isinstance(value, list):
+                value = value[0] if len(value) == 1 else None
+            if param["required"] and param["name"] not in old and value is not None:
+                old[param["name"]] = value
+    return {"definition": definition, "params": _kept_params({"params": old}, item)}
 
 
 def _run_function(df, source: str, params: Dict[str, Any], name: str):

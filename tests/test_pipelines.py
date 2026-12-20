@@ -161,11 +161,13 @@ def test_folder_listing_of_pipeline_files(api, tmp_path):
     assert api.get("/api/fs/folders", params={"kind": "other"}).status_code == 422
 
 
-def test_folder_listing_of_python_files(api, tmp_path):
+def test_folder_listing_of_own_operations(api, tmp_path):
+    """Python functions and macros (*.json), and nothing else."""
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "b.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "c.csv").write_text("x\n1\n", encoding="utf-8")
     listing = api.get("/api/fs/folders", params={"path": str(tmp_path), "files": "true", "kind": "function"}).json()
-    assert [(f["name"], f["file_type"]) for f in listing["files"]] == [("a.py", "function")]
+    assert [(f["name"], f["file_type"]) for f in listing["files"]] == [("a.py", "function"), ("b.json", "macro")]
 
 
 def test_pipeline_writes_need_client_header(tmp_path):

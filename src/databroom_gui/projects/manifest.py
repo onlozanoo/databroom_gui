@@ -28,7 +28,8 @@ A project can also hold the user's own operations (GUI 0.4.2), one file each in 
     "operations": [{"id": "op_…", "name": "clean_phone", "kind": "function",
                     "path": "operations/clean_phone.py", "updated_at": "…"}]
 
-The steps that use one carry its definition, so they do not need this list: an older GUI keeps it without using it.
+``kind`` is ``function`` (Python, ``.py``) or ``macro`` (several steps as one, ``.json``). The steps that use one carry
+its definition, so they do not need this list: an older GUI keeps it without using it.
 
 ``origin.state`` fingerprints the origin dataset (source file and steps) when the
 snapshot was taken, to tell when it is outdated. A version 1 manifest is migrated

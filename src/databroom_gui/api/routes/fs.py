@@ -13,6 +13,6 @@ def folders(path: Optional[str] = None, files: bool = False,
     """Subfolders of ``path`` (default: the projects folder), flagging Databroom projects.
 
     With ``files=true`` the files of the folder are listed too: importable data files
-    (``kind=data``), pipeline files (``kind=pipeline``) or Python files (``kind=function``).
+    (``kind=data``), pipeline files (``kind=pipeline``) or files of own operations (``kind=function``).
     """
     return filesystem.list_folder(path, include_files=files, kind=kind)
