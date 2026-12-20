@@ -260,7 +260,14 @@ moment as a **snapshot** (a Parquet file in the project), so your result does no
 
 ### Write your own operations
 
-When the catalog does not have what you need, write it as a Python function. In the **Code** module, press **+** in the
+There are two ways, and both end up in **My operations** of Data Cleaning, working like any other operation: a form with
+a preview, one step in the history and undo.
+
+**A macro** saves several steps as one operation, without code. Once the steps do what you want, press **My operations →
+Create macro…** (or the icon next to *Steps*), choose which ones it includes and what it asks for each time, such as the
+column to sort by. Everything else keeps the value you used.
+
+**A Python function**, when the catalog does not have what you need. In the **Code** module, press **+** in the
 **Operations** section on the left:
 
 ```python
@@ -279,8 +286,7 @@ def clean_phone(df: pd.DataFrame, column: Column, prefix: str = "+57") -> pd.Dat
 - The **form** comes from the function: its title, its fields and which ones are optional.
 - **Try** runs it on up to 1,000 rows of the active dataset and shows the result, what it prints or the line that fails.
   Nothing changes.
-- Once saved, it is in **My operations** of Data Cleaning. It works like any other: a form with a preview, one step in
-  the history, undo, and its code in the Databroom, pandas and polars scripts.
+- Its code goes into the Databroom, pandas and polars scripts. A macro is exported to the five languages.
 - Write it for pandas or for polars. If the data uses the other engine, it is converted and the app says so.
 
 Operations are saved in the project, and in **your library** if you want them in every project. Steps keep the version
@@ -288,7 +294,8 @@ they ran with: after you change an operation, the app lists the steps that use a
 update.
 
 Your functions run in a separate process, with a time limit and **Cancel**. Code that was not written on your computer
-[asks for your permission first](#-privacy-and-security). The types of field and the rules of a function are in Core's
+[asks for your permission first](#-privacy-and-security); macros have no code, so they do not ask. The types of field and
+the rules of a function are in Core's
 [custom operations](https://github.com/onlozanoo/databroom_core/blob/main/docs/custom-operations.md).
 
 ### Reuse steps as pipelines

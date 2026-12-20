@@ -213,6 +213,10 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
 25. Código ajeno (0.4.2): guarda el proyecto, ciérralo y borra `trusted_functions.json` de la carpeta de configuración de
     pruebas. Al abrirlo, la tabla llega hasta el paso anterior y ofrece **Revisar código**. Con **No ejecutar** no cambia
     nada; al permitirlo, el paso se ejecuta.
+26. Macro (0.4.2): con varios pasos hechos, **Mis operaciones → Crear macro…** (o el icono junto a *Pasos*). Deja fuera
+    uno, marca qué pregunta y ponle nombre. Aplícala a otro dataset: es un solo paso, y *Qué hace* muestra los de dentro.
+    Una edición de celdas sale desactivada con el motivo. Edítala desde la sección *Operaciones*: ofrece actualizar el
+    paso. Guárdala en tu biblioteca y úsala desde otro proyecto.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.

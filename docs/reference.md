@@ -255,7 +255,8 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   - Verified: the pandas, polars and Databroom scripts of a history with a join through a snapshot, and of
     sources read with an encoding or from an Excel sheet, run on their own in a child process, give the same
     data as the app (`tests/test_code.py`); so do the cells of the exported notebooks run in order.
-- **Own operations (0.4.2):** a Python function of the user, used like an operation of the catalog.
+- **Own operations (0.4.2):** a Python function of the user or a macro (several steps saved as one, see below), used
+  like an operation of the catalog. Places, versions and the library work the same for both.
   - *The function:* one `.py` file with one function that receives the table and returns it. Its form (title,
     description, fields, defaults, engine) is read from the text with Core's `databroom.core.custom`; **reading never
     runs it**. The rules are in Core's `docs/custom-operations.md`.
@@ -284,13 +285,26 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
     that previews do not wait. The result is read back by a restricted reader that only accepts tables and known data
     types. **It is not a sandbox:** the code has the same permissions as the user.
   - *Limits:* 30 seconds for the preview and Try; the time limit of scripts (10 minutes by default) when the steps run.
-    A preview is stopped as soon as its form changes, closes or is applied. Other changes wait meanwhile. The running function is shown with its time and a cancel button in the status bar and
-    in the dialog; a run that fails, is cancelled or takes too long leaves the dataset as it was. A project whose
-    function stops this way while opening shows the steps before it and **Run again**.
+    A preview is stopped as soon as its form changes, closes or is applied. Other changes wait meanwhile. The running
+    function is shown with its time and a cancel button in the status bar and in the dialog; a run that fails, is
+    cancelled or takes too long leaves the dataset as it was. A project whose function stops this way while opening
+    shows the steps before it and **Run again**.
   - *Code:* the Databroom, pandas and polars scripts include the function. R and SQL Server stop at that step and say
     why.
   - *Checks:* the function must return a table without repeated column names. A table with labels in its index (common
     after `groupby`) is an error that suggests `reset_index()`, not a silent loss.
+  - *Macros:* **Create macro…**, in **My operations** and next to *Steps*. The user chooses the steps, a name and what is
+    asked each time; the rest keeps the value it has in the steps. Columns are proposed as fields, once when several
+    steps use the same one, except those the macro itself makes. A field can start with a value; a column has no
+    default, and is chosen beforehand when the table has it.
+    - The step is one `macro` with `kwargs: {definition, params}`, where `definition` is Core's macro document
+      (`databroom.core.macros`), the same as its `.json` file in `operations/`. It gives the code of its steps in the
+      five languages. A macro only has operations of Core, so there is nothing to confirm.
+    - Not allowed inside, shown disabled with the reason: the user's own operations, other macros, steps that use other
+      datasets and cells edited by hand.
+    - Its name, description, fields and fixed values can be changed later from the *Operations* section, in any module;
+      its steps cannot. On update, a step keeps its values, and what was fixed and is now asked keeps the value it had.
+    - A function and a macro cannot have the same name in the same place.
   - A project with own operations opens in GUI 0.4.1 with the steps before them; saving it there keeps them.
 - **Choosing a module:** opening, creating or continuing a project (and a quick session) shows the window
   **Choose a module**: the module last used with the project is preselected (`manifest.ui.active_module`, saved
