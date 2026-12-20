@@ -149,6 +149,10 @@ Files are linked where they are, unless you tick **Copy the file into the projec
 reads its sources again and replays its steps. A quick session works the same way in a temporary folder that is deleted
 when you close it, unless you save it as a project.
 
+Your project file only changes when you press **Save**. Meanwhile, every change goes to a separate recovery copy: if the
+app or the computer stops before you save, **Home** offers **Recover** or **Discard** the next time, also for quick
+sessions. After a normal close, **Continue** takes you back to the dataset and view you were in.
+
 ### Import data
 
 CSV, TXT, TSV, Excel, JSON and Parquet. The dialog shows the first 50 rows and updates as you change the options:

@@ -7,8 +7,9 @@ automate a cleaning, use [Databroom Core](https://github.com/onlozanoo/databroom
 |---|---|
 | `GET /api/health` | status, GUI and Core versions, languages |
 | `GET /api/operations?lang=es` | Core operation registry (`OperationSpec.describe()`) plus translated `title`/`description` (Core guides), parameter `help` and `deprecated_by` |
-| `GET /api/project` | open project (path, temporary, dirty, summary, manifest, `undo` / `redo` counts per dataset, `issues`: failing step `{index, function, message, snapshot?}` or `null` per dataset already built, `snapshots`: per snapshot id `{used_by, origin_missing, outdated, file_missing, error}`, `snapshot_undo`: updates that can be undone, `samples`: per dataset that works on a sample `{rows, take, seed (random rows), editable, full}`, `full` = the result on every row with the current steps `{rows, columns, source_rows, issue, differences}` or `null`) or `null` |
-| `POST /api/projects` · `/api/projects/open` · `/api/projects/quick-session` | create / open / start (body may include `discard`) |
+| `GET /api/project` | open project (path, temporary, dirty, `autosave`: the recovery copy of the unsaved changes `{saved_at, problem: null, "in_use" or "failed"}`, `null` when nothing is unsaved, summary, manifest, `undo` / `redo` counts per dataset, `issues`: failing step `{index, function, message, snapshot?}` or `null` per dataset already built, `snapshots`: per snapshot id `{used_by, origin_missing, outdated, file_missing, error}`, `snapshot_undo`: updates that can be undone, `samples`: per dataset that works on a sample `{rows, take, seed (random rows), editable, full}`, `full` = the result on every row with the current steps `{rows, columns, source_rows, issue, differences}` or `null`) or `null` |
+| `POST /api/projects` · `/api/projects/open` · `/api/projects/quick-session` | create / open / start (body may include `discard`). `open` of a project with unsaved changes from a session that did not close: `recovery_pending` (409, `details`: `{name, saved_at, outdated, readable}`) unless `recover` says what to do: `true` opens with them (`recovery_unreadable` 400, `recovery_missing` 404, `project_in_use` 409), `false` deletes them |
+| `GET /api/projects/recovery` · `POST /api/projects/recovery/discard` | projects and quick sessions with unsaved changes to recover `{path, name, temporary, saved_at, outdated, readable, datasets, bytes}` · delete those of `{path}` (a quick session whole) and return what is left; `project_in_use` (409) |
 | `PATCH /api/project` · `POST /api/project/save` · `/save-as` · `/close` | rename, save, save quick session as project, close |
 | `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
 | `GET /api/fs/folders?path=&files=true&kind=` | subfolders (projects flagged), with `files=true` its importable data files (`kind=data`, default) or pipeline files (`kind=pipeline`, `*.json`), roots, shortcuts |
@@ -44,7 +45,7 @@ automate a cleaning, use [Databroom Core](https://github.com/onlozanoo/databroom
 | `POST /api/scripts` · `GET` / `DELETE /api/scripts/{id}` | write `{name, language, code, dataset_id?, folder?, overwrite?}` as `<name><ext>` in the project's `scripts/` (listed) or exported (`file_exists` 409 unless `overwrite`; response adds `written`) · read a project script `{script, code}` · take it out of the list (file kept); `script_not_found` (404) |
 | `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
-| `POST /api/project/active-module` | remember the module last used `{module_id}` (UI state, not marked as a change; `invalid_module` 400) |
+| `POST /api/project/active-module` | remember the module last used and its view `{module_id, view?}` (UI state, not marked as a change; `invalid_module` 400) |
 | `GET /api/docs` | OpenAPI UI |
 
 Errors are `{"detail": {"code", "message", "path"}}`; the frontend translates `code` (`errors.<code>`).

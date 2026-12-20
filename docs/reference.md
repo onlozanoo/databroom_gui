@@ -12,7 +12,7 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
 <project>/
 ├── project.broom.json
 ├── datasets/  pipelines/  scripts/  snapshots/
-└── .databroom/cache/          # regenerable
+└── .databroom/                # working files: cache/ (regenerable), logs/, recovery.json (unsaved changes)
 ```
 
 - The manifest holds references and metadata, never data: `sources` (path, `storage`: `linked` by default or
@@ -24,11 +24,32 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   `edit_cells` steps made in the table. A version 1 manifest is migrated when it is opened (nothing else
   changes) and written as version 2 on the next save; GUI 0.2 refuses a version 2 project
   (`unsupported_version`).
-- Writes are atomic (temporary file + replace). Changes are kept in memory until **Save** (Ctrl+S);
+- Writes are atomic (temporary file + replace). `project.broom.json` only changes on **Save** (Ctrl+S);
   switching or closing a project with unsaved changes asks first (the API answers 409 `unsaved_changes`
   unless `discard` is sent).
-- A **quick session** uses the same model in a temporary folder (deleted when closed or when the server
-  stops) and becomes a project with **Save as project**.
+- **Recovery copy (0.4.2):** after every change the manifest with the unsaved changes is written to
+  `.databroom/recovery.json`, apart from the project file. Saving or discarding deletes it, so one that is still
+  there belongs to a session that did not close: the app or the computer stopped, or the server was stopped with
+  unsaved changes.
+  - **Home → Unsaved changes** lists those of the recent projects and of quick sessions, with the time of the last
+    copy. **Recover** opens the project with its changes, still unsaved; **Discard** deletes them after confirming.
+    Opening such a project in any other way asks the same (409 `recovery_pending`). Nothing is recovered without
+    asking.
+  - Undo and redo start empty after recovering; the steps are all there. The copy holds references and steps, never
+    data, so linked files must still be where they were.
+  - When the project was saved somewhere else after the copy was made, both places say so before recovering. A
+    damaged copy can only be discarded.
+  - A project open in two windows: the second one keeps no copy and does not touch the first one's, until the first
+    one closes the project. The top bar says *no recovery copy* then, and also when the copy cannot be written (full
+    disk, read-only folder); the work goes on in both cases.
+  - Edits in a script's editor (Code module) are not part of the copy until the script is saved.
+- A **quick session** uses the same model in a folder of this computer (`%LOCALAPPDATA%\databroom\sessions`,
+  `~/Library/Application Support/databroom/sessions`, `~/.local/state/databroom/sessions`) and becomes a project
+  with **Save as project**. It is deleted when it is closed; one with unsaved changes when the app stops is kept, with
+  the files copied into it, until it is recovered or discarded.
+- **Continuing:** the active dataset, the module and the view of Data Cleaning (*Data*, *Profile*, *Schema*) are
+  remembered as the user moves, without saving (`ui` in `recent.json`), and a project opens there. With nothing
+  open, Home offers the last project with **Continue**.
 - Recent projects live in the user config dir (`%APPDATA%\databroom\recent.json`, `~/Library/Application
   Support/databroom`, `~/.config/databroom`), never inside a project.
 

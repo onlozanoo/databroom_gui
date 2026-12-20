@@ -58,8 +58,8 @@ npm run dev
 
 Abre **http://localhost:5173**. Vite reenvía todas las llamadas `/api/*` al backend del puerto 8765.
 
-Para detener: `Ctrl+C` en cada terminal. Al detener el backend se borra la carpeta temporal de una sesión
-rápida que siguiera abierta.
+Para detener: `Ctrl+C` en cada terminal. Si quedaban cambios sin guardar, se conservan en su copia de recuperación
+y *Inicio* los ofrece al volver a arrancar; una sesión rápida sin cambios se borra.
 
 ### Cuándo reiniciar
 
@@ -196,6 +196,16 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
 20. Código de un pipeline (0.4): guarda los pasos de un dataset como pipeline *En el proyecto*, importa otro
     dataset y, en Código, elige el pipeline en **Origen del código** y el dataset en **Aplicado a**: el código,
     los pasos y la vista previa son los del pipeline aplicado al archivo de ese dataset; el dataset no cambia.
+
+21. Recuperar cambios (0.4.2): con un proyecto guardado, aplica un paso más y **no guardes**. Detén el backend (`Ctrl+C`,
+    o mata el proceso) y arráncalo otra vez: *Inicio* muestra **Cambios sin guardar** con la hora de la última copia.
+    **Recuperar** abre el proyecto con el paso y *Sin guardar*; `project.broom.json` no cambia hasta que guardes.
+    Repite y abre el proyecto desde *Recientes*: pregunta entre **Recuperar cambios** y **Abrir sin esos cambios**.
+    Haz lo mismo con una **Sesión rápida**: se conserva con los archivos copiados hasta **Descartar…**.
+22. Continuar (0.4.2): deja activo el segundo dataset y la pestaña *Perfil*, guarda y reinicia el backend: *Inicio*
+    ofrece **Último proyecto → Continuar** y Data Cleaning se abre en ese dataset y esa pestaña.
+23. Dos ventanas (0.4.2): arranca otro backend en otro puerto con la misma configuración y abre el mismo proyecto. Al
+    cambiar algo en la segunda, la barra superior dice *sin copia de recuperación*.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.
