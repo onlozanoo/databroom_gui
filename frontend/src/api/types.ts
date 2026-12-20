@@ -285,6 +285,8 @@ export interface FullRun {
 export interface SampleStatus {
   rows: number;
   take: SampleTake;
+  /** Of random rows: the same one gives the same rows. */
+  seed?: number;
   /** Its rows are at the same positions as in the whole dataset, so its cells can be edited. */
   editable: boolean;
   /** Null: not computed since the steps changed. */

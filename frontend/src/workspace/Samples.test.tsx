@@ -10,7 +10,7 @@ import { useCleaningTab } from "../modules/data-cleaning/ModuleTabs";
 import { useHistoryView } from "../modules/data-cleaning/history";
 import { installFakeApi, makePreview, makeProject, makeProjectWithDataset } from "../test/fakeApi";
 import { renderAt } from "../test/render";
-import { nearestStop, parseRows, readDraft, sliderStops, type SampleDraft } from "./sampleDraft";
+import { nearestStop, newSeed, parseRows, parseSeed, readDraft, sliderStops, type SampleDraft } from "./sampleDraft";
 import { SampleRows } from "./SampleRows";
 import { useWorkspaceDialogs } from "./store";
 
@@ -40,7 +40,7 @@ describe("rows written by hand", () => {
   });
 
   it("means every row from the total on, or with the word for all", () => {
-    const read = (text: string, total: number | null = TOTAL) => readDraft({ text, take: "last" }, total, "Todas");
+    const read = (text: string, total: number | null = TOTAL) => readDraft({ text, take: "last", seed: "" }, total, "Todas");
     expect(read("4.999.999")).toEqual({ rows: 4_999_999, take: "last" });
     for (const text of ["5.000.000", "9000000", "todas"]) expect(read(text)).toEqual({ rows: 0, take: "last" });
     expect(read("0")).toBeNull();
@@ -54,6 +54,21 @@ describe("rows written by hand", () => {
     expect(stops[nearestStop(137_500, stops)]).toBe(100_000);
     expect(nearestStop(0, stops)).toBe(stops.length);
     expect(sliderStops(12_480)).toEqual([100, 1_000, 10_000]);
+    expect(sliderStops(40)).toEqual([5, 10, 25]);
+    expect(sliderStops(3)).toEqual([]);
+  });
+
+  it("needs a valid seed only for random rows", () => {
+    for (const [text, seed] of [["42", 42], [" 0 ", 0], ["2147483647", 2_147_483_647]] as const) {
+      expect(parseSeed(text), text).toBe(seed);
+    }
+    for (const text of ["", "abc", "-1", "1.5", "1e3", "99999999999999999999"]) expect(parseSeed(text), text).toBeNull();
+    const read = (take: SampleDraft["take"], seed: string, text = "100") => readDraft({ text, take, seed }, TOTAL, "Todas");
+    expect(read("random", "42")).toEqual({ rows: 100, take: "random", seed: 42 });
+    expect(read("random", "x")).toBeNull();
+    expect(read("random", "x", "Todas")).toEqual({ rows: 0, take: "random" });
+    expect(read("first", "x")).toEqual({ rows: 100, take: "first" });
+    expect(parseSeed(newSeed())).not.toBeNull();
   });
 });
 
@@ -63,7 +78,7 @@ describe("SampleRows", () => {
     return <SampleRows total={total} value={value} onChange={setValue} />;
   }
   const setup = (text = "100.000", total: number | null = TOTAL) => {
-    render(<Harness start={{ text, take: "first" }} total={total} />);
+    render(<Harness start={{ text, take: "first", seed: "42" }} total={total} />);
     return {
       user: userEvent.setup(),
       slider: screen.getByRole("slider", { name: "Número de filas (control deslizante)" }) as HTMLInputElement,
@@ -80,7 +95,7 @@ describe("SampleRows", () => {
     fireEvent.change(slider, { target: { value: "7" } });
     expect(box).toHaveValue("5.000.000");
     expect(slider).toHaveAttribute("aria-valuetext", "5.000.000");
-    expect(screen.getByText("Se cargan todas las filas del archivo.")).toBeInTheDocument();
+    expect(screen.getByText("Se cargan todas las filas del archivo. Con menos, puedes elegir cuáles.")).toBeInTheDocument();
     for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled(); // it makes no difference
   });
 
@@ -111,6 +126,31 @@ describe("SampleRows", () => {
     expect(screen.getByText("Exportar datos o código usa siempre todas las filas.")).toBeInTheDocument();
   });
 
+  it("asks for the seed of random rows only, and can suggest another one", async () => {
+    const { user } = setup();
+    expect(screen.queryByRole("textbox", { name: "Semilla" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Al azar" }));
+    const seed = screen.getByRole("textbox", { name: "Semilla" });
+    expect(seed).toHaveValue("42");
+    expect(seed).toHaveAccessibleDescription(/salen siempre las mismas filas/);
+    await user.clear(seed);
+    expect(seed).toHaveAttribute("aria-invalid", "true");
+    expect(seed).toHaveAccessibleDescription("Escribe un número entero, 0 o más.");
+    await user.click(screen.getByRole("button", { name: "Otra" }));
+    expect((seed as HTMLInputElement).value).toMatch(/^\d{1,6}$/);
+    await user.click(screen.getByRole("radio", { name: "Primeras" }));
+    expect(screen.queryByRole("textbox", { name: "Semilla" })).not.toBeInTheDocument();
+  });
+
+  it("a file with very few rows has only the box", async () => {
+    const { user, slider, box } = setup("3", 3);
+    expect(slider).toBeDisabled();
+    await user.clear(box);
+    await user.type(box, "2");
+    expect(slider).toHaveAttribute("aria-valuetext", "2");
+    expect(screen.getByRole("radio", { name: "Primeras" })).toBeEnabled();
+  });
+
   it("works without knowing the total", () => {
     const { slider, box } = setup("10.000", null);
     expect(screen.getByText("total desconocido")).toBeInTheDocument();
@@ -119,9 +159,9 @@ describe("SampleRows", () => {
   });
 });
 
-describe("importing a large file", () => {
-  const open = async (rows: number | null, sample_rows: number | null) => {
-    const api = installFakeApi({ project: makeProject("Ventas"), rowCounts: { [FILE]: { rows, sample_rows } } });
+describe("choosing the rows when importing", () => {
+  const open = async (rows: number | null, sample_rows: number | null, extra: Parameters<typeof installFakeApi>[0] = {}) => {
+    const api = installFakeApi({ project: makeProject("Ventas"), rowCounts: { [FILE]: { rows, sample_rows } }, ...extra });
     const user = userEvent.setup();
     renderAt("/m/data-cleaning");
     await user.click((await screen.findAllByRole("button", { name: "Importar datos" }))[0]);
@@ -136,7 +176,7 @@ describe("importing a large file", () => {
   it("suggests the sample of the backend and sends the rows chosen", async () => {
     const { user, imported, settings } = await open(TOTAL, 100_000);
     const box = await within(settings).findByRole("textbox", { name: "Número de filas" });
-    expect(box).toHaveValue("100.000");
+    await waitFor(() => expect(box).toHaveValue("100.000"));
     expect(within(settings).getByText("de 5.000.000 filas")).toBeInTheDocument();
     await user.clear(box);
     expect(within(settings).getByRole("button", { name: "Importar" })).toBeDisabled();
@@ -147,22 +187,74 @@ describe("importing a large file", () => {
     expect(await screen.findByText("Muestra: últimas 137.500 de 5.000.000 filas")).toBeInTheDocument();
   });
 
-  it("offers the rows of a file of some size, all of them by default", async () => {
-    const { user, imported, settings } = await open(400_000, null);
-    expect(await within(settings).findByRole("textbox", { name: "Número de filas" })).toHaveValue("400.000");
+  it.each([
+    [1_000_000, "1.000.000", "de 1.000.000 filas"],
+    [12_480, "12.480", "de 12.480 filas"],
+    [40, "40", "de 40 filas"],
+    [0, "Todas", "de 0 filas"],
+    [null, "Todas", "total desconocido"],
+  ])("a file with %s rows shows them all chosen by default", async (rows, text, total) => {
+    const { user, imported, settings } = await open(rows, null);
+    expect(await within(settings).findByText(total)).toBeInTheDocument();
+    expect(within(settings).getByRole("textbox", { name: "Número de filas" })).toHaveValue(text);
+    expect(within(settings).getByText("Se cargan todas las filas del archivo. Con menos, puedes elegir cuáles.")).toBeInTheDocument();
     await user.click(within(settings).getByRole("button", { name: "Importar" }));
-    await waitFor(() => expect(imported()).toMatchObject({ sample: { rows: 0 } }));
+    await waitFor(() => expect(imported()).toBeDefined());
+    expect(imported()).not.toHaveProperty("sample"); // not touched: the backend opens what it suggested
     expect(await screen.findByRole("columnheader", { name: /^amount/ })).toBeInTheDocument();
     expect(screen.queryByText(/^Muestra:/)).not.toBeInTheDocument();
   });
 
-  it.each([[12_480], [null]])("does not ask with %s rows", async (rows) => {
-    const { user, imported, settings } = await open(rows, null);
-    await waitFor(() => expect(within(settings).queryByText(/Contando/)).not.toBeInTheDocument());
-    expect(within(settings).queryByRole("slider")).not.toBeInTheDocument();
+  it("opens a small file with the random rows of a seed", async () => {
+    const { user, imported, settings } = await open(12_480, null);
+    await within(settings).findByText("de 12.480 filas");
+    const box = within(settings).getByRole("textbox", { name: "Número de filas" });
+    await user.clear(box);
+    await user.type(box, "500");
+    await user.click(within(settings).getByRole("radio", { name: "Al azar" }));
+    const seed = within(settings).getByRole("textbox", { name: "Semilla" });
+    expect((seed as HTMLInputElement).value).toMatch(/^\d+$/); // one is suggested
+    await user.clear(seed);
+    expect(within(settings).getByRole("button", { name: "Importar" })).toBeDisabled();
+    await user.type(seed, "42");
+    await user.click(within(settings).getByRole("button", { name: "Importar" }));
+    await waitFor(() => expect(imported()).toMatchObject({ sample: { rows: 500, take: "random", seed: 42 } }));
+    expect(await screen.findByText("Muestra: 500 filas al azar de 12.480")).toBeInTheDocument();
+    expect(screen.getByText("Semilla: 42")).toBeInTheDocument();
+  });
+
+  it("another sheet starts again with all its rows", async () => {
+    const book = "C:\\Data\\libro.xlsx";
+    const api = installFakeApi({ project: makeProject("Ventas"), rowCounts: {
+      [book]: { rows: 900, sample_rows: null }, [`${book}|Notas`]: { rows: 2000, sample_rows: null } } });
+    const user = userEvent.setup();
+    useWorkspaceDialogs.setState({ dialog: { kind: "import" }, importFolder: "C:\\Data" });
+    renderAt("/m/data-cleaning");
+    await user.dblClick(await screen.findByRole("button", { name: /libro\.xlsx/ }));
+    const settings = await screen.findByRole("dialog", { name: "Importar libro.xlsx" });
+    await within(settings).findByText("de 900 filas");
+    const box = within(settings).getByRole("textbox", { name: "Número de filas" });
+    await user.clear(box);
+    await user.type(box, "900");
+    await within(settings).findByRole("option", { name: "Notas" });
+    await user.selectOptions(within(settings).getByLabelText("Hoja"), "Notas");
+    expect(within(settings).getByText("Contando las filas del archivo…")).toBeInTheDocument(); // not the 900 of the other
+    expect(await within(settings).findByText("de 2000 filas")).toBeInTheDocument();
+    expect(box).toHaveValue("2000");
+    await user.click(within(settings).getByRole("button", { name: "Importar" }));
+    const imported = () => api.calls.find((call) => call.url === "/api/datasets/import")?.body;
+    await waitFor(() => expect(imported()).toMatchObject({ sheet: "Notas" }));
+    expect(imported()).not.toHaveProperty("sample"); // the 900 rows were of the other sheet
+  });
+
+  it("shows the choice from the start and can import before the rows are counted", async () => {
+    const { user, imported, settings } = await open(TOTAL, 100_000, { counting: new Promise<void>(() => {}) });
+    expect(within(settings).getByRole("group", { name: "Filas para trabajar" })).toBeInTheDocument();
+    expect(within(settings).getByText("Contando las filas del archivo…")).toBeInTheDocument();
+    expect(within(settings).getByRole("slider")).toBeDisabled();
     await user.click(within(settings).getByRole("button", { name: "Importar" }));
     await waitFor(() => expect(imported()).toBeDefined());
-    expect(imported()).not.toHaveProperty("sample");
+    expect(imported()).not.toHaveProperty("sample"); // the app decides when it knows them
   });
 });
 
@@ -248,6 +340,21 @@ describe("a dataset that works on a sample", () => {
     const region = await notice();
     expect(within(region).queryByText(/En la muestra funciona/)).not.toBeInTheDocument();
     expect(screen.queryByText("Falla con todas las filas:")).not.toBeInTheDocument();
+  });
+
+  it("shows the seed of random rows and repeats it unless another one is written", async () => {
+    const { api, user } = setup({ take: "random", seed: 42, editable: false });
+    expect(within(await notice()).getByText("Semilla: 42")).toBeInTheDocument();
+    await user.click(within(await notice()).getByRole("button", { name: "Cambiar muestra…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Filas para trabajar" });
+    const seed = await within(dialog).findByRole("textbox", { name: "Semilla" });
+    expect(seed).toHaveValue("42");
+    await user.clear(seed);
+    await user.type(seed, "7");
+    await user.click(within(dialog).getByRole("button", { name: "Aplicar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({ rows: 100_000, take: "random", seed: 7 });
+    expect(await within(await notice()).findByText("Semilla: 7")).toBeInTheDocument();
   });
 
   it("changes the sample", async () => {

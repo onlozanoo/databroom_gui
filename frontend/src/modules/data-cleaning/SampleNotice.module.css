@@ -31,6 +31,12 @@
   color: var(--warn);
 }
 
+.seed {
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
 .hint {
   flex: 1;
   min-width: 200px;

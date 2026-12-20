@@ -84,7 +84,8 @@ describe("Data Cleaning", () => {
     await user.type(custom, "a");
     expect(custom).toHaveAttribute("aria-invalid", "true");
     expect(within(dialog).getByRole("button", { name: "Importar" })).toBeDisabled();
-    expect(within(dialog).getByRole("status")).toHaveTextContent("Escribe un separador válido.");
+    const preview = within(dialog).getByRole("region", { name: "Vista previa" });
+    expect(within(preview).getByRole("status")).toHaveTextContent("Escribe un separador válido.");
     await user.clear(custom);
     await user.type(custom, "~");
     expect(custom).toHaveAttribute("aria-invalid", "false");

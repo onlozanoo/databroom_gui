@@ -218,7 +218,7 @@ export interface ImportVariables extends ImportOptions {
   copy: boolean;
   name?: string;
   /** Rows to work on (``rows`` 0 = all); omitted = the backend decides from the size of the file. */
-  sample?: { rows: number; take: SampleTake };
+  sample?: { rows: number; take: SampleTake; seed?: number };
 }
 
 /** Encodings offered for delimited text (Core reads UTF-8 and falls back to latin-1 by default). */

@@ -5,8 +5,6 @@ import { historyRevision, previewKey, useSettled, type ImportOptions } from "./d
 import { datasetsKey, projectKey, useProject } from "./projects";
 import type { DatasetEntry, ProjectState, RowCount, SampleStatus, SampleTake } from "./types";
 
-/** A file with more rows than this offers to work on some of them (one with fewer opens whole). */
-export const SAMPLE_OFFER_ROWS = 100_000;
 /** Read options settle for this long before the rows are counted again. */
 const COUNT_DELAY_MS = 250;
 
@@ -16,11 +14,11 @@ export function useSample(dataset: DatasetEntry | null | undefined): SampleStatu
   return (dataset && project.data?.samples?.[dataset.id]) || null;
 }
 
-/** Rows of a file before importing it. ``options`` null = not valid yet. */
+/** Rows of a file before importing it. ``options`` null = not valid yet; ``settling`` = about to count again. */
 export function useCountRows(path: string | null, options: ImportOptions | null) {
   const wanted = path && options ? JSON.stringify({ path, ...options }) : null;
   const settled = useSettled(wanted, COUNT_DELAY_MS);
-  return useQuery({
+  const query = useQuery({
     queryKey: [...datasetsKey, "count-rows", path, settled] as const,
     queryFn: ({ signal }) => sendJson<RowCount>("POST", "/datasets/count-rows", JSON.parse(settled!), signal),
     enabled: settled !== null && settled === wanted,
@@ -30,6 +28,7 @@ export function useCountRows(path: string | null, options: ImportOptions | null)
     gcTime: 0,
     retry: false,
   });
+  return { ...query, settling: wanted !== settled };
 }
 
 /** Rows of a dataset's source file (``rows`` null: not known without reading it whole). */
@@ -47,7 +46,7 @@ export function useSourceRows(datasetId: string | null) {
 export function useSetSample() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ datasetId, ...sample }: { datasetId: string; rows: number; take: SampleTake }) =>
+    mutationFn: ({ datasetId, ...sample }: { datasetId: string; rows: number; take: SampleTake; seed?: number }) =>
       sendJson<ProjectState>("PUT", `/datasets/${encodeURIComponent(datasetId)}/sample`, sample),
     onSuccess: (state, { datasetId }) => {
       queryClient.setQueryData(projectKey, state);

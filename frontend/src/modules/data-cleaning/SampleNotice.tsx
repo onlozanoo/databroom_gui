@@ -76,6 +76,9 @@ export function SampleNotice({ dataset, stepTitle }: { dataset: DatasetEntry; st
           <Rows3 size={16} aria-hidden="true" />
           {t("sample.title", { sample: describe(sample, total) })}
         </span>
+        {sample.seed !== undefined && (
+          <span className={styles.seed}>{t("sample.seedShown", { seed: String(sample.seed) })}</span>
+        )}
         <span className={styles.hint}>{t("sample.approximate")}</span>
         <button
           type="button"

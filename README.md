@@ -155,7 +155,7 @@ CSV, TXT, TSV, Excel, JSON and Parquet. The dialog shows the first 50 rows and u
 
 - **Delimited text**: separator (the likely one is suggested) and encoding.
 - **Excel**: which sheet.
-- **Files over 100,000 rows**: how many rows to work on, see [Large files](#large-files).
+- **Rows to work on**: all of them by default, or only some, see [Large files](#large-files).
 
 <p align="center">
   <picture>
@@ -226,7 +226,9 @@ valid state. Nothing is lost silently.
 
 A file with more than **1,000,000 rows** opens with its first 100,000, so you can work quickly. When importing, or later
 with **Import → Rows to work on…**, choose how many (with the slider or by typing the number) and which: the **first**,
-the **last** or a **random** sample.
+the **last** or a **random** sample. Smaller files open whole unless you choose fewer rows.
+
+A random sample has a **seed**, shown with the sample: the same file, number of rows and seed always give the same rows.
 
 A sample is never presented as the full result:
 

@@ -104,8 +104,10 @@ interface FakeState {
   /** Operations of each project pipeline file (pipeline id -> functions); by default clean_columns, then
    *  remove_empty_rows as many times as the entry's step count asks. */
   pipelineSteps: Record<string, string[]>;
-  /** Rows per file path (12 480 by default). Samples are in ``project.samples``. */
+  /** Rows per file path, or ``path|sheet`` (12 480 by default). Samples are in ``project.samples``. */
   rowCounts: Record<string, RowCount>;
+  /** Counting the rows of a file to import waits for it. */
+  counting?: Promise<void>;
   /** What the steps of a sampled dataset give on every row, per dataset id. */
   fullRuns: Record<string, FullRun>;
   /** Processing every row waits for it. */
@@ -247,10 +249,11 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         }
         if (route === "PUT /sample") {
           const { [id]: _, ...others } = state.project!.samples ?? {};
-          if (body.rows) dataset.sample = { rows: body.rows, take: body.take };
+          const seed = body.take === "random" ? { seed: body.seed ?? 7 } : {};
+          if (body.rows) dataset.sample = { rows: body.rows, take: body.take, ...seed };
           else delete dataset.sample;
           const samples = body.rows
-            ? { ...others, [id]: { rows: body.rows, take: body.take, editable: body.take === "first", full: null } }
+            ? { ...others, [id]: { rows: body.rows, take: body.take, ...seed, editable: body.take === "first", full: null } }
             : others;
           state.previews[id] = { ...state.previews[id], total_rows: body.rows || 5_000_000 };
           state.project = { ...state.project!, dirty: true, samples };
@@ -697,7 +700,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           });
         }
         case "POST /api/datasets/count-rows":
-          return json(state.rowCounts[body.path] ?? { rows: 12480, sample_rows: null });
+          await state.counting;
+          return json(state.rowCounts[`${body.path}|${body.sheet}`] ?? state.rowCounts[body.path] ?? { rows: 12480, sample_rows: null });
         case "POST /api/datasets/import": {
           const id = `ds_${manifest!.datasets.length + 1}`;
           const alias = `${body.name}_${id}`;

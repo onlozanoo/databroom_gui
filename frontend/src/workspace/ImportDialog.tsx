@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ENCODINGS, useImportDataset, useImportPreview, type ImportOptions } from "../api/datasets";
-import { SAMPLE_OFFER_ROWS, useCountRows } from "../api/samples";
+import { useCountRows } from "../api/samples";
 import type { CellValue, DataFileEntry } from "../api/types";
 import { errorText } from "../i18n/errors";
 import { FolderBrowser } from "../projects/FolderBrowser";
@@ -10,7 +10,7 @@ import buttons from "../ui/buttons.module.css";
 import { Dialog } from "../ui/Dialog";
 import forms from "../ui/forms.module.css";
 import styles from "./ImportDialog.module.css";
-import { readDraft, type SampleDraft } from "./sampleDraft";
+import { newSeed, readDraft, type SampleDraft } from "./sampleDraft";
 import { SampleRows } from "./SampleRows";
 import { useWorkspaceDialogs } from "./store";
 import workspace from "./Workspace.module.css";
@@ -44,8 +44,9 @@ function Cell({ value }: { value: CellValue }) {
 
 /**
  * Import a data file in two steps: choose it in the folder browser, then set how Core reads it (separator,
- * encoding, sheet) while a preview of its first rows shows the result. A large file can open with some of its rows
- * (its rows are counted meanwhile; Import does not wait for it). Nothing is added until Import.
+ * encoding, sheet) and which of its rows to work on (all of them unless the file is very large) while a preview of
+ * its first rows shows the result. The rows are counted meanwhile; Import does not wait for it. Nothing is added
+ * until Import.
  */
 export function ImportDialog({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -63,6 +64,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const [encoding, setEncoding] = useState("");
   const [sheet, setSheet] = useState("");
   const [draft, setDraft] = useState<SampleDraft | null>(null); // null = not touched: what the app suggests
+  const [suggestedSeed] = useState(newSeed);
 
   const isText = file?.file_type === "csv";
   const isExcel = file?.file_type === "excel";
@@ -77,14 +79,13 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const data = options ? preview.data : undefined;
   const updating = options !== null && (preview.settling || preview.isFetching);
   const count = useCountRows(configuring && file ? file.path : null, options);
-  const total = count.data?.rows ?? null;
-  const suggested = count.data?.sample_rows ?? total;
-  const sample: SampleDraft | null =
-    total !== null && total > SAMPLE_OFFER_ROWS
-      ? (draft ?? { text: number.format(suggested ?? total), take: "first" })
-      : null;
-  const request = sample && readDraft(sample, total, t("sample.all"));
-  const ready = options !== null && (sample === null || request !== null);
+  // While the file is counted again with other options its last count stays, except for another sheet (other rows)
+  const counting = (count.settling || count.isFetching) && (!count.data || isExcel);
+  const total = counting ? null : (count.data?.rows ?? null);
+  const suggested = total && number.format(count.data?.sample_rows ?? total);
+  const sample: SampleDraft = draft ?? { text: suggested || t("sample.all"), take: "first", seed: suggestedSeed };
+  const request = counting ? null : readDraft(sample, total, t("sample.all"));
+  const ready = options !== null && (counting || request !== null);
 
   const choose = (entry: DataFileEntry | null) => {
     setFile(entry);
@@ -106,7 +107,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     if (!file || !ready || importDataset.isPending) return;
     try {
       await importDataset.mutateAsync({ path: file.path, copy, name: name.trim() || stem(file.name), ...options,
-                                        ...(request ? { sample: request } : {}) });
+                                        // not touched: the backend opens the rows it suggested
+                                        ...(draft && request ? { sample: request } : {}) });
       onClose();
     } catch {
       // shown below from importDataset.error
@@ -281,7 +283,12 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               <label className={forms.label} htmlFor="import-sheet">
                 {t("import.sheet")}
               </label>
-              <select id="import-sheet" className={forms.input} value={sheet} onChange={(event) => setSheet(event.target.value)}>
+              <select id="import-sheet" className={forms.input} value={sheet}
+                onChange={(event) => {
+                  setSheet(event.target.value);
+                  setDraft(null); // another sheet has other rows
+                }}
+              >
                 <option value="">{t("import.sheetFirst")}</option>
                 {(data?.sheets ?? []).map((value) => (
                   <option key={value} value={value}>
@@ -292,12 +299,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          {sample && <SampleRows total={total} value={sample} onChange={setDraft} />}
-          {count.isFetching && !count.data && (
-            <p role="status" className={`${forms.hint} ${styles.counting}`}>
-              {t("sample.counting")}
-            </p>
-          )}
+          <SampleRows total={total} value={sample} onChange={setDraft} counting={counting} />
 
           <label className={workspace.check}>
             <input type="checkbox" checked={copy} onChange={(event) => setCopy(event.target.checked)} />

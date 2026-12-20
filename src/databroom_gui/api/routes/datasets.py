@@ -14,6 +14,7 @@ PREVIEW_STEP_SAMPLE = 1000  # leading rows a step preview runs on
 PREVIEW_STEP_SHOWN = 100  # rows of the preview result sent to the modal
 PROFILE_TOP = 5  # most frequent values listed per column
 IMPORT_PREVIEW_ROWS = 50  # first rows read from a file before importing it
+MAX_SEED = 2 ** 53 - 1  # the largest whole number a browser keeps exactly
 
 
 def _session(request: Request) -> ProjectSession:
@@ -23,6 +24,7 @@ def _session(request: Request) -> ProjectSession:
 class SampleBody(BaseModel):
     rows: int = Field(ge=0)  # 0 = every row
     take: Literal["first", "last", "random"] = "first"
+    seed: Optional[int] = Field(None, ge=0, le=MAX_SEED)  # of the random rows; None = a new one
 
 
 class ImportBody(BaseModel):
@@ -115,8 +117,9 @@ def source_rows(dataset_id: str, request: Request) -> Dict[str, Any]:
 
 @router.put("/datasets/{dataset_id}/sample")
 def set_sample(dataset_id: str, body: SampleBody, request: Request) -> Dict[str, Any]:
-    """Choose the rows of its source the dataset works on (``rows`` 0: all). Returns the project state."""
-    return _session(request).set_sample(dataset_id, body.rows or None, body.take)
+    """Choose the rows of its source the dataset works on (``rows`` 0: all). Random rows with the
+    same ``seed`` are the same ones. Returns the project state."""
+    return _session(request).set_sample(dataset_id, body.rows or None, body.take, body.seed)
 
 
 @router.post("/datasets/{dataset_id}/process-all")

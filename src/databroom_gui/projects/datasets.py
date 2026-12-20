@@ -115,9 +115,12 @@ def source_path(folder: Path, source: Dict[str, Any]) -> Path:
     return path
 
 
-def new_sample(rows: int, take: str) -> Dict[str, Any]:
+def new_sample(rows: int, take: str, seed: Optional[int] = None) -> Dict[str, Any]:
+    """``seed`` only counts for random rows; without one they get a new one."""
     sample = {"rows": rows, "take": take}
-    return dict(sample, seed=secrets.randbelow(2 ** 31)) if take == "random" else sample
+    if take == "random":
+        sample["seed"] = secrets.randbelow(2 ** 31) if seed is None else seed
+    return sample
 
 
 def new_dataset(name: str, alias: str) -> Dict[str, Any]:

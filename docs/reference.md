@@ -252,11 +252,13 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   set), so polars and pyarrow give freed memory back to the system sooner. After a whole dataset is processed the
   process still keeps part of it for later use.
 - **Samples of large files:** a file with more than 1 000 000 rows opens with its first 100 000. The
-  import dialog (files over 100 000 rows) and *Import → Rows to work on…* choose how many, with a slider or
-  by typing the number, and which: the first, the last or random ones, always in the order of the file. The
-  choice is kept in the manifest (`datasets[].sample`: `rows`, `take` and, for random rows, the `seed` that gives
-  the same ones again; without it the dataset loads every row). Every view says it
-  shows a sample, how many rows and which ones.
+  import dialog (every file, with all its rows chosen by default up to that size) and *Import → Rows to work
+  on…* choose how many, with a slider or by typing the number, and which: the first, the last or random ones,
+  always in the order of the file. Random rows have a seed, suggested by the app and editable: the same file,
+  number of rows and seed give the same rows, with any engine. The choice is kept in the manifest
+  (`datasets[].sample`: `rows`, `take` and, for random rows, `seed`; without it the dataset loads every row).
+  Every view says it shows a sample, how many rows and which ones; the notice over the table also gives the
+  seed.
   - *Every row* is used to export data, to generate code and notebooks (they depend on the data: types,
     categories), for the snapshots of join / concat, and with **Process all**, which reports the real size, the
     columns that differ and the step that fails there, if any. It runs apart (the app goes on answering), one

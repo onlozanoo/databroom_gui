@@ -287,7 +287,7 @@ class ProjectSession:
                        sep: Optional[str] = None, sheet: Optional[str] = None,
                        encoding: Optional[str] = None, sample: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Add a file as a new dataset (linked by default) and make it the active one. ``sample``: the rows to
-        work on (``{"rows", "take"}``; ``rows`` 0 = all); without it, a file with more than SAMPLE_THRESHOLD
+        work on (``{"rows", "take", "seed"}``; ``rows`` 0 = all); without it, a file with more than SAMPLE_THRESHOLD
         rows opens with its first SAMPLE_ROWS."""
         with self._lock:
             manifest = self._require()
@@ -295,7 +295,7 @@ class ProjectSession:
             options = ds.read_options(file_type, sep, sheet, encoding)
             if sample is None:
                 sample = {"rows": self._count(file, file_type, options)["sample_rows"], "take": "first"}
-            chosen = ds.new_sample(sample["rows"], sample["take"]) if sample["rows"] else None
+            chosen = ds.new_sample(sample["rows"], sample["take"], sample.get("seed")) if sample["rows"] else None
             try:  # read first: a file Core cannot read is never copied nor added
                 frame = core_adapter.load(str(file), file_type, options, self._engine(), chosen)
             except CoreOperationError as exc:
@@ -377,10 +377,12 @@ class ProjectSession:
                                                 and core_adapter.positions_match(dataset["steps"]))
 
     def _sample_status(self, dataset: Dict[str, Any]) -> Dict[str, Any]:
-        """``rows`` and ``take`` of the sample, whether its cells can be edited, and ``full``: the result of
+        """``rows`` and ``take`` of the sample (and ``seed`` when random), whether its cells can be edited, and ``full``: the result of
         processing every row with the current steps (``None``: not done since they changed)."""
         status = {"rows": dataset["sample"]["rows"], "take": dataset["sample"]["take"],
                   "editable": self._cells_editable(dataset), "full": None}
+        if dataset["sample"]["take"] == "random":
+            status["seed"] = dataset["sample"]["seed"]
         run = self._full_runs.get(dataset["id"])
         if run is None:
             return status
@@ -408,12 +410,14 @@ class ProjectSession:
                            None)
             return self._sample_status(dataset) if dataset is not None and self._is_sample(dataset) else None
 
-    def set_sample(self, dataset_id: str, rows: Optional[int], take: str = "first") -> Dict[str, Any]:
-        """Work on other rows of the source (``rows`` ``None``: on all of them) and run the steps on them. Asking
-        for random rows again gives other rows. It is not a change of the history (undo does not apply)."""
+    def set_sample(self, dataset_id: str, rows: Optional[int], take: str = "first",
+                   seed: Optional[int] = None) -> Dict[str, Any]:
+        """Work on other rows of the source (``rows`` ``None``: on all of them) and run the steps on them. The same
+        ``seed`` gives the same random rows; without one they are others each time. It is not a change of the
+        history (undo does not apply)."""
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
-            sample = ds.new_sample(rows, take) if rows else None
+            sample = ds.new_sample(rows, take, seed) if rows else None
             file, _, options = self._source_file(dataset)
             frame, issue = self._build(dict(dataset, sample=sample), None)  # when it fails nothing changes
             if self._has_every_row(frame, sample, file, options):

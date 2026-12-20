@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from databroom.core import file_io
 
 from databroom_gui import config
 from databroom_gui.projects import session as session_module
@@ -49,8 +50,8 @@ def new_project(api, tmp_path, name="Demo"):
     return Path(ok(api.post("/api/projects", json={"parent": str(tmp_path / "work"), "name": name}))["path"])
 
 
-def import_file(api, path, rows=None, take="first"):
-    sample = {} if rows is None else {"sample": {"rows": rows, "take": take}}
+def import_file(api, path, rows=None, take="first", **seed):
+    sample = {} if rows is None else {"sample": {"rows": rows, "take": take, **seed}}
     state = ok(api.post("/api/datasets/import", json={"path": str(path), "sep": ";", **sample}))
     return state["manifest"]["ui"]["active_dataset"], state
 
@@ -131,7 +132,31 @@ def test_random_rows_are_the_same_when_the_project_opens_again(api, tmp_path, so
     ok(api.post("/api/projects/open", json={"path": str(folder)}))
     assert orders(api, dataset_id) == rows
     ok(api.put(f"/api/datasets/{dataset_id}/sample", json={"rows": 200, "take": "random"}))
-    assert orders(api, dataset_id) != rows  # asking again gives other rows
+    assert orders(api, dataset_id) != rows  # asking again without a seed gives other rows
+
+
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
+def test_a_seed_gives_the_same_random_rows(api, tmp_path, source, monkeypatch, engine):
+    monkeypatch.setattr(session_module.ProjectSession, "_engine", lambda self: engine)
+    new_project(api, tmp_path)
+    dataset_id, state = import_file(api, source, 200, "random", seed=42)
+    rows = orders(api, dataset_id)
+    assert rows == file_io.row_positions(ROWS, 200, "random", 42).tolist()  # the same with both engines
+    assert dataset(state, dataset_id)["sample"] == {"rows": 200, "take": "random", "seed": 42}
+    assert state["samples"][dataset_id]["seed"] == 42
+    assert orders(api, import_file(api, source, 200, "random", seed=42)[0]) == rows
+    url = f"/api/datasets/{dataset_id}/sample"
+    assert ok(api.put(url, json={"rows": 200, "take": "random", "seed": 7}))["samples"][dataset_id]["seed"] == 7
+    assert orders(api, dataset_id) != rows
+    ok(api.put(url, json={"rows": 200, "take": "random", "seed": 42}))
+    assert orders(api, dataset_id) == rows
+
+
+def test_a_seed_only_counts_for_random_rows(api, tmp_path, source):
+    new_project(api, tmp_path)
+    dataset_id, state = import_file(api, source, 200, "first", seed=42)
+    assert dataset(state, dataset_id)["sample"] == {"rows": 200, "take": "first"}
+    assert "seed" not in state["samples"][dataset_id]
 
 
 @pytest.mark.parametrize("rows", [0, ROWS, ROWS + 1])
@@ -144,7 +169,9 @@ def test_a_sample_with_every_row_is_the_whole_dataset(api, tmp_path, source, row
     assert orders(api, dataset_id) == list(range(ROWS))
 
 
-@pytest.mark.parametrize("body", [{"rows": -1}, {"rows": 1.5}, {"rows": "x"}, {"rows": 5, "take": "middle"}, {}])
+@pytest.mark.parametrize("body", [{"rows": -1}, {"rows": 1.5}, {"rows": "x"}, {"rows": 5, "take": "middle"}, {},
+                                  {"rows": 5, "take": "random", "seed": -1}, {"rows": 5, "take": "random", "seed": "x"},
+                                  {"rows": 5, "take": "random", "seed": 2 ** 53}])
 def test_invalid_samples_are_rejected(api, tmp_path, source, body):
     new_project(api, tmp_path)
     answer = api.post("/api/datasets/import", json={"path": str(source), "sample": body})
