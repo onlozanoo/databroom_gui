@@ -17,9 +17,10 @@ from databroom_gui.projects import snapshots as sn
 from databroom_gui.projects import trust
 from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.operations import OperationsMixin, project_error, untrusted
+from databroom_gui.projects.pickles import OpenedPickle
 from databroom_gui.services import core_adapter, function_runner, script_runner
 from databroom_gui.services.core_adapter import CoreOperationError
-from databroom_gui.services.function_runner import functions
+from databroom_gui.services.function_runner import Cancellation, functions
 
 MAX_UNDO = 200  # history changes kept per dataset to be undone (this app session only)
 PREVIEW_SAMPLE_ROWS = 1000  # rows a disabled step is validated on when its parameters change
@@ -74,6 +75,7 @@ class ProjectSession(OperationsMixin):
         self._full_runs: Dict[str, Dict[str, Any]] = {}
         self._pipeline_run: Optional[Dict[str, Any]] = None  # the same for the pipeline in the Code module
         self._row_counts: Dict[str, Optional[int]] = {}  # rows of a file, while it does not change
+        self._pickle = OpenedPickle()  # the pickle file being imported. Its table is never asked for holding _lock
         # Snapshots: earlier versions of updated snapshots (snapshot id -> entries), to undo an update
         self._snapshot_undo: Dict[str, List[Dict[str, Any]]] = {}
         # Snapshot files written by this session and files no longer referenced (relative paths): deleted
@@ -169,6 +171,7 @@ class ProjectSession(OperationsMixin):
         self._hold = self._base = self._copy_text = self._copy_at = None
         self.folder, self.manifest, self.temporary, self.dirty = None, None, False, False
         functions.working_folder = None
+        self._pickle.drop()
         self._frames = {}
         self._issues = {}
         self._undo = {}
@@ -388,8 +391,10 @@ class ProjectSession(OperationsMixin):
         return [recovery.FILE_NAME] if Path(folder) == self.folder / recovery.FOLDER else []
 
     # -- datasets -----------------------------------------------------------------
-    def _engine(self) -> str:
-        return str((self.manifest or {}).get("settings", {}).get("engine") or "auto")
+    def _engine(self, dataset: Optional[Dict[str, Any]] = None) -> str:
+        """``auto``, ``pandas`` or ``polars``: the one of the dataset or, without one, of the project."""
+        own = (dataset or {}).get("engine")
+        return str(own or (self.manifest or {}).get("settings", {}).get("engine") or "auto")
 
     @staticmethod
     def _importable(path: str) -> Tuple[Path, str]:
@@ -404,45 +409,69 @@ class ProjectSession(OperationsMixin):
         return file, file_type
 
     def preview_import(self, path: str, sep: Optional[str] = None, sheet: Optional[str] = None,
-                       encoding: Optional[str] = None, limit: int = 50) -> Dict[str, Any]:
-        """The first ``limit`` rows of a file read with the given options; nothing is added or kept."""
+                       encoding: Optional[str] = None, limit: int = 50, trusted: bool = False,
+                       cancellation: Optional[Cancellation] = None) -> Dict[str, Any]:
+        """The first ``limit`` rows of a file read with the given options; nothing is added. A pickle file has to be
+        ``trusted``; ``as_text`` lists its columns that are text once imported."""
         file, file_type = self._importable(path)
         options = ds.read_options(file_type, sep, sheet, encoding)
+        pickled: Dict[str, Any] = {}
+        table, table_type = file, file_type
+        if file_type == core_adapter.PICKLE:
+            table, as_text = self._pickle.table(file, trusted, cancellation)
+            table_type, pickled = "parquet", {"file_type": file_type, "as_text": as_text}
         try:
-            data = core_adapter.preview_file(str(file), file_type, options, limit)
+            data = core_adapter.preview_file(str(table), table_type, options, limit)
         except CoreOperationError as exc:
             raise ProjectError(exc.code, exc.message, str(file), 422) from exc
-        data["path"] = str(file)
-        return data
+        return dict(data, path=str(file), **pickled)
 
     def import_dataset(self, path: str, copy: bool = False, name: Optional[str] = None,
                        sep: Optional[str] = None, sheet: Optional[str] = None,
-                       encoding: Optional[str] = None, sample: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                       encoding: Optional[str] = None, sample: Optional[Dict[str, Any]] = None,
+                       engine: Optional[str] = None, trusted: bool = False) -> Dict[str, Any]:
         """Add a file as a new dataset (linked by default) and make it the active one. ``sample``: the rows to
         work on (``{"rows", "take", "seed"}``; ``rows`` 0 = all); without it, a file with more than SAMPLE_THRESHOLD
-        rows opens with its first SAMPLE_ROWS."""
+        rows opens with its first SAMPLE_ROWS. ``engine``: auto, pandas or polars (without it, the project's). Of a
+        pickle file, which has to be ``trusted``, the project keeps a Parquet copy."""
+        with self._lock:
+            self._require()
+            folder = self.folder
+        file, file_type = self._importable(path)
+        options = ds.read_options(file_type, sep, sheet, encoding)
+        pickled = file if file_type == core_adapter.PICKLE else None
+        if pickled is not None:
+            file, file_type = self._pickle.table(pickled, trusted)[0], "parquet"
         with self._lock:
             manifest = self._require()
-            file, file_type = self._importable(path)
-            options = ds.read_options(file_type, sep, sheet, encoding)
+            if self.folder != folder:
+                raise ProjectError("no_project", "The project was closed while the file was read", status_code=409)
+            stored, storage = str(file), "linked"
+            if pickled is not None:
+                stored, storage = ds.copy_into_project(self.folder, file, move=True), "copied"
+                file = self.folder / stored
+                self._pickle.drop()
             if sample is None:
                 sample = {"rows": self._count(file, file_type, options)["sample_rows"], "take": "first"}
             chosen = ds.new_sample(sample["rows"], sample["take"], sample.get("seed")) if sample["rows"] else None
+            own_engine = {"engine": engine} if engine and engine != self._engine() else {}
             try:  # read first: a file Core cannot read is never copied nor added
-                frame = core_adapter.load(str(file), file_type, options, self._engine(), chosen)
+                frame = core_adapter.load(str(file), file_type, options, self._engine(own_engine), chosen)
             except CoreOperationError as exc:
-                raise ProjectError(exc.code, exc.message, str(file), 422) from exc
+                if pickled is not None:
+                    file.unlink(missing_ok=True)
+                raise ProjectError(exc.code, exc.message, str(pickled or file), 422) from exc
             if self._has_every_row(frame, chosen, file, options):
                 chosen = None
-            if copy:
+            if copy and pickled is None:
                 stored, storage = ds.copy_into_project(self.folder, file), "copied"
-            else:
-                stored, storage = str(file), "linked"
-            display = ds.unique_name(manifest, name or file.stem)
+            display = ds.unique_name(manifest, name or (pickled or file).stem)
             alias = ds.unique_alias(manifest, display)
             manifest["sources"][alias] = {"path": stored, "storage": storage, "file_type": file_type,
                                           "read_options": options}
-            dataset = ds.new_dataset(display, alias)
+            if pickled is not None:
+                manifest["sources"][alias]["converted_from"] = str(pickled)
+            dataset = dict(ds.new_dataset(display, alias), **own_engine)
             if chosen:
                 dataset["sample"] = chosen
             manifest["datasets"].append(dataset)
@@ -468,11 +497,15 @@ class ProjectSession(OperationsMixin):
         return {"rows": rows, "sample_rows": SAMPLE_ROWS if rows is not None and rows > SAMPLE_THRESHOLD else None}
 
     def count_rows(self, path: str, sep: Optional[str] = None, sheet: Optional[str] = None,
-                   encoding: Optional[str] = None) -> Dict[str, Optional[int]]:
+                   encoding: Optional[str] = None, trusted: bool = False,
+                   cancellation: Optional[Cancellation] = None) -> Dict[str, Optional[int]]:
         """Rows of a file before importing it and the sample suggested. It may go through the whole file: the
-        lock is not held."""
+        lock is not held. A pickle file has to be ``trusted``."""
         file, file_type = self._importable(path)
-        return self._count(file, file_type, ds.read_options(file_type, sep, sheet, encoding))
+        options = ds.read_options(file_type, sep, sheet, encoding)
+        if file_type == core_adapter.PICKLE:
+            file, file_type = self._pickle.table(file, trusted, cancellation)[0], "parquet"
+        return self._count(file, file_type, options)
 
     def source_rows(self, dataset_id: str) -> Dict[str, Optional[int]]:
         """:meth:`count_rows` of the source of a dataset. When only reading it whole tells and that was already
@@ -573,7 +606,7 @@ class ProjectSession(OperationsMixin):
         file, file_type, options = self._source_file(dataset)
         stat = file.stat()
         return {"path": str(file), "stamp": [stat.st_mtime_ns, stat.st_size], "file_type": file_type,
-                "read_options": dict(options), "engine": self._engine(), "steps": copy.deepcopy(steps),
+                "read_options": dict(options), "engine": self._engine(dataset), "steps": copy.deepcopy(steps),
                 "sources": {**self._snapshot_sources(core_adapter.referenced_aliases(steps)), **(sources or {})}}
 
     def _full_key(self, inputs: Dict[str, Any]) -> str:
@@ -713,7 +746,7 @@ class ProjectSession(OperationsMixin):
         :meth:`_resume`."""
         path, file_type, options = self._source_file(dataset)
         try:
-            frame = core_adapter.load(str(path), file_type, options, self._engine(), dataset.get("sample"))
+            frame = core_adapter.load(str(path), file_type, options, self._engine(dataset), dataset.get("sample"))
         except CoreOperationError as exc:
             raise ProjectError(exc.code, exc.message, str(path), 422) from exc
         return frame, self._resume(frame, dataset["steps"] if steps is None else steps, 0, until, stop)
@@ -1335,6 +1368,8 @@ class ProjectSession(OperationsMixin):
             branch["steps"] = new_steps
             if dataset.get("sample"):
                 branch["sample"] = dict(dataset["sample"])
+            if dataset.get("engine"):
+                branch["engine"] = dataset["engine"]
             manifest["datasets"].insert(manifest["datasets"].index(dataset) + 1, branch)
             manifest["ui"]["active_dataset"] = branch["id"]
             self._frames[branch["id"]] = frame

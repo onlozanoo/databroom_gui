@@ -40,8 +40,9 @@ def read_manifest(folder) -> dict:
 
 def test_file_listing_shows_only_importable_files(api, data_dir):
     body = api.get("/api/fs/folders", params={"path": str(data_dir), "files": "true"}).json()
-    assert [(f["name"], f["file_type"]) for f in body["files"]] == [("broken.json", "json"), ("sales.csv", "csv")]
-    assert body["files"][1]["size"] == len(SALES.encode())
+    assert [(f["name"], f["file_type"]) for f in body["files"]] == [("broken.json", "json"), ("model.pkl", "pickle"),
+                                                                   ("sales.csv", "csv")]
+    assert body["files"][2]["size"] == len(SALES.encode())
     assert api.get("/api/fs/folders", params={"path": str(data_dir)}).json()["files"] == []
 
 
@@ -73,7 +74,7 @@ def test_import_copy_puts_file_in_project(api, project, data_dir):
 @pytest.mark.parametrize("name, code, status", [
     ("missing.csv", "not_found", 404),
     ("notes.md", "unsupported_file", 400),
-    ("model.pkl", "unsupported_file", 400),
+    ("model.pkl", "untrusted_pickle", 409),
     ("broken.json", "load_failed", 422),
 ])
 def test_import_rejects_bad_files(api, project, data_dir, name, code, status):

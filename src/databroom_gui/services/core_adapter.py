@@ -443,21 +443,35 @@ def try_function(table, total: int, source: str, params: Dict[str, Any], shown_r
 
 PROFILE_TEXT_CHARS = 200  # longest text of a profile value sent to the interface
 
-# Pickle files can run code when they are loaded: not offered by the GUI.
-_EXCLUDED_TYPES = {"pickle"}
+# Pickle files can run code when they are loaded: never in this process, see convert_pickle
+PICKLE = "pickle"
+_EXCLUDED_TYPES = {PICKLE}
 
 
 def importable_extensions() -> Dict[str, str]:
     """File extension -> Core file type, for the files the GUI can import."""
     from databroom.core import file_io
 
-    return {ext: kind for ext, kind in file_io.EXTENSION_TO_TYPE.items() if kind not in _EXCLUDED_TYPES}
+    return dict(file_io.EXTENSION_TO_TYPE)
 
 
 def file_type_of(path: str) -> Optional[str]:
     from pathlib import Path
 
     return importable_extensions().get(Path(path).suffix.lower())
+
+
+def convert_pickle(path: str, target: str) -> List[str]:
+    """Write the table of a pickle file the user trusts as the Parquet file ``target``, in another process. Returns the
+    columns that became text because Parquet cannot hold their values together."""
+    from pathlib import Path
+
+    try:
+        return functions.convert_pickle(Path(path), Path(target))
+    except FunctionStopped as exc:
+        raise CoreOperationError(exc.code, str(exc), {"name": exc.name, "seconds": exc.seconds}) from exc
+    except FunctionFailed as exc:
+        raise CoreOperationError("load_failed", exc.message) from exc
 
 
 def count_rows(path: str, file_type: str, read_options: Dict[str, Any]) -> Optional[int]:

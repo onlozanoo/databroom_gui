@@ -1,4 +1,5 @@
-"""Run the users' Python functions, always in another process (user decision 2026-12-18).
+"""Run the users' Python functions, always in another process (user decision 2026-12-18). Pickle files can run code
+when they are read, so they are opened here too.
 
 Every run has a clean process. Loading pandas and polars takes about a second, so one more process is kept ready
 while functions are being used. A run has a time limit and can be cancelled: the process and all it started are
@@ -7,6 +8,7 @@ only sends code the user wrote or confirmed."""
 
 import codecs
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,10 +19,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from databroom_gui.services import table_transfer
-from databroom_gui.services.function_worker import ANSWER, REQUEST, RESULT
+from databroom_gui.services.function_worker import ANSWER, CONVERTED, REQUEST, RESULT
 from databroom_gui.services.processes import kill_tree, spawn
 
 WORKER = Path(__file__).with_name("function_worker.py")
@@ -119,16 +121,23 @@ class _Worker:
             pass
 
 
+class _RunFolder(tempfile.TemporaryDirectory):
+    """The folder of a run, deleted at its end."""
+
+    def __enter__(self) -> Path:
+        return Path(super().__enter__())
+
+
 class _Run:
-    def __init__(self, name: str, worker: _Worker, limit: int):
+    def __init__(self, name: str, worker: _Worker, limit: int, kind: str):
         self.id = f"fn_{uuid.uuid4().hex[:12]}"
-        self.name, self.worker, self.limit = name, worker, limit
+        self.name, self.worker, self.limit, self.kind = name, worker, limit, kind
         self.started = time.monotonic()
         self.cancelled = False
         self.cancellation = _cancellation.get()
 
     def info(self) -> Dict[str, Any]:
-        return {"id": self.id, "name": self.name, "limit": self.limit,
+        return {"id": self.id, "name": self.name, "kind": self.kind, "limit": self.limit,
                 "elapsed": round(time.monotonic() - self.started, 1)}
 
 
@@ -170,7 +179,7 @@ class FunctionRunner:
                 self._prepare()
 
     # -- running ---------------------------------------------------------------------------------
-    def _begin(self, name: str, limit: int) -> _Run:
+    def _begin(self, name: str, limit: int, kind: str) -> _Run:
         given_up = _cancellation.get()
         with self._lock:
             if self._closing or (given_up is not None and given_up.given_up):
@@ -178,58 +187,74 @@ class FunctionRunner:
             self._used = time.monotonic()
             ready, self._spare = self._spare, None
             worker = ready if ready is not None and ready.process.poll() is None else _Worker()
-            run = _Run(name, worker, limit)
+            run = _Run(name, worker, limit, kind)
             self._runs[run.id] = run
             self._prepare()
         return run
 
     def run(self, table: Any, source: str, params: Dict[str, Any], name: str) -> Result:
         """Run a function on ``table`` (never changed). The caller checked that its code can run."""
-        limit = _limit.get() or DEFAULT_LIMIT
-        with tempfile.TemporaryDirectory(prefix="databroom-run-", ignore_cleanup_errors=True) as temporary:
-            folder = Path(temporary)
+        with self._folder() as folder:
             try:
                 table_transfer.write(table, folder)
             except (OSError, table_transfer.TransferError) as exc:
                 raise FunctionFailed(f"the data could not be sent to the function: {exc}") from exc
             request = {"name": name, "source": source, "params": params,
                        "cwd": str(self.working_folder) if self.working_folder else None}
-            (folder / REQUEST).write_text(json.dumps(request), encoding="utf-8")
-            run = self._begin(name, limit)
-            process = run.worker.process
+            _, output = self._perform(folder, request, name, "function")
             try:
-                run.worker.send(folder)
-                try:
-                    code = process.wait(timeout=limit)
-                except subprocess.TimeoutExpired:
-                    kill_tree(process)
-                    process.wait()
-                    raise FunctionStopped("function_cancelled" if run.cancelled else "function_timed_out", name, limit,
-                                          run.worker.output()) from None
-                output = run.worker.output()
-                if run.cancelled:
-                    raise FunctionStopped("function_cancelled", name, limit, output)
-                return Result(self._answer(folder, code, output), output)
-            finally:
-                run.worker.close()
-                with self._lock:
-                    self._runs.pop(run.id, None)
-                    self._used = time.monotonic()
+                return Result(table_transfer.read(folder / RESULT, own=False), output)
+            except table_transfer.TransferError as exc:
+                raise FunctionFailed(str(exc), output=output) from exc
+            except Exception as exc:  # a file that is not what it should be
+                raise FunctionFailed(f"the result could not be read: {exc}", output=output) from exc
+
+    def convert_pickle(self, path: Path, target: Path) -> List[str]:
+        """Write the table of a pickle file as the Parquet file ``target`` and return the columns that became text
+        (Parquet cannot hold their values together). The caller checked that the user trusts the file."""
+        with self._folder() as folder:
+            answer, output = self._perform(folder, {"pickle": str(path)}, path.name, "pickle")
+            try:
+                shutil.move(str(folder / RESULT / CONVERTED), str(target))
+            except OSError as exc:
+                raise FunctionFailed(f"the converted file could not be kept: {exc}", output=output) from exc
+            return answer["as_text"]
 
     @staticmethod
-    def _answer(folder: Path, code: int, output: str) -> Any:
+    def _folder():
+        return _RunFolder(prefix="databroom-run-", ignore_cleanup_errors=True)
+
+    def _perform(self, folder: Path, request: Dict[str, Any], name: str, kind: str) -> Tuple[Dict[str, Any], str]:
+        """``(answer, output)`` of a process that did the request."""
+        limit = _limit.get() or DEFAULT_LIMIT
+        (folder / REQUEST).write_text(json.dumps(request), encoding="utf-8")
+        run = self._begin(name, limit, kind)
+        process = run.worker.process
+        try:
+            run.worker.send(folder)
+            try:
+                code = process.wait(timeout=limit)
+            except subprocess.TimeoutExpired:
+                kill_tree(process)
+                process.wait()
+                raise FunctionStopped("function_cancelled" if run.cancelled else "function_timed_out", name, limit,
+                                      run.worker.output()) from None
+            output = run.worker.output()
+            if run.cancelled:
+                raise FunctionStopped("function_cancelled", name, limit, output)
+        finally:
+            run.worker.close()
+            with self._lock:
+                self._runs.pop(run.id, None)
+                self._used = time.monotonic()
         try:
             answer = json.loads((folder / ANSWER).read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            raise FunctionFailed(f"the function closed its process (exit code {code})", output=output) from None
+            what = "reading the file" if kind == "pickle" else "the function"
+            raise FunctionFailed(f"{what} closed its process (exit code {code})", output=output) from None
         if not answer.get("ok"):
             raise FunctionFailed(answer["message"], answer.get("line"), answer.get("details") or "", output)
-        try:
-            return table_transfer.read(folder / RESULT, own=False)
-        except table_transfer.TransferError as exc:
-            raise FunctionFailed(str(exc), output=output) from exc
-        except Exception as exc:  # a file that is not what it should be
-            raise FunctionFailed(f"the result could not be read: {exc}", output=output) from exc
+        return answer, output
 
     # -- follow and stop (never wait for a run) ----------------------------------------------------
     def active(self) -> List[Dict[str, Any]]:

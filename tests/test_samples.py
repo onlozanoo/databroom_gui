@@ -137,7 +137,7 @@ def test_random_rows_are_the_same_when_the_project_opens_again(api, tmp_path, so
 
 @pytest.mark.parametrize("engine", ["pandas", "polars"])
 def test_a_seed_gives_the_same_random_rows(api, tmp_path, source, monkeypatch, engine):
-    monkeypatch.setattr(session_module.ProjectSession, "_engine", lambda self: engine)
+    monkeypatch.setattr(session_module.ProjectSession, "_engine", lambda self, dataset=None: engine)
     new_project(api, tmp_path)
     dataset_id, state = import_file(api, source, 200, "random", seed=42)
     rows = orders(api, dataset_id)
@@ -250,7 +250,7 @@ def results(api, tmp_path, source, name, rows, take):
 @pytest.mark.parametrize("engine, take", [("pandas", "first"), ("pandas", "last"), ("pandas", "random"),
                                           ("polars", "first"), ("polars", "random")])
 def test_everything_that_comes_out_has_every_row(api, tmp_path, source, monkeypatch, engine, take):
-    monkeypatch.setattr(session_module.ProjectSession, "_engine", lambda self: engine)
+    monkeypatch.setattr(session_module.ProjectSession, "_engine", lambda self, dataset=None: engine)
     whole = results(api, tmp_path, source, "whole", 0, "first")
     sampled = results(api, tmp_path, source, "sampled", SAMPLE, take)
     assert whole["export csv None"][0] > 2000 and "leticia" in whole["code pandas None"][0].lower()

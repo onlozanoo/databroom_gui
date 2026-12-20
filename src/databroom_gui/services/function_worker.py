@@ -1,6 +1,7 @@
-"""The process that runs one user's function (started by :mod:`databroom_gui.services.function_runner`).
+"""The process that runs one user's function, or opens one pickle file, which can run code too (started by
+:mod:`databroom_gui.services.function_runner`).
 
-It loads pandas, polars and Databroom Core, waits for a line with the folder of a request, runs the function and ends.
+It loads pandas, polars and Databroom Core, waits for a line with the folder of a request, does it and ends.
 The folder holds ``request.json`` and the table; the result is another table and ``answer.json`` in its ``result``
 folder. What the function prints goes to stdout and stderr.
 
@@ -19,6 +20,7 @@ import threading  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 REQUEST, ANSWER, RESULT = "request.json", "answer.json", "result"
+CONVERTED = "table.parquet"  # in the result folder: what a pickle file holds
 
 
 def _watch_the_app(channel, folder: Path) -> None:
@@ -27,11 +29,30 @@ def _watch_the_app(channel, folder: Path) -> None:
     os._exit(1)
 
 
+def _convert(path: str, folder: Path) -> dict:
+    """The table of a pickle file as Parquet, with the names of the columns that are text now because Parquet cannot
+    hold their values together."""
+    from databroom.core import file_io
+
+    try:
+        table = file_io.read_pickle_table(path, trust_pickle=True)
+        as_text = [str(name) for name in file_io.mixed_columns(table)]
+        folder.mkdir()
+        file_io.write_file(table, str(folder / CONVERTED))
+    except MemoryError:
+        return {"ok": False, "message": "there is not enough memory"}
+    except Exception as exc:  # anything: the file runs its own code
+        return {"ok": False, "message": str(exc) or type(exc).__name__}
+    return {"ok": True, "as_text": as_text}
+
+
 def _run(folder: Path) -> dict:
+    request = json.loads((folder / REQUEST).read_text(encoding="utf-8"))
+    if "pickle" in request:
+        return _convert(request["pickle"], folder / RESULT)
     from databroom.core import custom
     from databroom_gui.services import table_transfer
 
-    request = json.loads((folder / REQUEST).read_text(encoding="utf-8"))
     if request["cwd"]:
         os.chdir(request["cwd"])  # like the scripts of the project
     try:

@@ -36,6 +36,8 @@ class ImportBody(BaseModel):
     sheet: Optional[str] = None
     encoding: Optional[str] = None
     sample: Optional[SampleBody] = None  # rows to work on; None = the app decides from the size of the file
+    engine: Optional[Literal["auto", "pandas", "polars"]] = None  # None = the one of the project's settings
+    trusted: bool = False  # of a pickle file, which can run code: the user trusts it
 
 
 class ImportPreviewBody(BaseModel):
@@ -43,6 +45,7 @@ class ImportPreviewBody(BaseModel):
     sep: Optional[str] = None
     sheet: Optional[str] = None
     encoding: Optional[str] = None
+    trusted: bool = False  # of a pickle file, which can run code: the user trusts it
 
 
 class StepBody(BaseModel):
@@ -98,16 +101,19 @@ class SelectBody(BaseModel):
 
 @router.post("/datasets/import")
 def import_dataset(body: ImportBody, request: Request) -> Dict[str, Any]:
-    """Add a data file to the open project (linked, or copied into datasets/)."""
+    """Add a data file to the open project (linked, or copied into datasets/; of a pickle file, its table as a Parquet
+    file)."""
     return _session(request).import_dataset(body.path, body.copy_file, body.name, body.sep, body.sheet,
-                                            body.encoding, body.sample.model_dump() if body.sample else None)
+                                            body.encoding, body.sample.model_dump() if body.sample else None,
+                                            body.engine, body.trusted)
 
 
 @router.post("/datasets/count-rows")
-def count_rows(body: ImportPreviewBody, request: Request) -> Dict[str, Any]:
+async def count_rows(body: ImportPreviewBody, request: Request) -> Dict[str, Any]:
     """Rows of a file before importing it (``rows``, ``None`` when only reading it whole would tell) and the
     size of the sample it would open with (``sample_rows``, ``None``: whole)."""
-    return _session(request).count_rows(body.path, body.sep, body.sheet, body.encoding)
+    return await while_wanted(request, lambda cancellation: _session(request).count_rows(
+        body.path, body.sep, body.sheet, body.encoding, body.trusted, cancellation))
 
 
 @router.get("/datasets/{dataset_id}/source-rows")
@@ -131,9 +137,10 @@ def process_all(dataset_id: str, request: Request) -> Dict[str, Any]:
 
 
 @router.post("/datasets/import-preview")
-def import_preview(body: ImportPreviewBody, request: Request) -> Dict[str, Any]:
+async def import_preview(body: ImportPreviewBody, request: Request) -> Dict[str, Any]:
     """The first IMPORT_PREVIEW_ROWS rows of a file read with the given options (nothing is added)."""
-    return _session(request).preview_import(body.path, body.sep, body.sheet, body.encoding, IMPORT_PREVIEW_ROWS)
+    return await while_wanted(request, lambda cancellation: _session(request).preview_import(
+        body.path, body.sep, body.sheet, body.encoding, IMPORT_PREVIEW_ROWS, body.trusted, cancellation))
 
 
 @router.get("/datasets/{dataset_id}/preview")

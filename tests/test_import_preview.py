@@ -91,7 +91,7 @@ def test_preview_rejects_bad_options(api, project, data_dir, options, code, stat
     ("book.xlsx", {"sep": ";"}, "invalid_options", 400),
     ("book.xlsx", {"sheet": "Nope"}, "load_failed", 422),
     ("missing.csv", {}, "not_found", 404),
-    ("model.pkl", {}, "unsupported_file", 400),
+    ("model.pkl", {}, "untrusted_pickle", 409),
     ("broken.json", {}, "load_failed", 422),
 ])
 def test_preview_errors(api, project, data_dir, name, options, code, status):

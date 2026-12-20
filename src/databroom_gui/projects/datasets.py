@@ -5,17 +5,20 @@ A dataset points to a source in ``manifest["sources"]``::
     "sources": {"sales": {"path": "C:/data/sales.csv", "storage": "linked",
                           "file_type": "csv", "read_options": {"sep": ";"}}}
     "datasets": [{"id": "ds_…", "name": "sales", "source": "sales", "steps": [...],
-                  "sample": {"rows": 100000, "take": "first"}}]
+                  "sample": {"rows": 100000, "take": "first"}, "engine": "polars"}]
 
 ``sample`` (optional) makes the dataset work on some rows of a large source: the
 first, the last or random ones (``take``; ``seed`` gives the same random rows
-again). Exports and code always use every row.
+again). Exports and code always use every row. ``engine`` (optional): pandas,
+polars or auto; without it, the one of the project's settings.
 
 ``linked`` sources keep the absolute path of the user's file; ``copied`` sources
 were copied into the project's ``datasets/`` folder and keep a path relative to
-the project, so the project folder can be moved.
+the project, so the project folder can be moved. ``converted_from`` (optional):
+the pickle file a copied Parquet source was made from.
 """
 
+import os
 import re
 import secrets
 import shutil
@@ -93,8 +96,8 @@ def read_options(file_type: str, sep: Optional[str], sheet: Optional[str],
     return options
 
 
-def copy_into_project(folder: Path, source: Path) -> str:
-    """Copy ``source`` into ``<project>/datasets/`` without overwriting; return the relative path."""
+def copy_into_project(folder: Path, source: Path, move: bool = False) -> str:
+    """Copy ``source`` (or ``move`` it) into ``<project>/datasets/`` without overwriting; return the relative path."""
     target_dir = folder / "datasets"
     target_dir.mkdir(parents=True, exist_ok=True)
     target, counter = target_dir / source.name, 2
@@ -102,10 +105,19 @@ def copy_into_project(folder: Path, source: Path) -> str:
         target = target_dir / f"{source.stem} ({counter}){source.suffix}"
         counter += 1
     try:
-        shutil.copy2(source, target)
+        if not (move and _moved(source, target)):
+            shutil.copy2(source, target)
     except OSError as exc:
         raise ProjectError("write_failed", f"Cannot copy the file into the project: {exc}", str(target)) from exc
     return target.relative_to(folder).as_posix()
+
+
+def _moved(source: Path, target: Path) -> bool:
+    try:
+        os.replace(source, target)
+    except OSError:  # in another drive, or still being read
+        return False
+    return True
 
 
 def source_path(folder: Path, source: Dict[str, Any]) -> Path:
