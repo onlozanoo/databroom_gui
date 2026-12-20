@@ -20,6 +20,11 @@ Python 3.10 or newer. The package ships the compiled web app: Node.js is not nee
 - **Import** CSV / TSV / TXT (separator and encoding, with a preview), Excel (sheet), JSON and Parquet.
 - **Explore** large tables (virtualized grid, type and missing values per column), select ranges, copy
   them to Excel or Sheets.
+- **Profile and Schema** (0.4.1): missing cells, duplicate rows and memory; per column, its distinct values and its
+  minimum, maximum and mean or its most frequent values.
+- **Large files** (0.4.1): a file with more than 1,000,000 rows opens with its first 100,000. Choose how many, and
+  whether they are the first, the last or random ones. The app always says it shows a sample; exports, code and
+  combined datasets use every row, and **Process all** tells what the whole file gives.
 - **Clean and transform** with the cleaning and transformation operations of the Databroom catalog,
   through forms with a live preview on a sample before running on all rows.
 - **Edit cells directly and paste** from a spreadsheet: each change is a reproducible `edit_cells` step that
@@ -44,7 +49,8 @@ Python 3.10 or newer. The package ships the compiled web app: Node.js is not nee
 
 | databroom-gui | databroom (Core) |
 |---|---|
-| 0.4.x | `>=0.9,<0.10` |
+| 0.4.1 | `>=0.9.1,<0.10` |
+| 0.4.0 | `>=0.9,<0.10` |
 | 0.3.x | `>=0.8,<0.9` |
 
 GUI 0.3 and later write projects in format v2 (projects from 0.1 / 0.2 open and are migrated).
@@ -59,6 +65,7 @@ trust, and a script changed outside the app asks again.
 ## Links
 
 - Source, documentation and issues: <https://github.com/onlozanoo/databroom_gui>
-- Databroom Core (engine, API, CLI, code generation): <https://github.com/onlozanoo/databroom>
+- Databroom Core, the parallel project this app is built on (engine, API, CLI, code generation):
+  <https://github.com/onlozanoo/databroom_core>
 
 MIT license.

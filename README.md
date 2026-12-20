@@ -356,16 +356,14 @@ Each minor version of the GUI works with one minor version of Core. `pip` instal
 
 | databroom-gui | databroom (Core) |
 |---|---|
-| 0.4.x | `>=0.9,<0.10` |
+| 0.4.1 | `>=0.9.1,<0.10` |
+| 0.4.0 | `>=0.9,<0.10` |
 | 0.3.x | `>=0.8,<0.9` |
 | 0.2.x | `>=0.7.1,<0.8` |
 | 0.1.x | `>=0.7,<0.8` |
 
 Projects from 0.1 and 0.2 open in later versions and are converted when saved; those old versions cannot open them
 afterwards.
-
-> This page describes the development version (0.4.1), which needs Core 0.9.1. The published version is described on
-> [PyPI](https://pypi.org/project/databroom-gui/).
 
 ---
 
