@@ -4,6 +4,8 @@ Everything the GUI needs from the engine goes through these functions, so the
 rest of the backend depends on plain, JSON-serializable data.
 """
 
+import functools
+import time
 from dataclasses import dataclass, replace
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Dict, List, Optional, Tuple
@@ -12,6 +14,9 @@ from databroom import i18n
 from databroom.core import registry
 
 from databroom_gui.config import state_memory_mb
+from databroom_gui.projects import trust
+from databroom_gui.services import function_runner
+from databroom_gui.services.function_runner import FunctionFailed, FunctionStopped, functions
 
 
 def core_version() -> str:
@@ -72,10 +77,166 @@ def validate_steps(steps: List[Dict[str, Any]]) -> None:
 class CoreOperationError(Exception):
     """Core could not load a file or run a step. ``message`` comes from Core (English)."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, details: Optional[Dict[str, Any]] = None):
         super().__init__(message)
         self.code = code
         self.message = message
+        self.details = details
+
+
+# ---------------------------------------------------------------------------
+# The user's own functions (Core custom): read without running them, run in another process
+# ---------------------------------------------------------------------------
+
+OWN_FUNCTION = "custom_function"  # Core's operation: the step carries the name, the code and the values
+UNTRUSTED = "untrusted_code"
+STOPPED = ("function_cancelled", "function_timed_out")
+
+
+def read_function(source: str) -> Dict[str, Any]:
+    """What the text of a function says about it, like an operation of :func:`list_operations`, with its
+    ``engine``, ``source`` (as it is kept) and ``sha256``. The text is never run. ``invalid_function`` says why it
+    cannot be an operation and the ``line``."""
+    from databroom.core import custom
+
+    try:
+        definition = custom.read_definition(source)
+    except custom.DefinitionError as exc:
+        raise CoreOperationError("invalid_function", exc.reason, {"line": exc.line}) from exc
+    item = definition.describe()
+    item.update({"source": definition.source, "category_label": "", "deprecated_by": None})
+    return item
+
+
+def runs_functions(steps: List[Dict[str, Any]]) -> bool:
+    """Whether one of the enabled ``steps`` runs a function of the user."""
+    return any(step.get("function") == OWN_FUNCTION and step.get("enabled", True) for step in steps)
+
+
+def own_functions(steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The users' functions ``steps`` run, each code once: ``{"name", "source", "sha256", "steps"}`` (positions)."""
+    from databroom.core import custom
+
+    return custom.code_in_steps(steps)
+
+
+def untrusted_functions(steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The ones of the enabled ``steps`` this computer does not trust yet: ``{"name", "source", "sha256"}``."""
+    enabled = [step for step in steps if step.get("enabled", True)]
+    return [{key: code[key] for key in ("name", "source", "sha256")} for code in own_functions(enabled)
+            if not trust.is_function_trusted(code["sha256"])]
+
+
+def updated_function(kwargs: Dict[str, Any], source: str) -> Dict[str, Any]:
+    """The parameters of a step that runs a function, with other code: the values of the fields that still exist
+    are kept. ``missing_values`` when a new field needs one."""
+    item = read_function(source)
+    old = kwargs.get("params") or {}
+    params = {param["name"]: old[param["name"]] for param in item["params"] if param["name"] in old}
+    missing = [param["name"] for param in item["params"] if param["required"] and params.get(param["name"]) is None]
+    if missing:
+        raise CoreOperationError("missing_values", f"These fields need a value: {', '.join(missing)}",
+                                 {"fields": missing})
+    return {"name": item["name"], "source": item["source"], "params": params}
+
+
+def _run_function(df, source: str, params: Dict[str, Any], name: str):
+    """How Core runs the users' functions here: only code trusted on this computer, always in another process."""
+    from databroom.core import custom
+
+    if not trust.is_function_trusted(custom.digest(source)):
+        raise custom.CodeNotAllowedError(name, source)
+    try:
+        return functions.run(df, source, params, name).table
+    except FunctionFailed as exc:
+        raise custom.CustomFunctionError(exc.message, exc.line, exc.details) from exc
+
+
+def _runs_steps(function):
+    """For what runs steps: the ones of the user go through :func:`_run_function` (Core refuses them otherwise)."""
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        from databroom.core import custom
+
+        with custom.use_runner(_run_function):
+            return function(*args, **kwargs)
+    return wrapper
+
+
+def _failure(exc: BaseException) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """``(code, details)`` when a step failed because of a user's function (``(None, None)`` otherwise)."""
+    from databroom.core import custom
+
+    cause: Optional[BaseException] = exc
+    while cause is not None:
+        if isinstance(cause, custom.CodeNotAllowedError):
+            return UNTRUSTED, {"functions": [{"name": cause.name, "source": custom.normalize_source(cause.source),
+                                              "sha256": custom.digest(cause.source)}]}
+        if isinstance(cause, FunctionStopped):
+            return cause.code, {"name": cause.name, "seconds": cause.seconds}
+        if isinstance(cause, custom.CustomFunctionError):
+            return "function_failed", {"reason": cause.reason, "line": cause.line, "traceback": cause.details}
+        cause = cause.__cause__
+    return None, None
+
+
+def _step_error(exc: Exception, code: str, message: Optional[str] = None) -> CoreOperationError:
+    own, details = _failure(exc)
+    return CoreOperationError(own or code, str(exc) if message is None else message, details)
+
+
+def first_rows(frame, limit: int) -> Tuple[Any, int]:
+    """``(table, total)``: a copy of the first ``limit`` rows of the frame's data and how many it has."""
+    from databroom.core import engine as eng
+
+    df = frame.get_df()
+    return eng.copy_df(eng.head(df, limit)), eng.shape(df)[0]
+
+
+def try_function(table, total: int, source: str, params: Dict[str, Any], shown_rows: int) -> Dict[str, Any]:
+    """Run a function twice on ``table`` (some rows of a dataset of ``total``) and report how it went: the
+    ``result`` (first ``shown_rows`` rows) or the ``error`` (``{"code", "message", "line", "traceback"}``), what it
+    printed and whether both runs gave the same (``stable``; ``None``: the second one was not finished)."""
+    from databroom.core import custom
+    from databroom.core import engine as eng
+
+    definition = custom.read_definition(source)
+    data = {"sample_rows": eng.shape(table)[0], "total_rows": total, "engine": definition.engine,
+            "data_engine": eng.detect_backend(table), "result": None, "error": None, "output": "", "stable": None}
+    started = time.monotonic()
+    try:
+        values = custom.prepare_step(table, {"name": definition.name, "source": source, "params": params})["params"]
+        with function_runner.time_limit(function_runner.PREVIEW_LIMIT):
+            first = functions.run(table, definition.source, values, definition.name)
+        df = first.table
+    except FunctionFailed as exc:
+        data["error"] = {"code": "function_failed", "message": exc.message, "line": exc.line, "traceback": exc.details}
+        data["output"] = exc.output
+        return data
+    except FunctionStopped as exc:
+        data["error"] = {"code": exc.code, "message": str(exc), "line": None, "traceback": "", "seconds": exc.seconds}
+        data["output"] = exc.output
+        return data
+    except registry.OperationError as exc:
+        data["error"] = {"code": "operation_failed", "message": str(exc), "line": None, "traceback": ""}
+        return data
+    finally:
+        data["elapsed"] = round(time.monotonic() - started, 2)
+    data["output"] = first.output
+    rows, cols = eng.shape(df)
+    data["result"] = {"total_rows": rows, "total_columns": cols, "columns": _columns(df),
+                      "rows": _json_rows(eng.head(df, shown_rows))}
+    left = int(function_runner.PREVIEW_LIMIT - data["elapsed"])
+    if left > 0:
+        try:
+            with function_runner.time_limit(left):
+                again = functions.run(table, definition.source, values, definition.name)
+            data["stable"] = custom.same_table(first.table, again.table)
+        except FunctionFailed:
+            data["stable"] = False
+        except FunctionStopped:
+            pass
+    return data
 
 
 PROFILE_TEXT_CHARS = 200  # longest text of a profile value sent to the interface
@@ -143,7 +304,7 @@ def schema(frame) -> Dict[str, str]:
 def positions_match(steps: List[Dict[str, Any]]) -> bool:
     """Whether row ``n`` after running ``steps`` on the first rows of a file is also row ``n`` after running them
     on the whole file: every step works row by row (Core ``row_local``) or edits cells."""
-    return all(step["function"] == "edit_cells" or registry.get(step["function"]).row_local
+    return all(step["function"] == "edit_cells" or registry.get(step["function"]).is_row_local(step.get("kwargs"))
                for step in steps if step.get("enabled", True))
 
 
@@ -152,6 +313,7 @@ def limit_states(frame, max_mb: float) -> None:
     frame.limit_states(max_mb)
 
 
+@_runs_steps
 def apply_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any]) -> Dict[str, Any]:
     """Run one registered operation on ``frame`` and return its reproducible step (pipeline v2 shape)."""
     from databroom.core import pipeline_io
@@ -161,13 +323,18 @@ def apply_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any]) ->
     try:
         frame.apply(function, *args, **kwargs)
     except Exception as exc:  # validation (OperationError, TypeError) or engine errors
-        raise CoreOperationError("operation_failed", str(exc)) from exc
+        raise _step_error(exc, "operation_failed") from exc
     return pipeline_io.normalize_record(pipeline_io.clean_step(frame.get_history()[-1]))
 
 
 def _issue(exc) -> Dict[str, Any]:
-    """A failing step as the GUI reports it (Core ``StepExecutionError``)."""
-    return {"index": exc.index, "function": exc.function, "message": exc.message}
+    """A failing step as the GUI reports it (Core ``StepExecutionError``), with a ``code`` and ``details`` when it
+    runs a function of the user."""
+    issue = {"index": exc.index, "function": exc.function, "message": exc.message}
+    code, details = _failure(exc)
+    if code is not None:
+        issue.update({"code": code, "details": details})
+    return issue
 
 
 def replay(path: str, file_type: str, read_options: Dict[str, Any], steps: List[Dict[str, Any]],
@@ -182,6 +349,7 @@ def replay(path: str, file_type: str, read_options: Dict[str, Any], steps: List[
     return frame, resume(frame, steps, 0, until)
 
 
+@_runs_steps
 def resume(frame, steps: List[Dict[str, Any]], start: int, until: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """Run ``steps[start:until]`` on ``frame``, which holds the state after ``steps[:start]`` (Core
     ``run_steps(start=)``). Returns the failing step as an issue (``frame`` then holds the state before
@@ -203,6 +371,7 @@ def _position(frame, steps: List[Dict[str, Any]], count: int) -> Optional[int]:
     return len(expected) if history[: len(expected)] == expected else None
 
 
+@_runs_steps
 def rewind(frame, steps: List[Dict[str, Any]], count: int) -> bool:
     """Bring ``frame`` (the state after the enabled steps of ``steps`` it has run) back to the state after
     ``steps[:count]`` with Core's own history (``Broom.rewind``), without reading the source again.
@@ -219,6 +388,7 @@ def rewind(frame, steps: List[Dict[str, Any]], count: int) -> bool:
     return True
 
 
+@_runs_steps
 def state_at(frame, steps: List[Dict[str, Any]], count: int):
     """Like ``rewind``, but ``frame`` does not change: an independent frame with that state, which shares its
     memory (Core ``Broom.at``), or ``None`` when it cannot be given."""
@@ -250,6 +420,7 @@ def first_difference(old: List[Dict[str, Any]], new: List[Dict[str, Any]]) -> in
     return history.first_difference(old, new)
 
 
+@_runs_steps
 def check_steps(frame, steps: List[Dict[str, Any]], start: int, sample_rows: int) -> Dict[str, Any]:
     """How ``steps[start:]`` behave on the first ``sample_rows`` rows of ``frame`` (the state after
     ``steps[:start]``), step by step (Core ``execution.check_steps``); nothing changes."""
@@ -475,6 +646,7 @@ def _columns(df) -> List[Dict[str, Any]]:
     ]
 
 
+@_runs_steps
 def preview_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any], sample_rows: int,
                  shown_rows: int) -> Dict[str, Any]:
     """Run one operation on the first ``sample_rows`` rows of ``frame`` without changing it (Core
@@ -488,7 +660,7 @@ def preview_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any], 
     try:
         result = core_preview_step(frame, function, args, kwargs, sample_rows=sample_rows)
     except Exception as exc:  # validation (OperationError, TypeError) or engine errors
-        raise CoreOperationError("preview_failed", str(exc)) from exc
+        raise _step_error(exc, "preview_failed") from exc
     df = result.df
     rows, cols = eng.shape(df)
     return {
@@ -673,6 +845,7 @@ def read_pipeline(path: str) -> List[Dict[str, Any]]:
     return read_pipeline_document(path)["steps"]
 
 
+@_runs_steps
 def run_pipeline(frame, steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Run ``steps`` in order on ``frame`` (Core ``run_steps``) and return them as recorded by Core.
 
@@ -685,7 +858,7 @@ def run_pipeline(frame, steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     try:
         run_steps(frame, steps)
     except StepExecutionError as exc:
-        raise CoreOperationError("pipeline_failed", str(exc)) from exc
+        raise _step_error(exc, "pipeline_failed") from exc
     return [pipeline_io.normalize_record(pipeline_io.clean_step(record))
             for record in frame.get_history()[before:]]
 

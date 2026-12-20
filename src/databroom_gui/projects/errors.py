@@ -1,4 +1,9 @@
+import re
 from typing import Optional
+
+MAX_NAME_LENGTH = 100
+_FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 
 
 class ProjectError(Exception):
@@ -24,3 +29,12 @@ class ProjectError(Exception):
         if self.details is not None:
             data["details"] = self.details
         return data
+
+
+def check_name(name: str) -> str:
+    """A project name that is also a valid folder name on every platform."""
+    clean = (name or "").strip()
+    if (not clean or len(clean) > MAX_NAME_LENGTH or _FORBIDDEN.search(clean) or clean.endswith(".")
+            or clean in (".", "..") or clean.split(".")[0].upper() in _RESERVED):
+        raise ProjectError("invalid_name", "Invalid project name: avoid < > : \" / \\ | ? * and a trailing dot")
+    return clean

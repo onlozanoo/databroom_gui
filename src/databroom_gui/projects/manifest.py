@@ -23,6 +23,13 @@ its alias::
                    "origin": {"dataset": "ds_…", "name": "clients", "state": "…"},
                    "created_at": "…", "updated_at": "…"}]
 
+A project can also hold the user's own operations (GUI 0.4.2), one file each in ``operations/``::
+
+    "operations": [{"id": "op_…", "name": "clean_phone", "kind": "function",
+                    "path": "operations/clean_phone.py", "updated_at": "…"}]
+
+The steps that use one carry its definition, so they do not need this list: an older GUI keeps it without using it.
+
 ``origin.state`` fingerprints the origin dataset (source file and steps) when the
 snapshot was taken, to tell when it is outdated. A version 1 manifest is migrated
 when it is read (nothing else changes) and written as version 2; an older GUI
@@ -44,11 +51,11 @@ FORMAT_NAME = "databroom-project"
 FORMAT_VERSION = 2
 ALIAS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")  # Core dataset alias
 MANIFEST_NAME = "project.broom.json"
-PROJECT_DIRS = ("datasets", "pipelines", "scripts", "snapshots", ".databroom/cache")
+PROJECT_DIRS = ("datasets", "pipelines", "scripts", "snapshots", "operations", ".databroom/cache")
 STORAGE_KINDS = ("linked", "copied")
 SAMPLE_KINDS = ("first", "last", "random")
 
-_LIST_SECTIONS = ("datasets", "pipelines", "scripts", "snapshots")
+_LIST_SECTIONS = ("datasets", "pipelines", "scripts", "snapshots", "operations")
 
 
 def now_iso() -> str:
@@ -75,6 +82,7 @@ def new_manifest(name: str, written_by: Dict[str, str]) -> Dict[str, Any]:
         "pipelines": [],
         "scripts": [],
         "snapshots": [],
+        "operations": [],
         "ui": {"active_dataset": None, "active_module": "data-cleaning"},
     }
 
@@ -150,7 +158,7 @@ def validate(document: Any, path: Optional[Path] = None,
             except ValueError as exc:
                 raise _invalid(f"Dataset '{dataset['id']}': {exc}", path) from exc
 
-    for key in ("pipelines", "scripts", "snapshots"):
+    for key in ("pipelines", "scripts", "snapshots", "operations"):
         for item in doc[key]:
             if not isinstance(item, dict) or not isinstance(item.get("path"), str):
                 raise _invalid(f"Every item of '{key}' needs a 'path'", path)

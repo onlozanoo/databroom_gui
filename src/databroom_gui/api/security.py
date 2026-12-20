@@ -11,7 +11,11 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from databroom_gui.services.function_runner import time_limit
+from databroom_gui.services.script_runner import MAX_TIMEOUT
+
 CLIENT_HEADER = "x-databroom-client"
+LIMIT_HEADER = b"x-databroom-function-limit"
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 _WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -31,3 +35,15 @@ class LocalOnlyMiddleware(BaseHTTPMiddleware):
             return JSONResponse({"detail": {"code": "forbidden_client", "message": "Missing client header"}},
                                 status_code=403)
         return await call_next(request)
+
+
+class FunctionLimitMiddleware:
+    """The seconds a function of the user may take in a request (a preference of the interface, sent in a header)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        value = dict(scope.get("headers") or []).get(LIMIT_HEADER, b"").decode("latin-1")
+        with time_limit(min(int(value), MAX_TIMEOUT) if value.isdecimal() else None):
+            await self.app(scope, receive, send)

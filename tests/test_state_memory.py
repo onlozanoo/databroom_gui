@@ -45,7 +45,12 @@ def test_freed_memory_goes_back_to_the_system(monkeypatch, value, expected):
     if value is None:
         monkeypatch.delenv("MIMALLOC_PURGE_DELAY")
     seen = []
-    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: seen.append(os.environ["MIMALLOC_PURGE_DELAY"]))
+
+    def run(server):
+        seen.append(os.environ["MIMALLOC_PURGE_DELAY"])
+        server.started = True
+
+    monkeypatch.setattr(uvicorn.Server, "run", run)
     assert cli.main(["--no-browser"]) == 0 and seen == [expected]
 
 

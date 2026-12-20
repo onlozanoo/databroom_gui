@@ -198,6 +198,12 @@ def apply_step(dataset_id: str, body: NewStepBody, request: Request) -> Dict[str
                                         body.replace)
 
 
+@router.post("/datasets/{dataset_id}/retry")
+def retry(dataset_id: str, request: Request) -> Dict[str, Any]:
+    """Run the dataset's steps again after one that was stopped (a function of the user)."""
+    return _session(request).retry(dataset_id)
+
+
 @router.post("/datasets/{dataset_id}/branch")
 def branch(dataset_id: str, body: BranchBody, request: Request) -> Dict[str, Any]:
     """A new dataset with the same source and a copy of the first ``at`` steps (plus ``step``); it becomes

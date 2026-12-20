@@ -9,11 +9,12 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from databroom_gui import __version__
-from databroom_gui.api.routes import code, datasets, fs, health, operations, pipelines, projects, runs, snapshots
-from databroom_gui.api.security import LOOPBACK_HOSTS, LocalOnlyMiddleware
+from databroom_gui.api.routes import code, custom, datasets, fs, health, operations, pipelines, projects, runs, snapshots
+from databroom_gui.api.security import LOOPBACK_HOSTS, FunctionLimitMiddleware, LocalOnlyMiddleware
 from databroom_gui.projects import recovery
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.session import ProjectSession
+from databroom_gui.services.function_runner import functions
 from databroom_gui.services.script_runner import ScriptRunner
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -31,7 +32,9 @@ def create_app(static_dir: Optional[Path] = None, allowed_hosts: Iterable[str] =
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         recovery.clean_sessions()
+        functions.start()
         yield
+        functions.shutdown()
         runner.shutdown()  # scripts still running stop with the app
         session.shutdown()  # unsaved changes stay in their recovery copy
 
@@ -39,8 +42,9 @@ def create_app(static_dir: Optional[Path] = None, allowed_hosts: Iterable[str] =
                   openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.session = session
     app.state.runner = runner
+    app.add_middleware(FunctionLimitMiddleware)
     app.add_middleware(LocalOnlyMiddleware, allowed_hosts=allowed_hosts)
-    for module in (health, operations, projects, datasets, pipelines, snapshots, code, runs, fs):
+    for module in (health, operations, projects, datasets, pipelines, snapshots, code, runs, custom, fs):
         app.include_router(module.router, prefix="/api")
 
     @app.exception_handler(ProjectError)

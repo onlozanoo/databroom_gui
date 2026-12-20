@@ -10,7 +10,6 @@ import codecs
 import glob
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -21,6 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from databroom_gui.projects.errors import ProjectError
+from databroom_gui.services.processes import kill_tree, spawn
 
 DEFAULT_TIMEOUT = 600          # seconds (a preference of the GUI)
 MAX_TIMEOUT = 24 * 3600
@@ -62,24 +62,6 @@ def command_for(path: Path) -> List[str]:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def _kill_tree(process: subprocess.Popen) -> None:
-    """Kill the process and everything it started."""
-    if process.poll() is not None:
-        return
-    if sys.platform == "win32":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True,
-                       creationflags=subprocess.CREATE_NO_WINDOW)
-    else:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)  # the run is its own process group (start_new_session)
-        except (ProcessLookupError, PermissionError):
-            pass
-    try:
-        process.kill()
-    except OSError:
-        pass
 
 
 class Run:
@@ -164,15 +146,8 @@ class ScriptRunner:
             except OSError as exc:
                 raise ProjectError("write_failed", f"Cannot write the run log: {exc}", str(log_dir)) from exc
             run = Run(script_id, path, log, timeout)
-            env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
-            options: Dict[str, Any] = {}
-            if sys.platform == "win32":
-                options["creationflags"] = subprocess.CREATE_NO_WINDOW
-            else:
-                options["start_new_session"] = True
             try:
-                run.process = subprocess.Popen(command, cwd=str(cwd), stdin=subprocess.DEVNULL,
-                                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, **options)
+                run.process = spawn(command, cwd)
             except OSError as exc:
                 handle.close()
                 raise ProjectError("start_failed", f"Cannot start the script: {exc}", str(path), 422) from exc
@@ -215,7 +190,7 @@ class ScriptRunner:
             code = process.wait(timeout=run.timeout)
             timed_out = False
         except subprocess.TimeoutExpired:
-            _kill_tree(process)
+            kill_tree(process)
             code = process.wait()
             timed_out = True
         reader.join(timeout=5)  # a process the script left behind may keep the output open
@@ -253,7 +228,7 @@ class ScriptRunner:
         run = self._get(run_id)
         if run.status == RUNNING and run.process is not None:
             run.cancel_requested = True
-            _kill_tree(run.process)
+            kill_tree(run.process)
         return run.info(output=True)
 
     def shutdown(self) -> None:
@@ -263,4 +238,4 @@ class ScriptRunner:
         for run in runs:
             run.cancel_requested = True
             if run.process is not None:
-                _kill_tree(run.process)
+                kill_tree(run.process)
