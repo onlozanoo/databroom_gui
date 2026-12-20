@@ -10,7 +10,7 @@ import { OPERATIONS } from "../../test/operations";
 import { renderAt } from "../../test/render";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import { useHistoryView } from "./history";
-import { buildKwargs, initialValues, valuesFromKwargs } from "./operations/form";
+import { buildKwargs, initialValues, valuesFromKwargs } from "../../operations/form";
 
 beforeEach(async () => {
   await i18n.changeLanguage("es");

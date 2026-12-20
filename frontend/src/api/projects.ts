@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { getJson, sendJson } from "./client";
+import { withReview } from "./review";
 import type { FolderListing, ProjectState, RecentProject, RecoverableProject } from "./types";
 
 export const projectKey = ["project"] as const;
@@ -31,8 +32,11 @@ export function useDiscardRecovery() {
   });
 }
 
-/** Subfolders of ``path``; with ``files`` also its data files (``kind`` "data") or pipeline files. */
-export function useFolders(path: string | null, files = false, kind: "data" | "pipeline" = "data") {
+/** Files a folder can list: importable data, pipelines (*.json) or functions (*.py). */
+export type FileKind = "data" | "pipeline" | "function";
+
+/** Subfolders of ``path``; with ``files`` also its files of ``kind``. */
+export function useFolders(path: string | null, files = false, kind: FileKind = "data") {
   const params = new URLSearchParams();
   if (path) params.set("path", path);
   if (files) params.set("files", "true");
@@ -47,10 +51,13 @@ export function useFolders(path: string | null, files = false, kind: "data" | "p
 
 /** Cached dataset previews; dropped whenever another project (or session) is loaded. */
 export const datasetsKey = ["datasets"] as const;
+/** The user's own operations and the steps that use them (api/custom.ts). */
+export const customKey = ["custom"] as const;
 
 /**
  * Mutation whose result is the new project state (or null when closed).
  * ``switchesProject``: the backend now holds another project, so cached dataset data is stale.
+ * When it needs to run code this computer has not confirmed, the user reviews it first (``withReview``).
  */
 export function useProjectMutation<V, R extends ProjectState | null = ProjectState>(
   request: (variables: V) => Promise<R>,
@@ -58,11 +65,12 @@ export function useProjectMutation<V, R extends ProjectState | null = ProjectSta
 ) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: request,
+    mutationFn: (variables: V) => withReview(() => request(variables)),
     onSuccess: (state) => {
       if (switchesProject) queryClient.removeQueries({ queryKey: datasetsKey });
       queryClient.setQueryData(projectKey, state);
       void queryClient.invalidateQueries({ queryKey: projectsKey });
+      void queryClient.invalidateQueries({ queryKey: customKey });
     },
   });
 }

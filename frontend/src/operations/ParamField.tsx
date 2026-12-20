@@ -2,9 +2,9 @@ import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { OperationParam } from "../../../api/types";
-import buttons from "../../../ui/buttons.module.css";
-import forms from "../../../ui/forms.module.css";
+import type { OperationParam } from "../api/types";
+import buttons from "../ui/buttons.module.css";
+import forms from "../ui/forms.module.css";
 import { asText, type FieldError, type FieldValue, type MappingRow } from "./form";
 import styles from "./OperationForm.module.css";
 

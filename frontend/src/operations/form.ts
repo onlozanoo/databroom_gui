@@ -6,7 +6,7 @@
  * they parse (``0``, ``true``, ``{"a": 1}``) and as plain text otherwise; a condition that starts with
  * ``[`` or ``{`` is the JSON DSL, anything else an expression.
  */
-import type { Operation, OperationParam } from "../../../api/types";
+import type { Operation, OperationParam } from "../api/types";
 
 export type MappingRow = [string, string];
 export type FieldValue = string | string[] | boolean | MappingRow[];
@@ -102,6 +102,21 @@ export function valuesFromKwargs(operation: Operation, kwargs: Record<string, un
   );
 }
 
+/**
+ * The fields of a function being written, filled with what the user typed in them: a field that is new or whose type
+ * changed starts again from its default.
+ */
+export function keptValues(operation: Operation, typed: FormValues, columns: string[]): FormValues {
+  const shape = (value: FieldValue) => (Array.isArray(value) ? "list" : typeof value);
+  return Object.fromEntries(
+    operation.params.map((param) => {
+      const initial = initialValue(param, columns);
+      const value = typed[param.name];
+      return [param.name, value !== undefined && shape(value) === shape(initial) ? value : initial];
+    }),
+  );
+}
+
 /** A recorded step can be edited in its form: a known, offered operation recorded with named parameters. */
 export function isEditable(step: { function: string; args: unknown[] }, operation: Operation | undefined): boolean {
   return Boolean(operation && isOffered(operation) && (step.args ?? []).length === 0);
@@ -125,7 +140,8 @@ function parseNumber(param: OperationParam, text: string): number {
   return number;
 }
 
-function parseField(param: OperationParam, value: FieldValue): Parsed {
+function parseField(param: OperationParam, value: FieldValue, exact: boolean): Parsed {
+  if (exact && param.kind === "str" && !param.required) return String(value); // "" is a value, unlike the default
   switch (param.kind) {
     case "bool":
       return Boolean(value);
@@ -179,17 +195,20 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /**
  * The step's kwargs, or the errors per parameter. Optional values equal to their default are left out,
  * so the recorded step stays short and keeps following Core's defaults.
+ * ``exact``: text goes as it is written, with its spaces, and an emptied field is an empty text (the functions of the
+ * user); otherwise it is trimmed and an empty field means the default.
  */
 export function buildKwargs(
   operation: Operation,
   values: FormValues,
+  exact = false,
 ): { kwargs: Record<string, unknown> | null; errors: Record<string, FieldError> } {
   const kwargs: Record<string, unknown> = {};
   const errors: Record<string, FieldError> = {};
   for (const param of operation.params) {
     let parsed: Parsed;
     try {
-      parsed = parseField(param, values[param.name] ?? initialValue(param, []));
+      parsed = parseField(param, values[param.name] ?? initialValue(param, []), exact);
     } catch (error) {
       if (error instanceof InvalidField) {
         errors[param.name] = error.error;
@@ -201,7 +220,7 @@ export function buildKwargs(
       if (param.required) errors[param.name] = { code: "required" };
       continue;
     }
-    if (!param.required && same(parsed, param.default)) continue;
+    if (!param.required && (same(parsed, param.default) || (parsed === "" && param.default === null))) continue;
     kwargs[param.name] = parsed;
   }
   return { kwargs: Object.keys(errors).length ? null : kwargs, errors };

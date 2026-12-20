@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 
 import { DatasetsSection } from "../workspace/DatasetsSection";
+import { OperationsSection } from "../workspace/OperationsSection";
 import { PipelinesSection } from "../workspace/PipelinesSection";
 import { ScriptsSection } from "../workspace/ScriptsSection";
 import { SnapshotsSection } from "../workspace/SnapshotsSection";
@@ -14,6 +15,7 @@ export function SidePanel({ Context }: { Context?: ComponentType }) {
     <aside className={styles.panel} aria-label={t("workspace.label")}>
       <DatasetsSection />
       <PipelinesSection />
+      <OperationsSection />
       <ScriptsSection />
       <SnapshotsSection />
       {Context && (

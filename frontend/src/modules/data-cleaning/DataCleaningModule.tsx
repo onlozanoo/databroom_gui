@@ -4,11 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client";
+import { OWN_FUNCTION, useOwnOperations, useReadFunction, useRetrySteps } from "../../api/custom";
 import { useActiveDataset, useDatasetIssue, useDatasetPreview, useRedo, useUndo } from "../../api/datasets";
 import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import { useSample } from "../../api/samples";
-import { errorText } from "../../i18n/errors";
+import { ReviewButton } from "../../code/ReviewDialog";
+import { errorText, issueText } from "../../i18n/errors";
+import { definitionOf, type OwnVersion } from "../../operations/own";
+import operationStyles from "../../operations/OperationForm.module.css";
+import { useStepTitle } from "../../operations/titles";
 import buttons from "../../ui/buttons.module.css";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./DataCleaningModule.module.css";
@@ -19,8 +24,9 @@ import profileStyles from "./Profile.module.css";
 import { ProfileView, SchemaView } from "./ProfileViews";
 import { SampleNotice } from "./SampleNotice";
 import { useBranchDialog, useHistoryView, useStepEditor, useViewedStep } from "./history";
-import type { DatasetEntry, Operation, Step } from "../../api/types";
+import type { DatasetEntry, DatasetPreview, Operation, Step, StepIssue } from "../../api/types";
 import { OperationDialog } from "./OperationDialog";
+import { OwnMenu } from "./OwnMenu";
 import { menuGroups, type MenuId } from "./operations/menus";
 
 const MENUS: MenuId[] = ["clean", "transform", "combine"];
@@ -43,7 +49,7 @@ function EditStepDialog({ dataset, stepId, onClose }: { dataset: DatasetEntry; s
   useEffect(() => {
     if (!step) onClose(); // removed or undone meanwhile
   }, [step, onClose]);
-  if (!step || !operation) return null;
+  if (!step || (!operation && step.function !== OWN_FUNCTION)) return null;
   if (before.isError) {
     return (
       <p role="alert" className={styles.problem}>
@@ -52,14 +58,110 @@ function EditStepDialog({ dataset, stepId, onClose }: { dataset: DatasetEntry; s
     );
   }
   if (!before.isSuccess || (before.data.at ?? null) !== index) return null;
+  if (step.function === OWN_FUNCTION) {
+    return <EditFunctionDialog dataset={dataset} step={step} index={index} before={before.data} onClose={onClose} />;
+  }
   return (
     <OperationDialog
-      operation={operation}
+      operation={operation!}
       dataset={dataset}
       columns={before.data.columns}
       edit={{ step, index }}
       onClose={onClose}
     />
+  );
+}
+
+/**
+ * A recorded step that runs a function of the user: the form is the one of the version the step carries, which it
+ * keeps. When the project has another one, the user can take it here.
+ */
+function EditFunctionDialog({ dataset, step, index, before, onClose }: {
+  dataset: DatasetEntry; step: Step; index: number; before: DatasetPreview; onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const own = useOwnOperations().data;
+  const reading = useReadFunction(String(step.kwargs.source ?? ""));
+  const [latest, setLatest] = useState(false);
+  const item = own?.steps[step.id]?.outdated ? own.project.find((entry) => entry.name === step.kwargs.name) : undefined;
+  const current = item ? definitionOf(item) : null;
+  const error = reading.error ? errorText(t, reading.error) : reading.data?.error?.message;
+  if (error) {
+    return (
+      <p role="alert" className={styles.problem}>
+        {error}
+      </p>
+    );
+  }
+  const recorded = reading.data?.operation;
+  if (!recorded) return null;
+  const version: OwnVersion = latest && current ? { definition: current, pinned: false } : { definition: recorded, pinned: true };
+  return (
+    <OperationDialog
+      key={version.definition.sha256}
+      operation={version.definition}
+      own={version}
+      engine={before.engine}
+      dataset={dataset}
+      columns={before.columns}
+      edit={{ step, index }}
+      onClose={onClose}
+      notice={
+        current && (
+          <div className={`${operationStyles.notice} ${operationStyles.version}`}>
+            <span>{t(latest ? "own.usesCurrent" : "own.usesEarlier")}</span>
+            <button type="button" className={buttons.button} onClick={() => setLatest(!latest)}>
+              {t(latest ? "own.keepEarlier" : "own.takeCurrent")}
+            </button>
+          </div>
+        )
+      }
+    />
+  );
+}
+
+/** Over the views of a dataset with a step that fails, or that waits for the user to allow its code. */
+function IssueBanner({ dataset, issue }: { dataset: DatasetEntry; issue: StepIssue }) {
+  const { t } = useTranslation();
+  const stepTitle = useStepTitle();
+  const retry = useRetrySteps();
+  const waits = issue.code === "untrusted_code";
+  const stopped = issue.code === "function_cancelled" || issue.code === "function_timed_out";
+  const traceback = issue.code === "function_failed" ? String(issue.details?.traceback ?? "") : "";
+  return (
+    <div className={styles.issueBanner} role="alert">
+      <p className={styles.issueBannerTitle}>
+        <AlertTriangle size={16} aria-hidden="true" />
+        {t(waits ? "own.issueTitle" : "steps.issueTitle", {
+          n: issue.index + 1, title: stepTitle(dataset.steps[issue.index] ?? issue),
+        })}
+      </p>
+      <p className={styles.issueBannerBody}>
+        {waits ? t("own.issueBody") : <span className={styles.issueBannerMessage}>{issueText(t, issue)}</span>}
+      </p>
+      {traceback && (
+        <details className={styles.traceback}>
+          <summary>{t("own.traceback")}</summary>
+          <pre>{traceback}</pre>
+        </details>
+      )}
+      <p className={styles.issueBannerBody}>{t(waits ? "own.issueHint" : "steps.issueHint", { n: issue.index })}</p>
+      {(waits || stopped) && (
+        <p className={styles.issueBannerBody}>
+          <ReviewButton error={issue} />
+          {stopped && (
+            <button
+              type="button"
+              className={buttons.button}
+              disabled={retry.isPending}
+              onClick={() => retry.mutate(dataset.id)}
+            >
+              {t("own.retry")}
+            </button>
+          )}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -75,7 +177,10 @@ export function DataCleaningModule() {
   const redo = useRedo();
   const show = useWorkspaceDialogs((state) => state.show);
   // the operation whose form is open: from a toolbar menu, or from the table's context menu (filled in)
-  const [operation, setOperation] = useState<{ operation: Operation; initial?: Record<string, unknown> } | null>(null);
+  const [operation, setOperation] = useState<{
+    operation: Operation; initial?: Record<string, unknown>; own?: OwnVersion;
+  } | null>(null);
+  const stepTitle = useStepTitle();
   const editing = useStepEditor((state) => state.editing);
   const closeEditor = useStepEditor((state) => state.close);
   const issue = useDatasetIssue(dataset);
@@ -131,9 +236,6 @@ export function DataCleaningModule() {
   // a failing step: no new step can go after it (the steps panel offers to fix it); from a state before it
   // (an earlier step being viewed) a step can still be inserted, replace the rest or start a new dataset
   const blocked = issue !== null && (viewed === null || viewed > issue.index);
-  const operationTitle = (name: string) => operations.data?.find((item) => item.name === name)?.title ?? name;
-  const stepTitle = (step: Step) => operationTitle(step.function);
-  const failingTitle = issue ? operationTitle(issue.function) : "";
   const historyError = undo.error ?? redo.error;
   const openAction = (action: TableAction) => {
     const found = operations.data?.find((item) => item.name === action.operation);
@@ -229,6 +331,10 @@ export function DataCleaningModule() {
               </DropdownMenu.Root>
             );
           })}
+          <OwnMenu
+            disabled={!ready || blocked}
+            onChoose={(definition) => setOperation({ operation: definition, own: { definition, pinned: false } })}
+          />
           <DropdownMenu.Root>
             <DropdownMenu.Trigger className={styles.menuTrigger}>
               {t("modules.dataCleaning.menu_export")}
@@ -257,7 +363,7 @@ export function DataCleaningModule() {
       </div>
 
       <ModuleTabs />
-      <SampleNotice key={dataset.id} dataset={dataset} stepTitle={operationTitle} />
+      <SampleNotice key={dataset.id} dataset={dataset} />
       {viewing && (
         <div className={styles.viewing} role="status">
           <span className={styles.viewingTitle}>
@@ -280,18 +386,7 @@ export function DataCleaningModule() {
           </button>
         </div>
       )}
-      {issue && (
-        <div className={styles.issueBanner} role="alert">
-          <p className={styles.issueBannerTitle}>
-            <AlertTriangle size={16} aria-hidden="true" />
-            {t("steps.issueTitle", { n: issue.index + 1, title: failingTitle })}
-          </p>
-          <p className={styles.issueBannerBody}>
-            <span className={styles.issueBannerMessage}>{issue.message}</span>
-          </p>
-          <p className={styles.issueBannerBody}>{t("steps.issueHint", { n: issue.index })}</p>
-        </div>
-      )}
+      {issue && <IssueBanner dataset={dataset} issue={issue} />}
       {historyError && (
         <p role="alert" className={styles.problem}>
           {errorText(t, historyError)}
@@ -332,6 +427,8 @@ export function DataCleaningModule() {
         <OperationDialog
           operation={operation.operation}
           initial={operation.initial}
+          own={operation.own}
+          engine={preview.data.engine}
           dataset={dataset}
           columns={preview.data.columns}
           at={viewed}

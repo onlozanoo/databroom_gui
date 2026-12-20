@@ -2,11 +2,13 @@ import { AlertTriangle, Info, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useOperations } from "../api/queries";
+import { untrustedIn } from "../api/review";
 import type { CodeLanguage, CodeLanguageId } from "../api/types";
 import { errorText } from "../i18n/errors";
+import { useStepTitle, type TitledStep } from "../operations/titles";
 import { CodeEditor, type MarkedLines } from "../ui/CodeEditor";
 import styles from "./Code.module.css";
+import { ReviewButton } from "./ReviewDialog";
 import { useCodeWorkspace } from "./store";
 import type { DatasetCode } from "./useCode";
 
@@ -47,14 +49,14 @@ export function LanguageSelect({ languages, id }: { languages: CodeLanguage[]; i
 }
 
 /** What the reader must know about the code shown: steps it cannot express, options it does not repeat,
- *  a failing step, an earlier state, hand edits. Never only a color: each line has an icon and text. */
-export function CodeNotices({ code, viewed }: { code: DatasetCode; viewed: number | null }) {
-  const { t, i18n } = useTranslation();
-  const operations = useOperations(i18n.language);
+ *  a failing step, an earlier state, hand edits. Never only a color: each line has an icon and text. ``steps``: the
+ *  ones of the dataset or the pipeline. */
+export function CodeNotices({ code, viewed, steps }: { code: DatasetCode; viewed: number | null; steps: TitledStep[] }) {
+  const { t } = useTranslation();
+  const stepTitle = useStepTitle();
   const generated = code.generated;
   if (!generated) return null;
-  const title = (name: string) => operations.data?.find((item) => item.name === name)?.title ?? name;
-  const items: { key: string; warn: boolean; text: string }[] = [];
+  const items: { key: string; warn: boolean; text: string; review?: unknown }[] = [];
   if (viewed !== null && generated.history_steps > 0) {
     items.push({ key: "state", warn: false, text: t("code.readOnlyState", { k: viewed }) });
   }
@@ -62,15 +64,19 @@ export function CodeNotices({ code, viewed }: { code: DatasetCode; viewed: numbe
     items.push({ key: "sample", warn: false, text: t("code.fromAllRows") });
   }
   if (generated.issue && (viewed === null || generated.issue.index < viewed)) {
-    items.push({ key: "issue", warn: true, text: t("code.issue", { n: generated.issue.index + 1 }) });
+    const waits = untrustedIn(generated.issue) !== null;
+    items.push({
+      key: "issue", warn: true, text: t(waits ? "code.issueWaits" : "code.issue", { n: generated.issue.index + 1 }),
+      review: generated.issue,
+    });
   }
   for (const problem of generated.problems) {
     items.push({
       key: `problem-${problem.step}`,
       warn: true,
       text: t("code.problem", {
-        step: problem.step,
-        operation: title(problem.operation),
+        step: (problem.index ?? problem.step - 1) + 1,
+        operation: stepTitle(steps[problem.index ?? -1] ?? { function: problem.operation }),
         language: generated.label,
         reason: problem.reason,
       }),
@@ -92,6 +98,7 @@ export function CodeNotices({ code, viewed }: { code: DatasetCode; viewed: numbe
         <li key={item.key} className={item.warn ? styles.warn : styles.notice}>
           {item.warn ? <AlertTriangle size={14} aria-hidden="true" /> : <Info size={14} aria-hidden="true" />}
           <span>{item.text}</span>
+          <ReviewButton error={item.review} />
         </li>
       ))}
     </ul>
@@ -119,7 +126,7 @@ export function CodeBody({ code, name, label, mark = null }: { code: DatasetCode
     );
   }
   if (!code.generated.code) {
-    return <p className={styles.state}>{t("code.noSteps", { dataset: name })}</p>;
+    return <p className={styles.state}>{t(code.generated?.issue ? "code.nothingBefore" : "code.noSteps", { dataset: name })}</p>;
   }
   return (
     <CodeEditor

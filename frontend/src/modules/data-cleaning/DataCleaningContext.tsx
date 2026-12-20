@@ -21,16 +21,20 @@ import { AlertTriangle, GripVertical, MoreHorizontal } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ApiError } from "../../api/client";
+import { OWN_FUNCTION, useOwnOperations, useUpdateSteps } from "../../api/custom";
 import { useActiveDataset, useDatasetIssue, useStepChange, type StepChange } from "../../api/datasets";
 import { useSample } from "../../api/samples";
 import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import type { DatasetEntry, Operation, Step, StepIssue } from "../../api/types";
-import { errorText } from "../../i18n/errors";
+import { errorText, issueText } from "../../i18n/errors";
 import panel from "../../shell/SidePanel.module.css";
 import styles from "./DataCleaningModule.module.css";
 import { useBranchDialog, useHistoryView, useStepEditor, useViewedStep } from "./history";
-import { isEditable } from "./operations/form";
+import { isEditable } from "../../operations/form";
+import { stepValues } from "../../operations/own";
+import { useStepTitle } from "../../operations/titles";
 
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
@@ -55,7 +59,7 @@ export function editCellsDetail(t: TFunction, step: Step): string {
 
 /** Short, readable parameters of a step (the full step is in the manifest). */
 export function stepDetail(step: Step): string {
-  const entries = Object.entries(step.kwargs ?? {});
+  const entries = Object.entries(stepValues(step));
   if (entries.length === 1) return formatValue(entries[0][1]);
   return entries.map(([key, value]) => `${key}: ${formatValue(value)}`).join(" · ");
 }
@@ -72,10 +76,14 @@ interface StepRowProps {
   fullIssue: StepIssue | null;
   busy: boolean;
   onChange: (change: StepChange) => void;
+  /** It runs an earlier version of an operation of the project: gives it the current one. */
+  onUpdate?: () => void;
 }
 
 /** One step of the list: drag handle, the button that shows the state after it, and its actions menu. */
-function StepRow({ dataset, step, index, title, operation, shown, issue, fullIssue, busy, onChange }: StepRowProps) {
+function StepRow({
+  dataset, step, index, title, operation, shown, issue, fullIssue, busy, onChange, onUpdate,
+}: StepRowProps) {
   const { t } = useTranslation();
   const show = useHistoryView((state) => state.show);
   const edit = useStepEditor((state) => state.edit);
@@ -87,7 +95,7 @@ function StepRow({ dataset, step, index, title, operation, shown, issue, fullIss
   const failing = issue?.index === index;
   const notRun = issue !== null && index > issue.index;
   const failsOnAll = issue === null && fullIssue?.index === index;
-  const editable = isEditable(step, operation) && !notRun;
+  const editable = (step.function === OWN_FUNCTION || isEditable(step, operation)) && !notRun;
   const base = { datasetId: dataset.id, stepId: step.id };
 
   const className = [
@@ -139,6 +147,7 @@ function StepRow({ dataset, step, index, title, operation, shown, issue, fullIss
           )}
           {!step.enabled && <span className={styles.stepFlag}>{t("steps.disabledFlag")}</span>}
           {notRun && <span className={styles.stepFlag}>{t("steps.notRun")}</span>}
+          {onUpdate && <span className={styles.stepFlag}>{t("own.outdatedFlag")}</span>}
         </button>
         <DropdownMenu.Root>
           <DropdownMenu.Trigger
@@ -159,6 +168,11 @@ function StepRow({ dataset, step, index, title, operation, shown, issue, fullIss
               >
                 {t("steps.edit")}
               </DropdownMenu.Item>
+              {onUpdate && (
+                <DropdownMenu.Item className={styles.menuItem} onSelect={onUpdate}>
+                  {t("own.updateStep")}
+                </DropdownMenu.Item>
+              )}
               <DropdownMenu.Item
                 className={styles.menuItem}
                 onSelect={() => onChange({ kind: "enable", ...base, enabled: !step.enabled })}
@@ -199,13 +213,14 @@ function StepRow({ dataset, step, index, title, operation, shown, issue, fullIss
       </div>
       {failing && (
         <p className={styles.issueText}>
-          <span className={styles.issueLabel}>{t("steps.fails")}</span> {issue.message}
+          <span className={styles.issueLabel}>{t(issue.code === "untrusted_code" ? "own.waits" : "steps.fails")}</span>{" "}
+          {issueText(t, issue)}
         </p>
       )}
       {failsOnAll && (
         <p className={styles.issueText}>
           <AlertTriangle size={12} className={styles.issueIcon} aria-hidden="true" />
-          <span className={styles.issueLabel}>{t("steps.failsOnAll")}</span> {fullIssue.message}
+          <span className={styles.issueLabel}>{t("steps.failsOnAll")}</span> {issueText(t, fullIssue)}
         </p>
       )}
     </li>
@@ -233,6 +248,9 @@ export function DataCleaningContext() {
   const issue = useDatasetIssue(dataset);
   const fullIssue = useSample(dataset)?.full?.issue ?? null;
   const stepChange = useStepChange();
+  const stepTitle = useStepTitle();
+  const own = useOwnOperations().data;
+  const update = useUpdateSteps();
   // While a move is being sent, the list keeps the order it was dropped in
   const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
   const sensors = useSensors(
@@ -252,7 +270,7 @@ export function DataCleaningContext() {
     );
   }
 
-  const titleOf = (step: Step | undefined) => (step ? (byName.get(step.function)?.title ?? step.function) : "");
+  const titleOf = (step: Step | undefined) => (step ? stepTitle(step) : "");
   const stepsById = new Map(dataset.steps.map((step) => [step.id, step]));
   const ordered =
     pendingOrder && pendingOrder.length === dataset.steps.length && pendingOrder.every((id) => stepsById.has(id))
@@ -261,12 +279,22 @@ export function DataCleaningContext() {
   const ids = ordered.map((step) => step.id);
   // the state in the table: the one viewed, else the end of the history (the last valid one when a step fails)
   const shown = viewed ?? (issue ? issue.index : dataset.steps.length);
-  const busy = stepChange.isPending;
+  const busy = stepChange.isPending || update.isPending;
 
   const run = (change: StepChange) => {
     stepChange.reset();
+    update.reset();
     void stepChange.change(change).catch(() => undefined);
   };
+
+  const updateStep = (step: Step, position: number) => {
+    stepChange.reset();
+    void update
+      .update({ name: String(step.kwargs.name), steps: [{ dataset, step, position }] })
+      .catch(() => undefined);
+  };
+  const failed = update.data?.failed[0];
+  const notUpdated = failed ? new ApiError(failed.message, 422, failed.code, null, failed.details) : update.error;
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
@@ -337,6 +365,7 @@ export function DataCleaningContext() {
                 fullIssue={pendingOrder ? null : fullIssue}
                 busy={busy}
                 onChange={run}
+                onUpdate={own?.steps[step.id]?.outdated ? () => updateStep(step, index + 1) : undefined}
               />
             ))}
           </ol>
@@ -350,6 +379,11 @@ export function DataCleaningContext() {
       {stepChange.isError && (
         <p role="alert" className={styles.stepsError}>
           {errorText(t, stepChange.error)}
+        </p>
+      )}
+      {notUpdated && (
+        <p role="alert" className={styles.stepsError}>
+          {t("own.notUpdated")} {errorText(t, notUpdated)}
         </p>
       )}
     </section>

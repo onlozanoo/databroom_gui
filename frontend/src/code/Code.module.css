@@ -77,3 +77,46 @@
     animation: none;
   }
 }
+
+/* Code of a function to review before it runs */
+.reviewed {
+  margin-bottom: var(--space-3);
+}
+
+.reviewed h3 {
+  margin: 0 0 var(--space-1);
+  font-family: var(--font-mono);
+}
+
+.reviewedCode {
+  height: min(320px, 40vh);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+
+.reviewCheck {
+  margin: var(--space-3) 0 0;
+}
+
+/* The user's functions running now */
+.runningList {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.running {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.small {
+  height: 24px;
+  padding: 0 var(--space-2);
+  font-size: 12px;
+}

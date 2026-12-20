@@ -1,6 +1,8 @@
 import { create } from "zustand";
 
-import type { CodeLanguageId } from "../api/types";
+import { setFunctionLimit } from "../api/client";
+import type { CodeLanguageId, OwnScope } from "../api/types";
+import type { FormValues } from "../operations/form";
 
 /**
  * Shared code service (GUI-040-003): the state of the Code module's editor. It lives outside the modules so
@@ -53,10 +55,37 @@ export interface OpenScript {
   saved: string;
 }
 
-/** The editor tab shown: the generated code of the active dataset, or an open script. */
-export type CodeTabId = "generated" | `script:${string}`;
+/** Where a function of the user is: its place, its name there and, in a project, the id of the project. */
+export interface FunctionIdentity {
+  /** Null: it is new and has not been saved yet. */
+  scope: OwnScope | null;
+  name: string | null;
+  project: string | null;
+}
+
+export interface NewFunction extends FunctionIdentity {
+  code: string;
+  /** The text of its file. */
+  saved: string;
+  /** SHA-256 of the version it was opened from (null: it is new). */
+  base: string | null;
+}
+
+/** A function of the user open in a tab. */
+export interface OpenFunction extends NewFunction {
+  id: string;
+  /** What was typed in its fields to try it. */
+  values: FormValues;
+}
+
+export const sameFunction = (a: FunctionIdentity, b: FunctionIdentity) =>
+  a.scope !== null && a.scope === b.scope && a.name === b.name && a.project === b.project;
+
+/** The editor tab shown: the generated code of the active dataset, an open script or a function of the user. */
+export type CodeTabId = "generated" | `script:${string}` | `function:${string}`;
 
 export const scriptTab = (scriptId: string): CodeTabId => `script:${scriptId}`;
+export const functionTab = (id: string): CodeTabId => `function:${id}`;
 export const draftKey = (datasetId: string, language: CodeLanguageId) => `${datasetId}:${language}`;
 /** Key of a pipeline's code applied to a dataset, in place of a dataset id (drafts, chosen step). */
 export const pipelineKey = (pipelineId: string, datasetId: string) => `pipeline:${pipelineId}@${datasetId}`;
@@ -89,13 +118,22 @@ interface CodeWorkspaceState {
   /** After saving: the file now holds ``code``. */
   scriptSaved: (scriptId: string, code: string) => void;
   closeScript: (scriptId: string) => void;
+  /** Open functions of the user, in tab order (after the scripts). */
+  functions: OpenFunction[];
+  /** Open a function in a tab, or show its tab (with the text read now when it has no unsaved edits). */
+  openFunction: (fn: NewFunction) => void;
+  editFunction: (id: string, code: string) => void;
+  setFunctionValues: (id: string, values: FormValues) => void;
+  /** After saving: ``code`` is in a file, as the version ``base``. Another tab of that file closes. */
+  functionSaved: (id: string, file: FunctionIdentity & { code: string; base: string | null }) => void;
+  closeFunction: (id: string) => void;
   /** Preview column of the Code module (remembered on this computer). */
   previewOpen: boolean;
   setPreviewOpen: (open: boolean) => void;
   /** Folder last used to export a script (this app session only). */
   scriptFolder: string | null;
   setScriptFolder: (path: string) => void;
-  /** Time limit of a script run in seconds (remembered on this computer). */
+  /** Time limit of a script or of a function of the user, in seconds (remembered on this computer). */
   runTimeout: number;
   setRunTimeout: (seconds: number) => void;
   /** The run shown in the console of the Code module, and whether the console is open. */
@@ -107,6 +145,12 @@ interface CodeWorkspaceState {
 
 const updateScript = (scripts: OpenScript[], scriptId: string, change: Partial<OpenScript>) =>
   scripts.map((script) => (script.id === scriptId ? { ...script, ...change } : script));
+
+const updateFunction = (functions: OpenFunction[], id: string, change: Partial<OpenFunction>) =>
+  functions.map((item) => (item.id === id ? { ...item, ...change } : item));
+
+let nextFunction = 1;
+setFunctionLimit(initialTimeout());
 
 export const useCodeWorkspace = create<CodeWorkspaceState>((set) => ({
   language: initialLanguage(),
@@ -151,6 +195,34 @@ export const useCodeWorkspace = create<CodeWorkspaceState>((set) => ({
       const next = scripts[Math.min(index, scripts.length - 1)];
       return { scripts, active: next ? scriptTab(next.id) : "generated" };
     }),
+  functions: [],
+  openFunction: (fn) =>
+    set((state) => {
+      const open = state.functions.find((item) => sameFunction(item, fn));
+      if (!open) {
+        const id = `f${nextFunction++}`;
+        return { functions: [...state.functions, { ...fn, id, values: {} }], active: functionTab(id) };
+      }
+      const keep = open.code !== open.saved; // unsaved edits are never replaced by the file
+      return { functions: keep ? state.functions : updateFunction(state.functions, open.id, fn), active: functionTab(open.id) };
+    }),
+  editFunction: (id, code) => set((state) => ({ functions: updateFunction(state.functions, id, { code }) })),
+  setFunctionValues: (id, values) => set((state) => ({ functions: updateFunction(state.functions, id, { values }) })),
+  functionSaved: (id, { code, ...file }) =>
+    set((state) => ({
+      functions: updateFunction(
+        state.functions.filter((item) => item.id === id || !sameFunction(item, file)), id, { ...file, saved: code },
+      ),
+    })),
+  closeFunction: (id) =>
+    set((state) => {
+      const index = state.functions.findIndex((item) => item.id === id);
+      if (index < 0) return {};
+      const functions = state.functions.filter((item) => item.id !== id);
+      if (state.active !== functionTab(id)) return { functions };
+      const next = functions[Math.min(index, functions.length - 1)];
+      return { functions, active: next ? functionTab(next.id) : "generated" };
+    }),
   previewOpen: initialPreview(),
   setPreviewOpen: (previewOpen) => {
     localStorage.setItem(CODE_PREVIEW_KEY, previewOpen ? "open" : "closed");
@@ -161,6 +233,7 @@ export const useCodeWorkspace = create<CodeWorkspaceState>((set) => ({
   runTimeout: initialTimeout(),
   setRunTimeout: (runTimeout) => {
     localStorage.setItem(RUN_TIMEOUT_KEY, String(runTimeout));
+    setFunctionLimit(runTimeout);
     set({ runTimeout });
   },
   consoleRun: null,

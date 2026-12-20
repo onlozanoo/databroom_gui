@@ -4,6 +4,7 @@ import { useRemoveDataset } from "../api/datasets";
 import { errorText } from "../i18n/errors";
 import { ExportDataDialog } from "./ExportDataDialog";
 import { ImportDialog } from "./ImportDialog";
+import { ImportFunctionDialog, OwnConfirmDialog, UpdateStepsDialog } from "./OwnDialogs";
 import { ApplyPipelineDialog, SavePipelineDialog } from "./PipelineDialogs";
 import { SampleDialog } from "./SampleDialog";
 import buttons from "../ui/buttons.module.css";
@@ -11,7 +12,7 @@ import { Dialog } from "../ui/Dialog";
 import forms from "../ui/forms.module.css";
 import { useWorkspaceDialogs } from "./store";
 
-/** Workspace dialogs (import, remove, pipelines, export, rows to work on), rendered once by the shell. */
+/** Workspace dialogs (import, remove, pipelines, export, rows to work on, own operations), rendered once by the shell. */
 export function WorkspaceDialogs() {
   const { dialog, show } = useWorkspaceDialogs();
   const close = () => show(null);
@@ -23,6 +24,9 @@ export function WorkspaceDialogs() {
   }
   if (dialog?.kind === "exportData") return <ExportDataDialog datasetId={dialog.datasetId} at={dialog.at} onClose={close} />;
   if (dialog?.kind === "sample") return <SampleDialog datasetId={dialog.datasetId} onClose={close} />;
+  if (dialog?.kind === "importFunction") return <ImportFunctionDialog onClose={close} />;
+  if (dialog?.kind === "updateSteps") return <UpdateStepsDialog name={dialog.name} onClose={close} />;
+  if (dialog?.kind === "ownConfirm") return <OwnConfirmDialog action={dialog.action} name={dialog.name} onClose={close} />;
   return null;
 }
 

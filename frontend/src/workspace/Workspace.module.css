@@ -30,6 +30,20 @@
   color: var(--ink);
 }
 
+/* A second list in a section: the library under the project's operations */
+.subheading {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font: var(--text-label);
+}
+
+.itemFlag {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  color: var(--warn);
+}
+
 .list {
   margin: var(--space-1) 0 0;
   padding: 0;

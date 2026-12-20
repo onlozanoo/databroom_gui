@@ -206,6 +206,20 @@ export function useStepPreview(
   return { ...query, settling: wanted !== settled };
 }
 
+/**
+ * Stops the previews of ``datasetId`` that are still loading: a change of the dataset would wait for them. It returns
+ * how to ask for them again, when the change was not made.
+ */
+export function useStopStepPreview(datasetId: string) {
+  const queryClient = useQueryClient();
+  return () => {
+    const filters = { queryKey: [...datasetsKey, datasetId, "preview-step"] };
+    if (!queryClient.isFetching(filters)) return () => undefined;
+    void queryClient.cancelQueries(filters);
+    return () => void queryClient.invalidateQueries(filters);
+  };
+}
+
 /** Read options chosen in the import dialog (omitted = Core's default). */
 export interface ImportOptions {
   sep?: string;

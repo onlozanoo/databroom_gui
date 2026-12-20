@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { useDatasetIssue } from "../../api/datasets";
 import { useProcessAll, useSample, useSetSample, useSourceRows } from "../../api/samples";
 import type { DatasetEntry, FullRun } from "../../api/types";
-import { errorText } from "../../i18n/errors";
+import { errorText, issueText } from "../../i18n/errors";
+import { useStepTitle } from "../../operations/titles";
 import buttons from "../../ui/buttons.module.css";
 import { useSampleText } from "../../workspace/sampleDraft";
 import { useWorkspaceDialogs } from "../../workspace/store";
@@ -13,17 +14,18 @@ import styles from "./SampleNotice.module.css";
 const NAMES_SHOWN = 8;
 
 /** What the steps gave on every row: its size and how it differs from the sample, or the step that fails. */
-function FullResult({ full, stepTitle }: { full: FullRun; stepTitle: (name: string) => string }) {
+function FullResult({ full, dataset }: { full: FullRun; dataset: DatasetEntry }) {
   const { t, i18n } = useTranslation();
+  const stepTitle = useStepTitle();
   const number = new Intl.NumberFormat(i18n.language);
   if (full.issue) {
     return (
       <div className={styles.result}>
         <p className={styles.failing}>
           <AlertTriangle size={14} aria-hidden="true" />
-          {t("sample.fullFails", { n: full.issue.index + 1, title: stepTitle(full.issue.function) })}
+          {t("sample.fullFails", { n: full.issue.index + 1, title: stepTitle(dataset.steps[full.issue.index] ?? full.issue) })}
         </p>
-        <p className={styles.mono}>{full.issue.message}</p>
+        <p className={styles.mono}>{issueText(t, full.issue)}</p>
         <p>{t("sample.fullFailsHint")}</p>
       </div>
     );
@@ -57,7 +59,7 @@ function FullResult({ full, stepTitle }: { full: FullRun; stepTitle: (name: stri
  * many, with the actions to change them and to run the steps on every row (a sample is never shown as if it were
  * the whole dataset).
  */
-export function SampleNotice({ dataset, stepTitle }: { dataset: DatasetEntry; stepTitle: (name: string) => string }) {
+export function SampleNotice({ dataset }: { dataset: DatasetEntry }) {
   const { t } = useTranslation();
   const sample = useSample(dataset);
   const source = useSourceRows(sample ? dataset.id : null);
@@ -116,7 +118,7 @@ export function SampleNotice({ dataset, stepTitle }: { dataset: DatasetEntry; st
             <LoaderCircle size={14} aria-hidden="true" /> {t("sample.processing")}
           </p>
         ) : (
-          sample.full && !(issue && sample.full.issue) && <FullResult full={sample.full} stepTitle={stepTitle} />
+          sample.full && !(issue && sample.full.issue) && <FullResult full={sample.full} dataset={dataset} />
         )}
       </div>
       {error && !processAll.running && (

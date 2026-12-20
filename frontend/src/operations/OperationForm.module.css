@@ -10,6 +10,19 @@
   min-width: 0;
 }
 
+/* Left end of the dialog's footer: the function running, with Cancel */
+.footerStatus {
+  margin-right: auto;
+}
+
+/* The step has an earlier version of the function */
+.version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
 /* Grid fields must not grow to the width of their content (key → value rows, long column names) */
 .field {
   grid-template-columns: minmax(0, 1fr);
@@ -145,6 +158,8 @@
   border-left: 3px solid var(--warn);
   background: var(--surface-alt);
   color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 @media (max-width: 720px) {

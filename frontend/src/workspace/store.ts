@@ -2,6 +2,9 @@ import { create } from "zustand";
 
 import type { PipelineEntry } from "../api/types";
 
+/** Changes to the user's operations that replace or delete code: they are confirmed first. */
+export type OwnAction = "replaceInLibrary" | "bringFromLibrary" | "deleteFromLibrary";
+
 export type WorkspaceDialog =
   | { kind: "import" }
   | { kind: "remove"; datasetId: string; name: string }
@@ -12,6 +15,11 @@ export type WorkspaceDialog =
   | { kind: "exportData"; datasetId: string; at: number | null }
   /** Choose the rows of its file a dataset works on. */
   | { kind: "sample"; datasetId: string }
+  /** Copy a .py file with a function to the project or the library. */
+  | { kind: "importFunction" }
+  /** Choose which steps take the current version of an operation of the project. */
+  | { kind: "updateSteps"; name: string }
+  | { kind: "ownConfirm"; action: OwnAction; name: string }
   | null;
 
 interface WorkspaceDialogsState {
@@ -26,6 +34,9 @@ interface WorkspaceDialogsState {
   /** Folder last used to export data (this app session only). */
   exportFolder: string | null;
   setExportFolder: (path: string) => void;
+  /** Folder last used to import a function (this app session only). */
+  functionFolder: string | null;
+  setFunctionFolder: (path: string) => void;
 }
 
 export const useWorkspaceDialogs = create<WorkspaceDialogsState>((set) => ({
@@ -37,4 +48,6 @@ export const useWorkspaceDialogs = create<WorkspaceDialogsState>((set) => ({
   setPipelineFolder: (pipelineFolder) => set({ pipelineFolder }),
   exportFolder: null,
   setExportFolder: (exportFolder) => set({ exportFolder }),
+  functionFolder: null,
+  setFunctionFolder: (functionFolder) => set({ functionFolder }),
 }));

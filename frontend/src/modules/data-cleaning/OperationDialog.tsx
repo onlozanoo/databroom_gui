@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useApplyStep, useBranchDataset, useDatasetPreview, useStepChange } from "../../api/datasets";
+import { wasStopped } from "../../api/custom";
+import { useApplyStep, useBranchDataset, useDatasetPreview, useStepChange, useStopStepPreview } from "../../api/datasets";
 import { useProject } from "../../api/projects";
-import type { ColumnInfo, DatasetEntry, Operation, Step, StepTarget } from "../../api/types";
+import type { ColumnInfo, DatasetEntry, Engine, Operation, Step, StepTarget } from "../../api/types";
+import { RunningFunctions } from "../../code/RunningFunctions";
+import { limitText } from "../../code/RunParts";
+import { useCodeWorkspace } from "../../code/store";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
@@ -11,9 +15,10 @@ import forms from "../../ui/forms.module.css";
 import { branchName } from "./BranchDialog";
 import { useHistoryView } from "./history";
 import { inputChoices, inputColumns } from "./inputs";
-import { buildKwargs, initialValues, valuesFromKwargs, type FieldValue, type FormValues } from "./operations/form";
-import styles from "./operations/OperationForm.module.css";
-import { ParamField } from "./operations/ParamField";
+import { buildKwargs, initialValues, valuesFromKwargs, type FieldValue, type FormValues } from "../../operations/form";
+import styles from "../../operations/OperationForm.module.css";
+import { stepCall, stepValues, type OwnVersion } from "../../operations/own";
+import { ParamField } from "../../operations/ParamField";
 import { StepPreview } from "./operations/StepPreview";
 
 interface OperationDialogProps {
@@ -30,6 +35,12 @@ interface OperationDialogProps {
   stepTitle?: (step: Step) => string;
   /** A new step whose form starts filled with these parameters (from a menu of the table). */
   initial?: Record<string, unknown>;
+  /** ``operation`` is this function of the user. */
+  own?: OwnVersion;
+  /** The kind of table the dataset has (a function of the user may need the other one). */
+  engine?: Engine;
+  /** Shown over the form. */
+  notice?: ReactNode;
 }
 
 /** From an earlier state: insert the step there, replace the steps after it, or make a new dataset (D3). */
@@ -41,12 +52,13 @@ type FromChoice = "insert" | "replace" | "branch";
  * parameters and runs the following steps again. Cancel or Esc leave the dataset unchanged.
  */
 export function OperationDialog({
-  operation, dataset, columns, onClose, edit, at = null, stepTitle, initial,
+  operation, dataset, columns, onClose, edit, at = null, stepTitle, initial, own, engine, notice,
 }: OperationDialogProps) {
   const { t } = useTranslation();
   const step = useApplyStep();
   const stepChange = useStepChange();
   const branch = useBranchDataset();
+  const stopPreview = useStopStepPreview(dataset.id);
   const show = useHistoryView((state) => state.show);
   const backToEnd = useHistoryView((state) => state.backToEnd);
   // from an earlier state (not when editing): where the new step goes
@@ -58,7 +70,7 @@ export function OperationDialog({
   const names = useMemo(() => columns.map((column) => column.name), [columns]);
   const [values, setValues] = useState<FormValues>(() =>
     edit
-      ? valuesFromKwargs(operation, edit.step.kwargs ?? {}, names)
+      ? valuesFromKwargs(operation, stepValues(edit.step), names)
       : initial
         ? valuesFromKwargs(operation, initial, names)
         : initialValues(operation, names),
@@ -77,7 +89,12 @@ export function OperationDialog({
   );
   const bothSides = useMemo(() => [...names, ...otherColumns.filter((name) => !names.includes(name))], [names, otherColumns]);
   const paramsRef = useRef<HTMLDivElement>(null);
-  const { kwargs, errors } = useMemo(() => buildKwargs(operation, values), [operation, values]);
+  const { kwargs: fields, errors } = useMemo(
+    () => buildKwargs(operation, values, Boolean(own)), [operation, values, own],
+  );
+  const call = useMemo(() => stepCall(operation.name, own, fields ?? {}), [operation.name, own, fields]);
+  const kwargs = fields ? call.kwargs : null;
+  const limit = useCodeWorkspace((state) => state.runTimeout);
   const target = useMemo<StepTarget>(
     () => (edit ? { mode: "edit", at: edit.index } : from !== null ? { mode: "insert", at: from } : { mode: "append" }),
     [edit, from],
@@ -94,34 +111,35 @@ export function OperationDialog({
       setAttempts((count) => count + 1);
       return;
     }
+    if (from !== null && choice === "replace" && !confirming) {
+      setConfirming(true);
+      return;
+    }
+    if (from !== null && choice === "branch" && !newName.trim()) return;
+    const resumePreview = stopPreview(); // applying would wait for it
     try {
       if (edit) {
         await stepChange.change({
-          kind: "edit", datasetId: dataset.id, stepId: edit.step.id, function: operation.name, kwargs,
+          kind: "edit", datasetId: dataset.id, stepId: edit.step.id, function: call.function, kwargs,
         });
       } else if (from === null) {
-        await step.apply({ datasetId: dataset.id, function: operation.name, kwargs });
+        await step.apply({ datasetId: dataset.id, function: call.function, kwargs });
       } else if (choice === "insert") {
-        const state = await step.apply({ datasetId: dataset.id, function: operation.name, kwargs, index: from });
+        const state = await step.apply({ datasetId: dataset.id, function: call.function, kwargs, index: from });
         const updated = state.manifest.datasets.find((item) => item.id === dataset.id);
         if (updated) show(updated, from + 1); // the state after the new step: go on inserting from there
       } else if (choice === "replace") {
-        if (!confirming) {
-          setConfirming(true);
-          return;
-        }
-        await step.apply({ datasetId: dataset.id, function: operation.name, kwargs, index: from, replace: true });
+        await step.apply({ datasetId: dataset.id, function: call.function, kwargs, index: from, replace: true });
         backToEnd();
       } else {
-        if (!newName.trim()) return;
         await branch.mutateAsync({
-          datasetId: dataset.id, at: from, name: newName.trim(), step: { function: operation.name, kwargs },
+          datasetId: dataset.id, at: from, name: newName.trim(), step: { function: call.function, kwargs },
         });
         backToEnd();
       }
       onClose();
-    } catch {
-      // shown below from the mutation's error
+    } catch (error) {
+      if (!wasStopped(error)) resumePreview(); // the error is shown below
     }
   };
 
@@ -154,6 +172,9 @@ export function OperationDialog({
       width={880}
       footer={
         <>
+          <span className={styles.footerStatus}>
+            <RunningFunctions />
+          </span>
           <button type="button" className={buttons.button} onClick={onClose}>
             {t("common.cancel")}
           </button>
@@ -168,6 +189,7 @@ export function OperationDialog({
         </>
       }
     >
+      {notice}
       {from !== null && (
         <fieldset className={styles.from}>
           <legend className={styles.fromLegend}>
@@ -254,12 +276,20 @@ export function OperationDialog({
         <aside className={styles.side} aria-label={t("operations.form.aboutLabel")}>
           <StepPreview
             dataset={dataset}
-            operation={operation.name}
+            operation={call.function}
             kwargs={kwargs}
             target={target}
             showLater={from === null || choice === "insert"}
+            applying={pending}
           />
-          <p>{t(edit ? "operations.form.fullDataEdit" : "operations.form.fullData")}</p>
+          {own && engine && own.definition.engine !== engine && (
+            <p className={styles.notice}>{t("own.converts", { engine: own.definition.engine, data: engine })}</p>
+          )}
+          <p>
+            {own
+              ? t("own.formInfo", { limit: limitText(t, limit) })
+              : t(edit ? "operations.form.fullDataEdit" : "operations.form.fullData")}
+          </p>
           {example && (
             <details className={styles.exampleBox}>
               <summary>{t("operations.form.example")}</summary>

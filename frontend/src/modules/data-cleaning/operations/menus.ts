@@ -1,5 +1,5 @@
 import type { Operation } from "../../../api/types";
-import { isOffered } from "./form";
+import { isOffered } from "../../../operations/form";
 
 export type MenuId = "clean" | "transform" | "combine";
 

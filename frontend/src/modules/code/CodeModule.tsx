@@ -22,7 +22,6 @@ import { ApiError } from "../../api/client";
 import { useCodeLanguages, usePipelineCode, usePipelinePreview, useSaveScript } from "../../api/code";
 import { useActiveDataset, useDatasetIssue, useDatasetPreview } from "../../api/datasets";
 import { useProject } from "../../api/projects";
-import { useOperations } from "../../api/queries";
 import { useCancelRun, useRun, useRunScript, useRuns } from "../../api/runs";
 import { useSample } from "../../api/samples";
 import type { CellValue, DatasetEntry, GeneratedCode, PipelineEntry, StepIssue } from "../../api/types";
@@ -30,14 +29,17 @@ import codeStyles from "../../code/Code.module.css";
 import { CodeBody, CodeNotices, LanguageSelect, useCopy } from "../../code/parts";
 import { limitText, RunStatusText, TrustDialog } from "../../code/RunParts";
 import { ExportNotebookDialog, SaveScriptDialog } from "../../code/SaveScriptDialog";
-import { scriptTab, useCodeWorkspace, type CodeTabId, type OpenScript } from "../../code/store";
+import { functionTab, scriptTab, useCodeWorkspace, type CodeTabId, type OpenScript } from "../../code/store";
 import { targetKey, targetName, useCode, useCodeTarget, type CodeTarget } from "../../code/useCode";
+import { ReviewButton } from "../../code/ReviewDialog";
 import { errorText } from "../../i18n/errors";
+import { useStepTitle, type TitledStep } from "../../operations/titles";
 import buttons from "../../ui/buttons.module.css";
 import { CodeEditor } from "../../ui/CodeEditor";
 import { useSampleText } from "../../workspace/sampleDraft";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./CodeModule.module.css";
+import { FunctionView } from "./FunctionView";
 
 const PREVIEW_ROWS = 50;
 
@@ -50,9 +52,8 @@ function useShownState(key: string, count: number): [number | null, (at: number 
 }
 
 /** A step as the steps column lists it. */
-interface StepItem {
+interface StepItem extends TitledStep {
   key: string;
-  function: string;
   enabled: boolean;
 }
 
@@ -69,9 +70,8 @@ interface StepsColumnProps {
 
 /** Steps column: the source, then each step; choosing one shows the code and the data after it. */
 function StepsColumn({ items, sourceLabel, issue, at, onSelect, loading = false }: StepsColumnProps) {
-  const { t, i18n } = useTranslation();
-  const operations = useOperations(i18n.language);
-  const title = (name: string) => operations.data?.find((item) => item.name === name)?.title ?? name;
+  const { t } = useTranslation();
+  const title = useStepTitle();
   const count = items.length;
   // position k = the state after k steps; the last one is the current state
   const selected = at ?? count;
@@ -83,7 +83,7 @@ function StepsColumn({ items, sourceLabel, issue, at, onSelect, loading = false 
         {[null, ...items].map((step, k) => {
           const failing = issue !== null && step !== null && issue.index === k - 1;
           const notRun = issue !== null && step !== null && k - 1 > issue.index;
-          const label = step === null ? sourceLabel : title(step.function);
+          const label = step === null ? sourceLabel : title(step);
           return (
             <li key={step?.key ?? "source"}>
               <button
@@ -119,7 +119,7 @@ function DatasetSteps({ dataset, at, onSelect }: { dataset: DatasetEntry; at: nu
   const here = useDatasetIssue(dataset);
   const everyRow = useSample(dataset)?.full?.issue ?? null; // the code is generated with every row
   const issue = here ?? everyRow;
-  const items = dataset.steps.map((step) => ({ key: step.id, function: step.function, enabled: step.enabled }));
+  const items = dataset.steps.map((step) => ({ ...step, key: step.id }));
   return <StepsColumn items={items} sourceLabel={t("modules.code.source")} issue={issue} at={at} onSelect={onSelect} />;
 }
 
@@ -131,7 +131,7 @@ function PipelineSteps({ pipeline, dataset, at, onSelect }: { pipeline: Pipeline
   const code = usePipelineCode(pipeline, dataset, language, at);
   const data = code.data?.pipeline_id === pipeline.id && code.data.dataset_id === dataset.id ? code.data : undefined;
   const items = (data?.pipeline_steps ?? []).map((step, index) => ({
-    key: `${index}:${step.function}`, function: step.function, enabled: true,
+    ...step, key: `${index}:${step.function}`, enabled: true,
   }));
   return (
     <StepsColumn
@@ -176,9 +176,10 @@ function PreviewColumn({ target, at, onHide }: { target: CodeTarget; at: number 
         </button>
       </div>
       {preview.isError && (
-        <p role="alert" className={styles.muted}>
-          {errorText(t, preview.error)}
-        </p>
+        <div role="alert" className={styles.muted}>
+          <p>{errorText(t, preview.error)}</p>
+          <ReviewButton error={preview.error} />
+        </div>
       )}
       {!ready && !preview.isError && <p className={styles.muted}>{t("modules.code.loadingPreview")}</p>}
       {ready && (
@@ -254,7 +255,7 @@ function GeneratedView({ target, at }: { target: CodeTarget; at: number | null }
   const label = generated ? t("code.editorLabel", { language: generated.label, dataset: name }) : t("modules.code.title");
   const steps =
     target.kind === "pipeline"
-      ? (generated?.pipeline_steps ?? []).map(() => ({ enabled: true }))
+      ? (generated?.pipeline_steps ?? []).map((step) => ({ ...step, enabled: true }))
       : target.dataset.steps;
   const lines = chosenStepLines(t, steps, at, generated, Boolean(code.draft));
   const notebook = Boolean(language?.notebook);
@@ -297,7 +298,7 @@ function GeneratedView({ target, at }: { target: CodeTarget; at: number | null }
           {copied === "ok" ? t("code.copied") : t("code.copyFailed")}
         </p>
       )}
-      <CodeNotices code={code} viewed={at} />
+      <CodeNotices code={code} viewed={at} steps={steps} />
       {lines.text && (
         <p className={styles.stepLines} data-testid="step-lines">
           {lines.mark && <span className={styles.stepLinesBar} aria-hidden="true" />}
@@ -533,16 +534,36 @@ function ConsoleDrawer() {
   );
 }
 
-/** Editor tabs: the generated code of the target (name), then the open scripts (arrow keys move between them). */
-function EditorTabs({ name }: { name: string }) {
+interface EditorTab {
+  id: CodeTabId;
+  label: string;
+  path?: string;
+  dirty?: boolean;
+  close?: () => void;
+}
+
+/** Editor tabs: the generated code of the target (``name``; none without data), the open scripts and the functions of
+ *  the user (arrow keys move between them). */
+function EditorTabs({ name }: { name: string | null }) {
   const { t } = useTranslation();
   const scripts = useCodeWorkspace((state) => state.scripts);
   const active = useCodeWorkspace((state) => state.active);
   const activate = useCodeWorkspace((state) => state.activate);
   const closeScript = useCodeWorkspace((state) => state.closeScript);
-  const tabs: { id: CodeTabId; label: string; script?: OpenScript }[] = [
-    { id: "generated", label: t("modules.code.generatedTab", { dataset: name }) },
-    ...scripts.map((script) => ({ id: scriptTab(script.id), label: script.name, script })),
+  const functions = useOpenFunctions();
+  const closeFunction = useCodeWorkspace((state) => state.closeFunction);
+  const tabs: EditorTab[] = [
+    ...(name === null ? [] : [{ id: "generated" as const, label: t("modules.code.generatedTab", { dataset: name }) }]),
+    ...(name === null ? [] : scripts).map((script) => ({
+      id: scriptTab(script.id), label: script.name, path: script.path, dirty: script.code !== script.saved,
+      close: () => closeScript(script.id),
+    })),
+    ...functions.map((fn) => ({
+      id: functionTab(fn.id),
+      label: `${fn.name ?? t("own.newTab")}${fn.scope === "library" ? ` (${t("own.inLibraryTab")})` : ""}`,
+      dirty: fn.code !== fn.saved,
+      close: () => closeFunction(fn.id),
+    })),
   ];
   const domId = (id: CodeTabId) => `code-tab-${id.replace(":", "-")}`;
   const move = (from: CodeTabId, step: number) => {
@@ -554,7 +575,7 @@ function EditorTabs({ name }: { name: string }) {
   return (
     <div className={styles.tabs} role="tablist" aria-label={t("modules.code.tabs")}>
       {tabs.map((tab) => {
-        const dirty = Boolean(tab.script && tab.script.code !== tab.script.saved);
+        const dirty = Boolean(tab.dirty);
         const selected = tab.id === active;
         return (
           <div key={tab.id} className={selected ? `${styles.tabItem} ${styles.selected}` : styles.tabItem}>
@@ -566,7 +587,7 @@ function EditorTabs({ name }: { name: string }) {
               aria-controls="code-tabpanel"
               tabIndex={selected ? 0 : -1}
               className={styles.tab}
-              title={tab.script?.path}
+              title={tab.path}
               onClick={() => activate(tab.id)}
               onKeyDown={(event) => {
                 if (event.key === "ArrowRight") move(tab.id, 1);
@@ -584,13 +605,13 @@ function EditorTabs({ name }: { name: string }) {
                 </>
               )}
             </button>
-            {tab.script && (
+            {tab.close && (
               <button
                 type="button"
                 className={styles.tabClose}
                 aria-label={t("modules.code.closeTab", { name: tab.label })}
                 title={dirty ? t("modules.code.closeDirty") : t("modules.code.closeTab", { name: tab.label })}
-                onClick={() => closeScript(tab.script!.id)}
+                onClick={tab.close}
               >
                 <X size={12} aria-hidden="true" />
               </button>
@@ -661,6 +682,13 @@ function SourcePicker({ active, target }: { active: DatasetEntry; target: CodeTa
   );
 }
 
+/** The functions of the user open in tabs, without the ones of another project opened before. */
+function useOpenFunctions() {
+  const project = useProject().data?.manifest.id;
+  const functions = useCodeWorkspace((state) => state.functions);
+  return functions.filter((fn) => fn.project === null || fn.project === project);
+}
+
 /** The Code module: steps | code | data preview, for the active dataset or a project pipeline applied to one. */
 export function CodeModule() {
   const { t } = useTranslation();
@@ -674,6 +702,27 @@ export function CodeModule() {
   const previewOpen = useCodeWorkspace((state) => state.previewOpen);
   const setPreviewOpen = useCodeWorkspace((state) => state.setPreviewOpen);
   const show = useWorkspaceDialogs((state) => state.show);
+
+  const fn = useOpenFunctions().find((item) => functionTab(item.id) === active);
+
+  if (fn) {
+    return (
+      <div className={styles.module}>
+        <div className={styles.header}>
+          <h1 className={styles.title}>{target ? targetName(target) : t("modules.code.title")}</h1>
+        </div>
+        <EditorTabs name={target ? targetName(target) : null} />
+        <div
+          id="code-tabpanel"
+          role="tabpanel"
+          aria-labelledby={`code-tab-${active.replace(":", "-")}`}
+          className={styles.functionPanel}
+        >
+          <FunctionView key={fn.id} fn={fn} dataset={dataset} />
+        </div>
+      </div>
+    );
+  }
 
   if (!dataset || !target) {
     return (

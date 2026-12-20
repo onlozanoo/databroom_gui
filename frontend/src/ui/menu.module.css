@@ -1,0 +1,41 @@
+/* Dropdown menus of the workspace panel */
+.menu {
+  min-width: 220px;
+  max-width: 360px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  padding: var(--space-1);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.16);
+  font: var(--text-body);
+  z-index: 10;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-cell);
+  cursor: pointer;
+  outline: none;
+}
+
+.separator {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--line);
+}
+
+.item[data-highlighted] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.item[data-disabled] {
+  color: var(--muted);
+  cursor: not-allowed;
+}

@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 
 import type { ProjectState } from "../../api/types";
-import type { InputChoice } from "./operations/ParamField";
+import type { InputChoice } from "../../operations/ParamField";
 
 /**
  * What a join / concat step of ``datasetId`` can use: the other datasets of the project (their current

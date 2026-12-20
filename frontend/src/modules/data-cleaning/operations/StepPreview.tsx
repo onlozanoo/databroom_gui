@@ -3,11 +3,14 @@ import { useTranslation } from "react-i18next";
 
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 
+import { OWN_FUNCTION, wasStopped } from "../../../api/custom";
 import { useStepPreview } from "../../../api/datasets";
-import { useOperations } from "../../../api/queries";
 import type { CellValue, DatasetEntry, StepsCheck, StepTarget } from "../../../api/types";
+import { ReviewButton } from "../../../code/ReviewDialog";
 import { errorText } from "../../../i18n/errors";
+import { useStepTitle } from "../../../operations/titles";
 import { useSampleText } from "../../../workspace/sampleDraft";
+import buttons from "../../../ui/buttons.module.css";
 import styles from "./StepPreview.module.css";
 
 interface StepPreviewProps {
@@ -19,16 +22,19 @@ interface StepPreviewProps {
   target?: StepTarget;
   /** Report how the following steps behave (editing / inserting); off when they will not run after it. */
   showLater?: boolean;
+  /** The change is being made: a preview that was still loading has been stopped. */
+  applying?: boolean;
 }
 
 /**
  * Editing or inserting a step: how the steps after it behave with the change, on the same sample. A step
  * that would fail is named; it is kept (and marked) if the change is applied.
  */
-function LaterSteps({ later, at }: { later: StepsCheck; at: number }) {
-  const { t, i18n } = useTranslation();
-  const operations = useOperations(i18n.language);
-  const titles = new Map((operations.data ?? []).map((operation) => [operation.name, operation.title]));
+function LaterSteps({ later, at, dataset, inserted }: {
+  later: StepsCheck; at: number; dataset: DatasetEntry; inserted: boolean;
+}) {
+  const { t } = useTranslation();
+  const stepTitle = useStepTitle();
   const following = later.steps.filter((check) => check.index > at);
   if (following.length === 0) return null;
   const failing = following.find((check) => check.status === "error");
@@ -46,7 +52,7 @@ function LaterSteps({ later, at }: { later: StepsCheck; at: number }) {
         <AlertTriangle size={14} aria-hidden="true" />
         {t("operations.preview.laterError", {
           n: failing.index + 1,
-          title: (failing.function && titles.get(failing.function)) ?? failing.function ?? "?",
+          title: stepTitle(dataset.steps[failing.index - (inserted ? 1 : 0)] ?? { function: failing.function ?? "?" }),
         })}
       </p>
       <p className={styles.laterMessage}>{failing.message}</p>
@@ -64,7 +70,7 @@ function Cell({ value }: { value: CellValue }) {
  * Right column of the operation modal: the step run by Core on the first rows of the current state.
  * Always says what it was computed on (exact, or an approximate sample) and never changes the dataset.
  */
-export function StepPreview({ dataset, operation, kwargs, target, showLater = true }: StepPreviewProps) {
+export function StepPreview({ dataset, operation, kwargs, target, showLater = true, applying = false }: StepPreviewProps) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const describe = useSampleText();
@@ -74,11 +80,14 @@ export function StepPreview({ dataset, operation, kwargs, target, showLater = tr
   // what it ran on is not every row: the first ones of the dataset, or a dataset that works on a sample
   const part = Boolean(data && (data.sampled || data.dataset_sample));
   const updating = Boolean(kwargs) && (preview.settling || preview.isFetching);
+  // stopped before it ended: there is no result for these parameters (the one shown is of the previous ones)
+  const stopped = Boolean(kwargs) && !updating && !preview.isError && (preview.isPending || preview.isPlaceholderData);
   const count = (key: "rows" | "columns", total: number) =>
     t(`operations.preview.${key}`, { count: total, total: number.format(total) });
 
   let status: string | null = null;
   if (!kwargs) status = t("operations.preview.incomplete");
+  else if (stopped) status = applying ? null : t("operations.preview.stopped");
   else if (!data && !preview.isError) status = t("operations.preview.loading");
   else if (updating) status = t("operations.preview.updating");
 
@@ -92,11 +101,19 @@ export function StepPreview({ dataset, operation, kwargs, target, showLater = tr
       </div>
 
       {kwargs && preview.isError && !updating && (
-        <p className={styles.error}>{errorText(t, preview.error)}</p>
+        <div className={styles.error}>
+          <p>{errorText(t, preview.error)}</p>
+          <ReviewButton error={preview.error} />
+        </div>
+      )}
+      {!updating && !applying && (stopped || (kwargs && wasStopped(preview.error))) && (
+        <button type="button" className={`${buttons.button} ${styles.again}`} onClick={() => void preview.refetch()}>
+          {t("operations.preview.again")}
+        </button>
       )}
 
       {data && (
-        <div className={updating ? styles.stale : undefined}>
+        <div className={updating || stopped ? styles.stale : undefined}>
           <p className={styles.summary}>
             {t(part ? "operations.preview.sampleResult" : "operations.preview.result", {
               rows: count("rows", data.result_rows),
@@ -146,9 +163,15 @@ export function StepPreview({ dataset, operation, kwargs, target, showLater = tr
           {data.result_rows > data.rows.length && data.rows.length > 0 && (
             <p className={styles.limit}>{t("operations.preview.shown", { shown: number.format(data.rows.length) })}</p>
           )}
-          {part && !data.row_local && <p className={styles.notice}>{t("operations.preview.global")}</p>}
+          {part && !data.row_local && (
+            <p className={styles.notice}>
+              {t(operation === OWN_FUNCTION ? "own.previewUnknown" : "operations.preview.global")}
+            </p>
+          )}
           {data.inputs_sampled && <p className={styles.notice}>{t("operations.preview.inputSampled")}</p>}
-          {showLater && data.later && data.at !== null && data.at !== undefined && <LaterSteps later={data.later} at={data.at} />}
+          {showLater && data.later && data.at !== null && data.at !== undefined && (
+            <LaterSteps later={data.later} at={data.at} dataset={dataset} inserted={data.mode === "insert"} />
+          )}
         </div>
       )}
     </section>

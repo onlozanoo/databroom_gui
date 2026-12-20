@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { Operation, OperationParam } from "../../../api/types";
-import { OPERATIONS } from "../../../test/operations";
+import type { Operation, OperationParam } from "../api/types";
+import { OPERATIONS } from "../test/operations";
 import { buildKwargs, initialValues, isOffered, jsonOrText } from "./form";
-import { menuGroups } from "./menus";
+import { menuGroups } from "../modules/data-cleaning/operations/menus";
 
 const op = (name: string) => OPERATIONS.find((item) => item.name === name)!;
 

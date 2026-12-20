@@ -16,6 +16,14 @@ export class ApiError extends Error {
 // Writes carry this header: the server rejects writes without it (see api/security.py)
 const CLIENT_HEADER = { "X-Databroom-Client": "1" };
 
+/** Sent with every request: any of them can run the steps of a dataset, and so the user's functions. */
+const limitHeader: Record<string, string> = {};
+
+/** How long one of the user's functions can run (the limit of the scripts, a preference of this computer). */
+export function setFunctionLimit(seconds: number) {
+  limitHeader["X-Databroom-Function-Limit"] = String(seconds);
+}
+
 async function parse<T>(response: Response): Promise<T> {
   const text = await response.text();
   const body = text ? JSON.parse(text) : null;
@@ -36,7 +44,7 @@ async function parse<T>(response: Response): Promise<T> {
 }
 
 export async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`/api${path}`, { headers: { Accept: "application/json" } });
+  const response = await fetch(`/api${path}`, { headers: { Accept: "application/json", ...limitHeader } });
   return parse<T>(response);
 }
 
@@ -48,7 +56,7 @@ export async function sendJson<T>(
 ): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method,
-    headers: { Accept: "application/json", "Content-Type": "application/json", ...CLIENT_HEADER },
+    headers: { Accept: "application/json", "Content-Type": "application/json", ...CLIENT_HEADER, ...limitHeader },
     body: JSON.stringify(body),
     signal,
   });

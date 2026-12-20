@@ -45,6 +45,82 @@ export interface Operation {
   example: Record<string, unknown> | null;
 }
 
+/** What the text of a function of the user says about it (read by Core, never run). */
+export interface OwnFunction extends Operation {
+  /** The kind of table it works with; data of the other one is converted before and after. */
+  engine: Engine;
+  source: string;
+  sha256: string;
+}
+
+export type Engine = "pandas" | "polars";
+/** The project's operations/ folder or the library on this computer. */
+export type OwnScope = "project" | "library";
+
+interface OwnFile {
+  type: "function";
+  scope: OwnScope;
+  /** The name of the function, which is the one of its file. */
+  name: string;
+  title: string;
+  path: string;
+  updated_at: string | null;
+  source: string | null;
+  sha256: string | null;
+  /** Its code can run on this computer: it was written here or the user reviewed it. */
+  trusted: boolean;
+  /** Why the file cannot be used. */
+  error: { code: string; message: string; line: number | null } | null;
+  /** Of the project's: whether the library has the same code under that name, other code, or nothing. */
+  library?: "same" | "different" | null;
+}
+
+/** An operation of the user: its file and, when it can be used, what its function says. */
+export type OwnOperation = OwnFile & Partial<Omit<OwnFunction, keyof OwnFile>>;
+
+/** A step that runs a function of the user. */
+export interface OwnStep {
+  name: string;
+  /** Title of the version the step carries. */
+  title: string;
+  sha256: string;
+  trusted: boolean;
+  /** The project has another version. */
+  outdated: boolean;
+}
+
+/** GET /api/custom */
+export interface OwnOperations {
+  project: OwnOperation[];
+  library: OwnOperation[];
+  /** Per step id. */
+  steps: Record<string, OwnStep>;
+}
+
+/** POST /api/custom/try: a function run on the first rows of a dataset. */
+export interface FunctionTry {
+  dataset_id: string;
+  sample_rows: number;
+  total_rows: number;
+  engine: Engine;
+  data_engine: Engine;
+  result: { total_rows: number; total_columns: number; columns: ColumnInfo[]; rows: CellValue[][] } | null;
+  error: { code: string; message: string; line: number | null; traceback: string; seconds?: number } | null;
+  /** What it printed. */
+  output: string;
+  /** Both runs gave the same; null: the second one did not finish. */
+  stable: boolean | null;
+  elapsed: number;
+}
+
+/** A function running now. */
+export interface FunctionRun {
+  id: string;
+  name: string;
+  limit: number;
+  elapsed: number;
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;
@@ -196,6 +272,10 @@ export interface StepIssue {
   message: string;
   /** The step fails because this snapshot is missing or changed. */
   snapshot?: string;
+  /** Why a step that runs one of the user's functions stopped (``untrusted_code``, ``function_failed``,
+   *  ``function_cancelled``, ``function_timed_out``), with the data of its message. */
+  code?: string | null;
+  details?: Record<string, unknown> | null;
 }
 
 /** How one step behaves when the steps run on a sample (Core ``check_steps``). */
@@ -441,7 +521,10 @@ export interface CodeSpan {
 
 /** A step the language cannot express faithfully: the script stops there instead (1-based ``step``). */
 export interface CodeProblem {
+  /** Number of the operation in the script, from 1. */
   step: number;
+  /** Position of its step in the dataset's steps (the script leaves out the disabled ones); null = unknown. */
+  index?: number | null;
   operation: string;
   reason: string;
 }

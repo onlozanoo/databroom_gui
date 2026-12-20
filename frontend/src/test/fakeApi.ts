@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 
+import { ownRoutes, type FakeOwn } from "./fakeOwn";
 import { OPERATIONS } from "./operations";
 import type {
   CodeLanguage, CodeLanguageId, RunInfo,
@@ -113,6 +114,8 @@ interface FakeState {
   fullRuns: Record<string, FullRun>;
   /** Processing every row waits for it. */
   processing: Promise<void> | null;
+  /** The user's own operations. */
+  own: FakeOwn;
 }
 
 /** In-memory stand-in for the FastAPI backend, installed as global fetch. */
@@ -148,6 +151,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     rowCounts: {},
     fullRuns: {},
     processing: null,
+    own: { project: {}, library: {}, trusted: new Set(), runs: [], running: null },
     ...initial,
   };
   const counts = (stacks: Record<string, Steps[]>) =>
@@ -208,7 +212,15 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     }
   };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-  const fail = (code: string, status = 400) => json({ detail: { code, message: code, path: null } }, status);
+  const fail = (code: string, status = 400, details: unknown = null) =>
+    json({ detail: { code, message: code, path: null, details } }, status);
+  const own = ownRoutes(state.own, {
+    json, fail, changed,
+    remember: (id) => remember(id, state.project!.manifest.datasets.find((item) => item.id === id)!.steps),
+    project: () => state.project,
+    issues: () => state.issues,
+    setIssue: (id, issue) => { state.issues[id] = issue; },
+  });
 
   vi.stubGlobal(
     "fetch",
@@ -220,10 +232,12 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       if (method !== "GET" && (init?.headers as Record<string, string>)?.["X-Databroom-Client"] !== "1") {
         return fail("forbidden_client", 403);
       }
+      const answer = path.startsWith("/api/custom") ? await own.handle(method, path, body) : null;
+      if (answer) return answer;
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/source-rows|\/sample|\/process-all|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/source-rows|\/sample|\/process-all|\/retry|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview", "count-rows"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -261,6 +275,10 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           state.project = { ...state.project!, dirty: true, samples };
           return json(state.project);
         }
+        if (route === "POST /retry") {
+          state.issues[id] = null;
+          return changed();
+        }
         if (route === "POST /process-all") {
           await state.processing;
           processAll(id);
@@ -281,7 +299,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           const found = CODE_LANGUAGES.find((item) => item.id === language);
           if (!found) return fail("invalid_language");
           const at = params.get("at") === null ? null : Number(params.get("at"));
-          const ran = dataset.steps.slice(0, at ?? undefined).filter((step) => step.enabled);
+          const until = Math.min(at ?? Infinity, state.issues[id]?.index ?? Infinity); // it stops before a failing step
+          const ran = dataset.steps.slice(0, until).filter((step) => step.enabled);
           const problems = language === "tsql"
             ? ran.flatMap((step, index) => step.function === "edit_cells"
               ? [{ step: index + 1, operation: "edit_cells", reason: "cell edits need row positions" }] : [])
@@ -337,13 +356,17 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         if (route === "POST /preview-step") {
           // Core runs the step on the first 1 000 rows; values "fail" make it fail, sort_rows is not row-local
           const preview = state.previews[id];
+          if (body.function === "custom_function") {
+            const code = await own.stepCode(body.kwargs, true);
+            if (typeof code !== "string") return code;
+          }
           const mapping = (body.kwargs.mapping ?? {}) as Record<string, string>;
           if (Object.values(mapping).includes("fail")) {
             return json({ detail: { code: "preview_failed", message: "Core said no", path: null } }, 422);
           }
           if (state.issues[id] && (body.mode ?? "append") === "append") return fail("step_failing", 409);
           const sample = Math.min(1000, preview.total_rows);
-          const rowLocal = body.function !== "sort_rows";
+          const rowLocal = !["sort_rows", "custom_function"].includes(body.function);
           const rows = Array.from({ length: 100 }, (_, i) => [i + 1, (i + 1) * 10.5].slice(0, preview.columns.length));
           const result = {
             dataset_id: id, function: body.function, total_rows: preview.total_rows, sample_rows: sample,
@@ -381,6 +404,11 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           if (state.issues[id] && index > state.issues[id]!.index) return fail("step_failing", 409);
           if (body.function === "join" && body.kwargs.other === id) return fail("invalid_input", 422);
           const kwargs = { ...body.kwargs }; // the recorded call keeps what the client sent
+          if (body.function === "custom_function") {
+            const code = await own.stepCode(kwargs);
+            if (typeof code !== "string") return code;
+            kwargs.source = code;
+          }
           takeSnapshots(id, kwargs);
           remember(id, dataset.steps);
           if (body.replace) dataset.steps.splice(index);
@@ -461,7 +489,13 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             if (Object.values(mapping).includes("fail")) {
               return json({ detail: { code: "operation_failed", message: "Core said no", path: null } }, 422);
             }
-            steps[index] = { ...steps[index], function: body.function, kwargs: body.kwargs };
+            const kwargs = { ...body.kwargs };
+            if (body.function === "custom_function") {
+              const code = await own.stepCode(kwargs);
+              if (typeof code !== "string") return code;
+              kwargs.source = code;
+            }
+            steps[index] = { ...steps[index], function: body.function, kwargs };
             state.issues[id] = Object.values(mapping).includes("breaks")
               ? { index: index + 1, function: steps[index + 1]?.function ?? "?", message: "Columns not found: ['amount']" }
               : issue && issue.index === index ? null : issue ?? null;
@@ -682,6 +716,11 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             const files = found.path === "C:\\Data"
               ? ["limpieza.json", "malo.json"].map((name) => ({ name, path: `C:\\Data\\${name}`, file_type: "pipeline", size: 512 }))
               : [];
+            return json({ ...found, files });
+          }
+          if (params.get("files") === "true" && params.get("kind") === "function") {
+            const files = found.path === "C:\\Data"
+              ? [{ name: "imported.py", path: "C:\\Data\\imported.py", file_type: "function", size: 300 }] : [];
             return json({ ...found, files });
           }
           return json(params.get("files") === "true" ? found : { ...found, files: [] });

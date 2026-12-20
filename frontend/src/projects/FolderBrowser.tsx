@@ -2,7 +2,7 @@ import { ArrowUp, FileSpreadsheet, FileText, Folder, FolderCheck, HardDrive, Hou
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useFolders } from "../api/projects";
+import { useFolders, type FileKind } from "../api/projects";
 import type { DataFileEntry, FolderEntry, FolderListing } from "../api/types";
 import { errorText } from "../i18n/errors";
 import buttons from "../ui/buttons.module.css";
@@ -15,6 +15,9 @@ const SHORTCUTS = {
   documents: { key: "folders.shortcutDocuments", icon: FileText },
   projects: { key: "folders.shortcutProjects", icon: Library },
 } as const;
+
+const LIST_TEXT = { data: "folders.listFiles", pipeline: "folders.listPipelines", function: "folders.listFunctions" };
+const EMPTY_TEXT = { data: "folders.emptyFiles", pipeline: "folders.emptyPipelines", function: "folders.emptyFunctions" };
 
 interface FolderBrowserProps {
   /** Folder shown; null = the server default (projects folder or home). */
@@ -34,8 +37,8 @@ interface FolderBrowserProps {
   selectedFile?: string | null;
   onSelectFile?: (file: DataFileEntry | null) => void;
   onActivateFile?: (file: DataFileEntry) => void;
-  /** "file" mode: data files (default) or pipeline files (*.json). */
-  fileKind?: "data" | "pipeline";
+  /** "file" mode: data files (default), pipeline files (*.json) or Python files (*.py). */
+  fileKind?: FileKind;
 }
 
 export function FolderBrowser({
@@ -145,7 +148,7 @@ export function FolderBrowser({
               <ul
                 className={styles.list}
                 aria-label={t(
-                  mode !== "file" ? "folders.list" : fileKind === "pipeline" ? "folders.listPipelines" : "folders.listFiles",
+                  mode !== "file" ? "folders.list" : LIST_TEXT[fileKind],
                   { path: listing.path },
                 )}
               >
@@ -195,7 +198,7 @@ export function FolderBrowser({
                             }
                           }}
                         >
-                          {fileKind === "pipeline" ? (
+                          {fileKind !== "data" ? (
                             <FileText size={16} aria-hidden="true" />
                           ) : (
                             <FileSpreadsheet size={16} aria-hidden="true" />
@@ -208,7 +211,7 @@ export function FolderBrowser({
                   })}
               </ul>
               {listing.entries.length === 0 && (mode !== "file" || listing.files.length === 0) && (
-                <p className={forms.hint}>{t(mode !== "file" ? "folders.empty" : fileKind === "pipeline" ? "folders.emptyPipelines" : "folders.emptyFiles")}</p>
+                <p className={forms.hint}>{t(mode !== "file" ? "folders.empty" : EMPTY_TEXT[fileKind])}</p>
               )}
               {listing.truncated && <p className={forms.hint}>{t("folders.truncated")}</p>}
             </>

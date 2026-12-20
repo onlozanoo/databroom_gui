@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router";
 
 import { useProject } from "../api/projects";
+import { ReviewDialog } from "../code/ReviewDialog";
+import { useCodeWorkspace } from "../code/store";
 import { HomeLayout } from "../home/HomeLayout";
 import { ModulesPage } from "../home/ModulesPage";
 import { ProjectsPage } from "../home/ProjectsPage";
@@ -11,9 +13,10 @@ import { ProjectDialogs } from "../projects/ProjectDialogs";
 import { AppShell } from "../shell/AppShell";
 import { initTheme } from "../theme/theme";
 
-/** Browser warning before closing the tab with unsaved changes. */
+/** Browser warning before closing the tab with unsaved changes, in the project or in the editor of the Code module. */
 function UnsavedChangesGuard() {
-  const dirty = useProject().data?.dirty ?? false;
+  const writing = useCodeWorkspace((state) => [...state.scripts, ...state.functions].some((item) => item.code !== item.saved));
+  const dirty = (useProject().data?.dirty ?? false) || writing;
   useEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -36,6 +39,7 @@ export function AppRoutes() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <ProjectDialogs />
+      <ReviewDialog />
       <UnsavedChangesGuard />
     </>
   );
