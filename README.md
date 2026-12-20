@@ -161,6 +161,8 @@ CSV, TXT, TSV, Excel, JSON and Parquet. The dialog shows the first 50 rows and u
 - **Delimited text**: separator (the likely one is suggested) and encoding.
 - **Excel**: which sheet.
 - **Rows to work on**: all of them by default, or only some, see [Large files](#large-files).
+- **Engine**: automatic (pandas, or polars when the file is 50 MB or larger), pandas or polars. Each dataset keeps its own;
+  the one selected first is a preference in **Settings**.
 
 <p align="center">
   <picture>
@@ -170,7 +172,9 @@ CSV, TXT, TSV, Excel, JSON and Parquet. The dialog shows the first 50 rows and u
   </picture>
 </p>
 
-Pickle files are not accepted, because opening one can run code.
+**Pickle files** can run code when they are opened, so nothing is read until you tick **I trust this file**. The file is
+opened only once, in another process that you can cancel, and the project keeps its data in a Parquet copy: opening the
+project again never reads the pickle. If the pickle changes, import it again.
 
 ### Explore and profile
 
@@ -375,7 +379,7 @@ It also works the other way: a pipeline saved by the CLI or the Python API opens
 
 ## ⚙️ Configuration
 
-Language, theme and the time limit of scripts and of your own operations are in **Settings**. These environment variables are optional:
+Language, theme, the engine selected when importing and the time limit of scripts, your own operations and pickle files are in **Settings**. These environment variables are optional:
 
 | Variable | Purpose | Default |
 |---|---|---|

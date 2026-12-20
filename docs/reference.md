@@ -57,15 +57,26 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
 
 ## Datasets
 
-- **Import** (in-app file browser): CSV, TXT, TSV, Excel, JSON and Parquet. Pickle files are not offered (loading
-  them can run code). The file is read by Core first (engine chosen by Core from the file size); only then is it
-  linked, or copied into `datasets/` when asked. Two steps: choose the file, then set how it is read while a
+- **Import** (in-app file browser): CSV, TXT, TSV, Excel, JSON, Parquet and, with the user's permission, pickle. The
+  file is read by Core first; only then is it linked, or copied into `datasets/` when asked. Two steps: choose the file, then set how it is read while a
   preview shows its first 50 rows (Core `Broom.from_file` with `nrows`; a JSON array is read whole; nothing is
   added). Options for delimited text: separator (default from the extension: `.csv` comma, `.tsv` tab, `.txt`
   detected; comma, semicolon, tab, pipe or any other single symbol, `\t` for tab; when none is chosen the
   separator detected in the first lines by Core `file_io.sniff_separator` is suggested) and encoding (automatic =
   UTF-8 with Core's latin-1 fallback, or `utf-8`, `latin-1`, `cp1252`). Excel: sheet chosen from the workbook's
   sheets (default: first). The options are stored in the manifest (`read_options`) and replayed on reopening.
+- **Engine:** automatic (Core chooses: polars from 50 MB on), pandas or polars, chosen when importing and kept in the
+  dataset (`engine`, only when it is not the one of the project's `settings`, which is automatic). A dataset made from
+  another one keeps its engine. The choice offered first is a preference of this computer (*Settings*); to change the
+  engine of a dataset, import its file again.
+- **Pickle files** can run code when they are read (user decision 2026-12-20). The dialog reads nothing until the user
+  ticks *I trust this file*; then the file is opened once, in the same kind of process as the user's functions (its
+  time limit and *Cancel* apply), and its table is kept as a temporary Parquet file that the preview, the row count and
+  the import share. Importing moves it to `datasets/` (`storage: copied`, `converted_from` with the path of the pickle);
+  it is deleted when another pickle is opened or the project or the app closes. The project and the code it generates
+  only read the copy; a pickle named in a project or pipeline file is never read. The data kept in the index become the
+  last columns, and columns that mix values Parquet cannot hold together (numbers and text) are stored as text: the
+  preview names them. The trust is asked for every import and is not remembered.
 - **Table:** the whole current state, virtualized on rows and columns (`@tanstack/react-virtual`): only the
   visible cells are in the DOM and rows are fetched in windows of 200 (`/rows`) as you scroll. Column type and
   missing values (count and %) are computed on the full data.

@@ -179,8 +179,8 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     paso anterior y exporta: el diálogo dice qué paso se exporta. El proyecto no queda *Sin guardar*.
 15. `Ctrl+S`, detén el backend, arráncalo de nuevo y abre el proyecto desde **Recientes**: cada dataset se
     reconstruye leyendo su origen y reaplicando sus pasos.
-16. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema, idioma español/inglés y (0.4) límite de tiempo de
-    los scripts (10 minutos por defecto).
+16. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema, idioma español/inglés, (0.4.2) motor al importar y (0.4)
+    límite de tiempo de los scripts (10 minutos por defecto).
 17. Módulo Código (0.4): con un dataset con pasos, abre **Código** en la barra superior (o Inicio → Módulos → **Abrir**
     en la tarjeta *Código*). Columnas *Pasos | código | Vista previa*: elige otro lenguaje (pandas, polars, R, T-SQL); haz clic
     en un paso: el código llega hasta ese paso, sus líneas quedan marcadas y la frase sobre el editor dice cuáles;
@@ -217,6 +217,12 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     uno, marca qué pregunta y ponle nombre. Aplícala a otro dataset: es un solo paso, y *Qué hace* muestra los de dentro.
     Una edición de celdas sale desactivada con el motivo. Edítala desde la sección *Operaciones*: ofrece actualizar el
     paso. Guárdala en tu biblioteca y úsala desde otro proyecto.
+27. Pickle (0.4.2): crea uno con `python -c "import pandas as pd; pd.DataFrame({'a': [1, 2], 'b': [1, 'x']}).to_pickle('prueba.pkl')"`
+    e impórtalo. No se lee nada hasta marcar **Confío en este archivo**; entonces sale la vista previa, con el aviso de
+    que `b` se guarda como texto. Impórtalo, guarda, borra el `.pkl` y reabre el proyecto: todo sigue ahí, en
+    `datasets/prueba.parquet`.
+28. Motor (0.4.2): en **Ajustes → Motor al importar** elige *Polars*. Al importar un archivo ya sale elegido; la barra de
+    estado dice *Motor: Polars*. Importa el mismo archivo con *pandas*: cada dataset conserva el suyo al reabrir.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.
