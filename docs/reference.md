@@ -1,0 +1,268 @@
+# Databroom GUI reference
+
+How every feature behaves, with its limits and edge cases. For an introduction, read the [README](../README.md); for the
+HTTP API between the frontend and the backend, [api.md](api.md). Names such as `step_failing` are the error codes of that
+API.
+
+## Projects
+
+A project is a folder with a `project.broom.json` manifest (format `databroom-project`, version 2; version 1 up to GUI 0.2):
+
+```text
+<project>/
+├── project.broom.json
+├── datasets/  pipelines/  scripts/  snapshots/
+└── .databroom/cache/          # regenerable
+```
+
+- The manifest holds references and metadata, never data: `sources` (path, `storage`: `linked` by default or
+  `copied` into `datasets/` with a project-relative path, file type, read options), `datasets` (each with a linear list of
+  `steps` `{id, enabled, function, args, kwargs}`, validated with Core's pipeline v2 step format), `pipelines`
+  (Core pipeline v2 files), `scripts`, `snapshots`, `settings`, `ui`. Unknown keys are preserved.
+- **Format v2** adds snapshot entries `{id, alias, name, path, sha256, rows, columns, schema, origin:
+  {dataset, name, state}, created_at, updated_at}` (see *Combine and snapshots*) and `"source": "grid"` on
+  `edit_cells` steps made in the table. A version 1 manifest is migrated when it is opened (nothing else
+  changes) and written as version 2 on the next save; GUI 0.2 refuses a version 2 project
+  (`unsupported_version`).
+- Writes are atomic (temporary file + replace). Changes are kept in memory until **Save** (Ctrl+S);
+  switching or closing a project with unsaved changes asks first (the API answers 409 `unsaved_changes`
+  unless `discard` is sent).
+- A **quick session** uses the same model in a temporary folder (deleted when closed or when the server
+  stops) and becomes a project with **Save as project**.
+- Recent projects live in the user config dir (`%APPDATA%\databroom\recent.json`, `~/Library/Application
+  Support/databroom`, `~/.config/databroom`), never inside a project.
+
+## Datasets
+
+- **Import** (in-app file browser): CSV, TXT, TSV, Excel, JSON and Parquet. Pickle files are not offered (loading
+  them can run code). The file is read by Core first (engine chosen by Core from the file size); only then is it
+  linked, or copied into `datasets/` when asked. Two steps: choose the file, then set how it is read while a
+  preview shows its first 50 rows (Core `Broom.from_file` with `nrows`; a JSON array is read whole; nothing is
+  added). Options for delimited text: separator (default from the extension: `.csv` comma, `.tsv` tab, `.txt`
+  detected; comma, semicolon, tab, pipe or any other single symbol, `\t` for tab; when none is chosen the
+  separator detected in the first lines by Core `file_io.sniff_separator` is suggested) and encoding (automatic =
+  UTF-8 with Core's latin-1 fallback, or `utf-8`, `latin-1`, `cp1252`). Excel: sheet chosen from the workbook's
+  sheets (default: first). The options are stored in the manifest (`read_options`) and replayed on reopening.
+- **Table:** the whole current state, virtualized on rows and columns (`@tanstack/react-virtual`): only the
+  visible cells are in the DOM and rows are fetched in windows of 200 (`/rows`) as you scroll. Column type and
+  missing values (count and %) are computed on the full data.
+- **Profile and Schema:** Data Cleaning has three views of the state shown (current or viewed): *Data*,
+  *Profile* and *Schema* (arrow keys move between the tabs; the chosen one stays when the dataset or the module
+  changes). *Profile* gives rows, columns, missing cells, duplicate rows and memory, and per column its type,
+  missing and distinct values, then minimum / maximum / mean of numbers (minimum / maximum of dates) or the five
+  most frequent values of the rest. *Schema* lists position, name, type, missing and distinct values. Figures
+  come from Core `profile_data` on every row loaded, and say so when the dataset works on a sample of its file
+  (about 2 s per million rows with pandas, less with polars), only while one of those two views is open, and again after each change. They are computed
+  outside the session lock, so the table keeps answering meanwhile.
+- **Grid selection and copy:** the table is an ARIA grid with one tab stop. Click a cell, Shift + click
+  or drag for a rectangle; click a column header or a row number for whole columns / rows (Shift + click or
+  drag extends), the corner or `Ctrl+A` for everything. Keyboard: arrows, Shift + arrows, Ctrl + arrows (edge
+  of the grid), Home / End, Ctrl+Home / Ctrl+End, Page Up / Page Down, Esc (back to the active cell); the
+  table scrolls to keep the moved corner visible. The caption shows the active cell or the size of the
+  selection. `Ctrl+C` copies the selection as tab-separated text (empty for null, quoted when a value holds a
+  tab, a newline or a quote), `Ctrl+Shift+C` with the column names; the text is built by the backend from the
+  state shown (current or viewed), so rows that are not loaded are included (at most 1 000 000 cells:
+  `selection_too_large`). Values are as the table shows them. Ctrl + arrow goes to the edge of the grid, not
+  to the edge of the data block as in Excel.
+- **Direct editing, paste and context menus:** in the current state (not while an earlier step is viewed
+  or a step fails) Enter, F2, a double click or typing opens an editor over the cell; Enter / Shift+Enter save
+  and move down / up, Tab / Shift+Tab right / left, Esc cancels. The value is checked against the column type
+  (whole numbers, numbers with a dot as decimal separator, true/false · yes/no · 1/0, ISO dates; empty =
+  null) before it is sent. `Delete` empties the selection; `Ctrl+V` pastes tab-separated text (Excel, Sheets)
+  from the top-left cell of the selection: one value fills the selection, a block never adds rows or columns
+  (`paste_out_of_bounds`) and is rejected whole when one value does not fit (`invalid_value`, with the first
+  bad cell). Each change is a Core `edit_cells` step that records the row position, the column, the old and
+  the new value: when an earlier step changes and the cell no longer holds the old value the step fails
+  instead of editing the wrong cell. Consecutive edits made in the table are merged into one step
+  (`"source": "grid"` in the manifest; undo goes back one edit at a time; editing a cell back to its value
+  removes it from the step). At most 10 000 cells per change (`edit_too_large`). The context menu (right
+  click, Shift+F10 or the menu key) copies, pastes, edits and empties cells and opens operations filled for
+  the cell (keep / remove the rows with this value, replace it, fill missing values), for the selected
+  columns (sort, rename, change type, fill missing values, remove duplicates, remove the columns); the form
+  opens for review, nothing runs before **Apply step**. `edit_cells` steps are not edited in a form.
+- **Steps:** the **Clean** menu (selection, cleaning, standardization, structure) and the **Transform** menu
+  (transformation, aggregation, time series) list every Core operation of kind `transform`, grouped by category,
+  catalog operations before the original (legacy) ones. Obsolete operations are not offered (old steps still
+  replay); integration operations (`join`, `concat`) are in **Combine** (see *Combine and snapshots*) and
+  validation operations are hidden. Each one opens a modal whose form is built
+  from the operation's `Param` schema: column / columns pickers, text, numbers with Core's min/max, yes/no,
+  options, a key → value editor for mappings, an ordered item editor for lists, conditions as an expression
+  or JSON DSL, free values as text or JSON. Labels are the parameter names (as in code and pipelines) with
+  Core's translated help; values equal to Core's defaults are not recorded. A step is recorded only when Core
+  runs it on the whole dataset without error; Core's message is shown otherwise.
+- **Step preview:** the right column of the modal shows the step run by Core on the first 1 000 rows of the
+  current state (`execution.preview_step`: nothing changes, nothing is recorded), with the result's shape and
+  its first 100 rows. It is requested 300 ms after the parameters stop changing; the answer is keyed by the
+  parameters, so a late answer for older ones is never shown (its request is aborted). It always states its
+  limits: *Approximate: first 1,000 of N rows* when the data has more rows, *Exact* otherwise, and a
+  warning when the operation is not row-local (sorting, grouping, deduplicating…: the full result may differ
+  even for the sampled rows). **Apply step** still runs on the whole dataset.
+- **History:** the *Steps* panel numbers the source 0 and the steps 1..n. Clicking a step shows the state after
+  it in the table (banner *Viewing step k of n · New dataset from here… · Back to the end*; undo, redo and
+  applying pipelines wait until back at the end). That state comes from Core's own history (`Broom.at`),
+  without reading the source again (see *States in memory*).
+- **From an earlier state:** while step k is viewed, Clean / Transform open the operation on that
+  state and the modal asks where the step goes: **Insert as step k+1** (the later steps run again and
+  the preview checks them; the view moves to the new step), **Replace the next steps** (they are named
+  and a second click, *Yes, replace*, confirms; one undoable change) or **Create a new dataset** (same source, a copy of steps 1..k with new ids plus this step; the original does
+  not change and the new dataset becomes the active one). **New dataset from here…** in the banner, or
+  **New dataset up to this step…** in a step's menu, does the same without a new step. A new dataset shares
+  the source entry (no data is copied); its creation is not undone with Undo (remove the dataset instead).
+  States after a failing step do not exist yet: from them nothing is offered.
+- **Step management:** each step has a drag handle and a **⋯** menu: **Edit…** opens the operation's
+  modal filled with the step's parameters, on the columns of the state before it; its preview runs there and
+  also checks the following steps on the same sample (Core `check_steps`), naming the first one that would
+  fail. **Disable / Enable** keeps a step without running it. **Move up / Move down**, dragging, or the keyboard
+  (Space, arrows, Space; announced to screen readers) reorder steps. **Remove** removes one. Every change is
+  done with Core `history` (`replace_step`, `set_enabled`, `move_step`, `remove_step`): the backend brings the
+  current state back to the first affected step with Core's own history (`step_back`, no source read) and runs
+  the rest with `run_steps(start=k)`. An edit is validated on the full data before it is recorded (a disabled
+  step on a 1 000-row sample); Core's message is shown otherwise and nothing changes.
+- **Failing steps:** a change that makes a later step fail is accepted. That step is kept and
+  marked (icon, *Fails:* and Core's message), the steps after it read *not run*, the table shows the last
+  valid state (the step before it is the current entry) and a banner explains how to go on. New steps, the
+  Clean / Transform menus and applying pipelines are blocked until it is fixed, disabled or removed
+  (`step_failing`, 409); inserting before it or editing it is allowed. The same applies when a reopened project
+  no longer runs (for example, its source changed): the project opens and shows the state before the failing
+  step instead of an error.
+- **Undo / redo:** **Undo** (`Ctrl+Z`) undoes the last history change of the dataset (a new step, an edit,
+  enabling, moving, removing, an applied pipeline) and **Redo** (`Ctrl+Y` / `Ctrl+Shift+Z`) redoes it; steps
+  keep their ids. Changes are remembered in the backend session only (up to 200 per dataset): another change
+  drops what was undone, and after reopening a project undo removes the last step. Undo and redo mark the
+  project unsaved. Inside a text field or a dialog the shortcuts keep their usual meaning.
+- **Pipelines:** **Export → Steps as a pipeline…** (or **+** in the *Pipelines* section) writes the active
+  dataset's enabled steps as a Core pipeline v2 document (`pipeline_io.build_document`): in the project's
+  `pipelines/` folder (listed in the manifest and in the side panel) or exported to any folder (not listed). An
+  existing file is replaced only after confirming. **Import → Pipeline…** (a `.json` file, v1 or v2, migrated
+  by Core) or a click on a project pipeline appends its steps to the active dataset and runs them on the full
+  data with Core `run_steps`. All or nothing: when a step fails, the error names it (*Step k (function): …*),
+  no step is recorded and the dataset goes back to the state it had. Saving and applying are
+  disabled while an earlier step is being viewed. Removing a project pipeline is not offered yet.
+- **Combine and snapshots:** the **Combine** menu offers Core `join` and `concat`. Their dataset fields
+  list the other datasets of the project (current state) and the project's snapshots; the key fields of the
+  other side (`on`, `right_on`) also list the chosen dataset's columns. The preview uses the other dataset's
+  current data without writing anything. When the step is applied, the other dataset's current state is
+  frozen with Core `write_snapshot` in `snapshots/<alias>_<id>.parquet` (SHA-256, shape and schema in the
+  manifest) and the step references the snapshot's alias; a snapshot of the same unchanged state is reused.
+  A dataset cannot be combined with itself (`invalid_input`) nor with one whose history fails
+  (`input_failing`). Snapshots never follow their dataset: the **Snapshots** section of the side panel
+  shows where each one comes from, its shape, who uses it and *Outdated* when its dataset changed (source
+  file or steps); **Update** freezes the current state again (new file; the datasets that use it run again)
+  and the update can be undone until the project is closed; **Remove** is only possible when no step uses it
+  (`snapshot_in_use`). Each snapshot file is checked with its SHA-256 when it is read: a missing or changed
+  file makes the step that uses it fail (*Snapshot 'x': …*), so it can be fixed or removed. Files no longer
+  used are deleted when the project is saved or closed (never a file the saved manifest references).
+- **Pipelines that depend on data:** saving a pipeline whose steps use snapshots copies them beside the
+  file (`<name>_snapshots/<alias>.parquet`, with their SHA-256 in the pipeline's `datasets` section, checked
+  by Core when it runs); the dialog warns about that and about `edit_cells` steps (they only fit data with
+  the same cells). Applying such a pipeline imports its datasets as snapshots of the project (one with the
+  same alias and content is reused; other content under the same alias is refused: `snapshot_conflict`).
+- **Exporting data:** **Export → Data…** writes the dataset with all its rows to a folder chosen in the
+  in-app browser, as CSV, Excel (`.xlsx`), JSON (records) or Parquet, with Core `file_io.write_file` (the format
+  comes from the extension). While an earlier step is being viewed, that state is exported and the dialog says
+  which one. The file is not added to the project and the project is not marked unsaved. An existing file is
+  replaced only after confirming; a source file of the project or its manifest is never replaced
+  (`protected_file`). Data is written to a temporary file in the same folder first, so a failed export
+  (`export_failed`) leaves any previous file untouched. Excel is the slowest writer (about 16 s for 48 614 rows
+  × 24 columns, openpyxl); the others take well under a second for that size.
+- **Code module:** code generation is its own module, **Code** (`/m/code`), next to
+  Data Cleaning (Data Cleaning has no code view and no link to it: it is opened from the modules menu on the project already
+  loaded). It works on the dataset active in the workspace.
+  - *Layout:* editor tabs over three columns, **Steps | code | Preview**. *Steps* numbers the source 0
+    and the steps 1..n (disabled steps struck through, a failing step marked); choosing one shows the code and
+    the first 50 rows of the state after it (the module's own choice, independent of Data Cleaning's history
+    view). The preview can be folded; it starts folded on windows under 1 366 px wide, the columns tighten
+    below that and the preview always folds under 1 100 px. The language, the preview choice and the edits
+    are remembered on this computer (`localStorage`) or for the app session. The side panel's context section
+    shows the source file and its read options.
+  - *Generation:* Core's `CodeGenerator` (`render_script`) turns the operations the state repeats (the frame's
+    Core history: the enabled steps that ran, up to the chosen step) into a complete script in **Python
+    (Databroom)** (default), **Python (pandas)**, **Python (polars)**, **R (tidyverse)** or **SQL Server
+    (T-SQL)**. The script reads the source by its absolute path, as it was imported (separator, encoding and
+    Excel sheet; Core >= 0.9), and the snapshots its `join` / `concat` steps use by theirs. A step the language
+    cannot express faithfully (for example `edit_cells` in T-SQL) becomes an explicit stop in the script and is
+    listed; the script never does something different. With Core 0.8 the encoding and the Excel sheet are not
+    in the script and are listed. With a failing step the script covers the steps before it. The code is
+    regenerated whenever the steps or the snapshots change.
+  - *Step lines (Core >= 0.9):* the lines the chosen step wrote are marked in the editor (a tint and a bar on the
+    left edge) and scrolled into view, and a sentence says which they are (*Step 3: lines 85–86 of the code*).
+    Core reports them per operation it ran (`CodeGenerator.step_spans`); the GUI gives each span the position of
+    its step in the history, so a disabled step marks nothing and says so. Nothing is marked on hand-edited
+    code, on the source, after a failing step, or with Core 0.8.
+  - *Notebooks (Core >= 0.9):* **Export notebook…** writes the code of the state shown as a Jupyter notebook
+    (`.ipynb`, Core `render_notebook`): a title, the setup cell (imports, helpers, reading the data), a heading
+    and a code cell per step and the summary. Python kernel for the Python languages, IRkernel for R; T-SQL has
+    none. It is made from the steps (hand edits are not included) and exported to the project's `scripts/`
+    folder (not added to the list) or to another folder, replacing a file only after confirming. Like the
+    `# Step N` comments of the scripts, its headings number the operations it contains: with a disabled step,
+    the history's step 3 can be the notebook's step 2.
+  - *Editor:* CodeMirror 6 (line numbers, undo, search with `Ctrl+F`, highlighting from the theme tokens
+    `--code-*`). On the current state the generated code can be edited: the edit is never synced back to the
+    steps, is marked *Edited by hand* (or as outdated once the steps change) and lasts until the app is closed;
+    **Regenerate** discards it. An earlier state is shown read only. **Save as script…** writes the code to
+    the project's `scripts/` folder (listed in the *Scripts* section and in the manifest
+    `scripts: [{id, name, path, language, dataset, updated_at}]`) or exports it to another folder; an existing
+    file is replaced only after confirming, and the file is written to a temporary file first.
+  - *Scripts:* while the Code module is open, a script of the *Scripts* section opens in its own tab (arrow keys
+    move between tabs, a dot marks unsaved edits, **×** closes the tab) and is saved back to its file
+    (**Save script**). In other modules the section only lists the scripts. **×** in the section takes a
+    script out of the list (the file is kept).
+  - *Code from a project pipeline:* when the project has pipelines, **Code source** next to the title
+    switches the generated code from the active dataset's steps to a saved pipeline, and **Applied to** chooses
+    the dataset whose source file it reads (the active one at first). The pipeline's steps run on a temporary
+    copy of that file, as **Apply pipeline** would, and the code, the step lines, the preview and the
+    notebook/script exports follow it, step by step like a dataset. Nothing is saved: the dataset keeps its steps
+    and the project does not change. Join/concat inputs are the pipeline's own copies (`pipelines/<name>_snapshots/`,
+    checked with their SHA-256), else the project's snapshots. A step that fails on that data is marked and the
+    code stops before it.
+  - *Running scripts:* **Run** in a script tab runs the saved file (**Save and
+    run** saves the edits first) as a program of its own — the app's Python for `.py`, `Rscript` for `.R`
+    (when R is installed; `DATABROOM_RSCRIPT` points to it), never inside the server — in the project folder,
+    with a time limit (10 minutes by default; *Home > Settings*). SQL Server scripts do not run from the app.
+    - *Trust:* the first run of a script on a computer asks for confirmation (path, what a script can do, a
+      required "I trust this script" box). The answer is kept on this computer, in the user config folder
+      (`trusted_scripts.json`: absolute path → SHA-256 of the content), never in the project, so a project
+      received from someone else carries no trust and a file changed outside the app asks again. Saving a
+      trusted script from the app's editor keeps it trusted.
+    - *Console:* below the columns, the output (stdout and stderr in order, the last 100 000 characters; the
+      whole output is in `.databroom/logs/<run>.log`), how the run ended (finished, failed with its exit code,
+      cancelled, stopped by the time limit) and **Cancel run**, which kills the script and every process
+      it started. The status bar says which scripts are running. Closing the app stops them; up to four run at
+      a time, one per script.
+  - Verified: the pandas, polars and Databroom scripts of a history with a join through a snapshot, and of
+    sources read with an encoding or from an Excel sheet, run on their own in a child process, give the same
+    data as the app (`tests/test_code.py`); so do the cells of the exported notebooks run in order.
+- **Choosing a module:** opening, creating or continuing a project (and a quick session) shows the window
+  **Choose a module**: the module last used with the project is preselected (`manifest.ui.active_module`, saved
+  as UI state, which does not mark the project as changed), arrow keys move the choice and Enter or a double
+  click opens it; closing it stays on Home with the project loaded. **Home → Modules** opens a module when a
+  project is loaded, and the top bar switches modules keeping the project and the active dataset.
+- **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
+  by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source
+  (`source_missing`) is reported in the table area, and a step that no longer applies is kept and marked as
+  described above.
+
+- **States in memory:** Core keeps the state after each step, so viewing or changing an earlier step,
+  undo and a new dataset from a step start there; the source file is read once, when the dataset is opened.
+  States share the columns a step does not change (polars; pandas from version 3). The active dataset's earlier
+  states take at most 512 MB (`DATABROOM_GUI_STATE_MEMORY_MB`; `0` keeps none), besides its original data and
+  its current state; over that the oldest are released, and computed again if they are needed (same result,
+  slower). The other datasets keep only their original data and current state. Nothing is written to disk:
+  `.databroom/cache/` is not used. `databroom-gui` starts with `MIMALLOC_PURGE_DELAY=0` (unless it is already
+  set), so polars and pyarrow give freed memory back to the system sooner. After a whole dataset is processed the
+  process still keeps part of it for later use.
+- **Samples of large files:** a file with more than 1 000 000 rows opens with its first 100 000. The
+  import dialog (files over 100 000 rows) and *Import → Rows to work on…* choose how many, with a slider or
+  by typing the number, and which: the first, the last or random ones, always in the order of the file. The
+  choice is kept in the manifest (`datasets[].sample`: `rows`, `take` and, for random rows, the `seed` that gives
+  the same ones again; without it the dataset loads every row). Every view says it
+  shows a sample, how many rows and which ones.
+  - *Every row* is used to export data, to generate code and notebooks (they depend on the data: types,
+    categories), for the snapshots of join / concat, and with **Process all**, which reports the real size, the
+    columns that differ and the step that fails there, if any. It runs apart (the app goes on answering), one
+    dataset at a time, and keeps the result but not the data. The whole dataset has to fit in memory meanwhile.
+  - A step can work on the sample and fail on every row (a text further down in a numeric column): then an export
+    writes nothing and the step is marked.
+  - Cells are edited by position, so only where a sample's rows are at the same positions as in the whole dataset:
+    the first rows, with steps that work row by row (a filter; not a sort).
+  - Files whose rows cannot be counted without reading them whole (a JSON list) open whole.

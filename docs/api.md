@@ -1,0 +1,56 @@
+# HTTP API
+
+The JSON API between the frontend and the local server, under `/api`. It is internal: it can change in any version. To
+automate a cleaning, use [Databroom Core](https://github.com/onlozanoo/databroom_core) (Python or CLI) instead.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/health` | status, GUI and Core versions, languages |
+| `GET /api/operations?lang=es` | Core operation registry (`OperationSpec.describe()`) plus translated `title`/`description` (Core guides), parameter `help` and `deprecated_by` |
+| `GET /api/project` | open project (path, temporary, dirty, summary, manifest, `undo` / `redo` counts per dataset, `issues`: failing step `{index, function, message, snapshot?}` or `null` per dataset already built, `snapshots`: per snapshot id `{used_by, origin_missing, outdated, file_missing, error}`, `snapshot_undo`: updates that can be undone, `samples`: per dataset that works on a sample `{rows, take, editable, full}`, `full` = the result on every row with the current steps `{rows, columns, source_rows, issue, differences}` or `null`) or `null` |
+| `POST /api/projects` · `/api/projects/open` · `/api/projects/quick-session` | create / open / start (body may include `discard`) |
+| `PATCH /api/project` · `POST /api/project/save` · `/save-as` · `/close` | rename, save, save quick session as project, close |
+| `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
+| `GET /api/fs/folders?path=&files=true&kind=` | subfolders (projects flagged), with `files=true` its importable data files (`kind=data`, default) or pipeline files (`kind=pipeline`, `*.json`), roots, shortcuts |
+| `POST /api/datasets/import-preview` | the first 50 rows of a file `{path, sep?, sheet?, encoding?}` read by Core (nothing added): `columns`, `rows`, `shown_rows`, `limit`; delimited text adds `separator`, `detected_separator`, `encoding`; Excel adds `sheets`, `sheet` |
+| `POST /api/datasets/count-rows` | `{path, sep?, sheet?, encoding?}` → `rows` of the file (`null`: only reading it whole would tell) and `sample_rows`, the sample it opens with unless told (`null`: whole) |
+| `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet, encoding, sample?: {rows, take: first \| last \| random}}` to the open project; `rows: 0` = all; without `sample` the app decides |
+| `GET /api/datasets/{id}/source-rows` · `PUT /api/datasets/{id}/sample` | rows of its source, like `count-rows` · `{rows, take}`: work on other rows of it (the steps run again; not undoable) |
+| `POST /api/datasets/{id}/process-all` | run the steps of a dataset that works on a sample on every row; the result is in `samples` of the project state. Exports and code do the same: `step_failing_full` (409, `details`: `dataset`, `step`, `message`, `sample`) when a step fails there; code and exports add `sample` |
+| `GET /api/datasets/{id}/preview?limit=200&at=` | first rows, full shape, column name / dtype / missing, engine, `issue` (failing step or `null`); `at=k` = the state after the first k steps (read-only) |
+| `GET /api/datasets/{id}/rows?offset=&limit=&at=` | a window of rows (`limit` ≤ 1000) of the current state (or of `at`), with the row count |
+| `GET /api/datasets/{id}/copy?offset=&limit=&columns=0,2&header=&at=` | a rectangle of the current state (or of `at`) as tab-separated text for the clipboard: `text`, `rows`, `columns`; at most 1 000 000 cells (`selection_too_large`, 413) |
+| `GET /api/datasets/{id}/profile?at=` | schema and statistics of the current state (or of the state after `at` steps), computed on all the rows loaded: `rows`, `total_columns`, `missing`, `missing_percent`, `duplicate_rows`, `memory_bytes` and, per column, `dtype`, `category`, `missing`, `unique`, `min` / `max` / `mean` or `top` (five most frequent values, texts cut at 200 characters); `profile_failed` (422) |
+| `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate`. With `mode: "edit", at: i` it runs on the state before step `i`, with `mode: "insert", at: i` on the state after `i` steps; both add `later` (Core `check_steps`: `ok` / `error` / `disabled` / `not_run` per step from `i`) |
+| `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs, index?, replace?}` and record it at the end, or inserted at `index` (the steps after it run again); with `replace` the steps from `index` on are removed instead (one undoable change). In `dataset` / `datasets` parameters (`join`, `concat`) a dataset id of the project is replaced by the alias of a snapshot of its current state (also in `PUT …/steps/{step_id}`, `branch` and, without writing a snapshot, `preview-step`) |
+| `POST /api/datasets/{id}/edit-cells` | `{row, column, height?, width?, mode: edit \| paste \| clear, text?}` (positions): edit one cell, paste tab-separated text from the top-left cell (one value fills the selection) or empty the selection, as a Core `edit_cells` step on the current state (merged into a last step made in the table); errors `invalid_value` / `paste_out_of_bounds` (422) and `edit_too_large` (413) carry `details` |
+| `POST /api/datasets/{id}/branch` | `{at, name?, step?: {function, args, kwargs}}`: a new dataset with the same source and a copy of the first `at` steps (plus `step`), placed after the original and made active; the response adds `dataset_id`; nothing is added when `step` fails (422) |
+| `PUT /api/datasets/{id}/steps/{step_id}` | new parameters `{function, args, kwargs}` for a step, validated on the state before it; later steps run again |
+| `PATCH /api/datasets/{id}/steps/{step_id}` | `{enabled}`: enable or disable a step |
+| `POST /api/datasets/{id}/steps/{step_id}/move` | `{to}`: move a step (0-based position); `invalid_step_edit` (422) when out of range |
+| `DELETE /api/datasets/{id}/steps/{step_id}` | remove a step (undoable) |
+| `POST /api/datasets/{id}/export` | write `{folder, name, format: csv\|xlsx\|json\|parquet, at?, overwrite?}` with Core to `<folder>/<name>.<ext>` (current state, or the state after `at` steps); not added to the project; `file_exists` (409) unless `overwrite`, `protected_file` (409), `export_failed` (422); returns `written`, `rows`, `columns`, `at`, `steps` |
+| `POST /api/pipelines` | save `{dataset_id, name, folder?, overwrite?}` as `<name>.json`: in the project's `pipelines/` (no `folder`) or exported; `file_exists` (409) unless `overwrite`; snapshots the steps use are copied to `<name>_snapshots/`; the response adds `written` (path) and `warnings` (`[{code: "snapshots", aliases} \| {code: "edit_cells", count}]`) |
+| `POST /api/pipelines/apply` | append `{dataset_id, pipeline_id \| path}` to the dataset, run on the full data, all or nothing (`pipeline_failed`, `invalid_pipeline`, `no_steps`); the pipeline's datasets become snapshots (`snapshot_conflict`, `snapshot_failed`) |
+| `POST /api/snapshots/{id}/update` · `/revert` · `DELETE /api/snapshots/{id}` | freeze the origin dataset's current state again (`origin_missing`, `input_failing`), undo the last update (`nothing_to_undo`), remove an unused snapshot (`snapshot_in_use` with `details.datasets`) |
+| `GET /api/code/languages` | code languages: Core target `id` (`broom`, `pandas`, `polars`, `r`, `tsql`), `label`, file `extension`, `notebook` (a Jupyter notebook can be written: Core >= 0.9, not `tsql`), `runnable` (its scripts can run from the app: Python, R with Rscript) |
+| `GET /api/datasets/{id}/code?language=broom&at=` | the script that rebuilds the current state (or the state after `at` steps) from its source: `code` (`""` with no step), `problems` `[{step, operation, reason}]` (steps the language cannot express: explicit stop), `notes` `[{code: "read_option", option, value}]`, `history_steps`, `issue`, `at`, `steps`, `label`, `extension`, `spans` `[{index, first, last}]` (script lines of each step that wrote code, `index` = position in the dataset's steps; `null` before Core 0.9); `invalid_language` (400), `code_failed` (422) |
+| `POST /api/scripts/{id}/run` | run a project script in a child process `{timeout_seconds? (1–86400, default 600), trust_sha256?}` → the run; `untrusted` (409, `details.sha256`: send it back as `trust_sha256` once the user confirms), `not_runnable` (400), `rscript_missing` / `already_running` / `too_many_runs` (409), `not_found` (404) |
+| `GET /api/runs` · `GET /api/runs/{id}` · `POST /api/runs/{id}/cancel` | runs of the app session, newest first `[{id, script_id, name, path, log, status, exit_code, started_at, ended_at, timeout, elapsed}]` (`status`: `running`, `succeeded`, `failed`, `cancelled`, `timed_out`) · one run with `output` (the last part) and `truncated` · stop it and what it started; `run_not_found` (404) |
+| `GET /api/pipelines/{id}/code?dataset=&language=&at=` | the script that applies a project pipeline (its first `at` steps, or all) to the dataset's source, like `GET /datasets/{id}/code` plus `pipeline_id` and `pipeline_steps` `[{function, kwargs}]`; `spans`/`issue` index the pipeline's steps; nothing is saved; `pipeline_not_found` / `not_found` (404), `invalid_pipeline` (422: unreadable file, or one of its datasets missing or changed) |
+| `GET /api/pipelines/{id}/preview?dataset=&limit=&at=` | first rows of that result, like `GET /datasets/{id}/preview` plus `pipeline_id` |
+| `POST /api/pipelines/{id}/notebook` | that code as a Jupyter notebook `{dataset_id, language, name, at?, folder?, overwrite?}` → `{written}`, like `POST /datasets/{id}/notebook` |
+| `POST /api/datasets/{id}/notebook` | write `{language, name, at?, folder?, overwrite?}` as a Jupyter notebook `<name>.ipynb` in the project's `scripts/` (not listed) or exported to `folder` → `{written}`; nothing in the project changes; `notebook_unavailable` / `invalid_language` (400), `not_found` (404), `file_exists` (409), `no_steps` / `code_failed` (422) |
+| `POST /api/scripts` · `GET` / `DELETE /api/scripts/{id}` | write `{name, language, code, dataset_id?, folder?, overwrite?}` as `<name><ext>` in the project's `scripts/` (listed) or exported (`file_exists` 409 unless `overwrite`; response adds `written`) · read a project script `{script, code}` · take it out of the list (file kept); `script_not_found` (404) |
+| `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |
+| `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
+| `POST /api/project/active-module` | remember the module last used `{module_id}` (UI state, not marked as a change; `invalid_module` 400) |
+| `GET /api/docs` | OpenAPI UI |
+
+Errors are `{"detail": {"code", "message", "path"}}`; the frontend translates `code` (`errors.<code>`).
+
+## Local-only protections
+
+The server binds to `127.0.0.1`, accepts only loopback `Host` headers (blocks DNS rebinding) and requires
+the `X-Databroom-Client: 1` header on writes (other origins cannot send it without a CORS preflight, and no
+origin is allowed). The browser lists folder names and data-file names and sizes; it never returns file contents.
