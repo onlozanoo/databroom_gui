@@ -145,7 +145,7 @@ const cellText = (value: CellValue | undefined) => (value === null || value === 
 
 /** Preview column: the first rows of the target in the state chosen in the steps column. */
 function PreviewColumn({ target, at, onHide }: { target: CodeTarget; at: number | null; onHide: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const pipeline = target.kind === "pipeline" ? target.pipeline : null;
   const datasetPreview = useDatasetPreview(pipeline ? null : target.dataset.id, at);
   const pipelinePreview = usePipelinePreview(pipeline, target.dataset, at, PREVIEW_ROWS);
@@ -179,7 +179,7 @@ function PreviewColumn({ target, at, onHide }: { target: CodeTarget; at: number 
         <>
           <p className={styles.muted}>
             {t("modules.code.previewShape", {
-              rows: preview.data.total_rows.toLocaleString(),
+              rows: new Intl.NumberFormat(i18n.language).format(preview.data.total_rows),
               columns: preview.data.total_columns,
               shown: Math.min(PREVIEW_ROWS, preview.data.rows.length),
             })}

@@ -1,5 +1,5 @@
 import { EditorView } from "@codemirror/view";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -136,6 +136,13 @@ describe("Code module", () => {
     await user.click(screen.getByRole("button", { name: "Vista previa" }));
     expect(await screen.findByRole("table", { name: "Primeras filas de ventas" })).toBeInTheDocument();
     expect(localStorage.getItem("databroom.codePreview")).toBe("open");
+  });
+
+  it("writes the preview's row count in the app's language, not the computer's", async () => {
+    setup();
+    expect(await screen.findByText("12.480 filas · 2 columnas (primeras 2)")).toBeInTheDocument();
+    await act(() => i18n.changeLanguage("en"));
+    expect(await screen.findByText("12,480 rows · 2 columns (first 2)")).toBeInTheDocument();
   });
 });
 
