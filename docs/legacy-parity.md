@@ -5,13 +5,13 @@ each feature stands in Databroom GUI. It backed the v0.2.0 closing criterion ("r
 of Streamlit"), is kept up to date at each release and is the starting point of the full parity check, planned
 for v0.4.1 (moved from v0.4.0 by the user's decision of 2026-12-19 to release 0.4.0 early).
 
-Last reviewed: 2026-12-19, for GUI 0.4.0 (Core 0.9.0).
+Last reviewed: 2026-12-19, for GUI 0.4.1 in development (Core 0.9.1).
 
 Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on purpose
 
 ## Inventory
 
-| Legacy feature (Streamlit) | Databroom GUI 0.4.0 | Planned |
+| Legacy feature (Streamlit) | Databroom GUI 0.4.1 (in development) | Planned |
 |---|---|---|
 | Import CSV / TSV / TXT, Excel (sheet), JSON, Parquet | ✅ in-app file browser, linked or copied into the project | — |
 | Separator presets and custom separator; encoding (utf-8, latin-1, cp1252) | ✅ any single symbol or `\t`; same encodings; automatic = UTF-8 with Core's latin-1 fallback | — |
@@ -20,7 +20,7 @@ Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on p
 | Pickle with "I trust this file" | ❌ not offered yet (loading a pickle can run code) | v0.4.1, with a warning and an explicit "I trust this file" confirmation (user decision 2026-12-18) |
 | Engine choice on import (auto / pandas / polars) | ⚠️ always automatic (Core picks by file size); no control in the UI | preferences, v0.4.1 |
 | Current data: table with dtype in headers, rows, columns, engine | ✅ virtualized full table, dtype and missing count per column, status bar; since 0.3 range selection, keyboard, copy, direct cell editing and paste (recorded as reproducible `edit_cells` steps) and context menus | — |
-| Metrics: missing %, memory usage | ❌ | Profile, v0.4.1 |
+| Metrics: missing %, memory usage | ✅ since 0.4.1: **Perfil** tab, plus duplicate rows | — |
 | Operations: Clean All (with confirmation), promote headers, rename, reorder (drag), drop / keep columns, clean columns / rows, remove empty rows | ✅ all transform operations of the Core catalog through declarative modals with step preview (column order via an ordered list, no drag of columns) | — |
 | Join / concat with additional datasets | ✅ **Combinar** menu with the other datasets of the project; the input is frozen as a Parquet snapshot (SHA-256 checked), *Snapshots* panel with outdated warning, update (undoable) and removal | — |
 | Validation (validate, reconcile) and its results tab | ❌ | Data Validation module, 1.4.0 |
@@ -30,7 +30,7 @@ Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on p
 | History list and pipeline load / save | ✅ steps panel; pipelines saved in the project or exported, applied from the project or a file (all or nothing); pipelines that use snapshots carry them beside the file, with a warning (also for cell edits) | — |
 | Download cleaned data (CSV, Parquet) | ✅ written to a chosen folder as CSV, Excel, JSON or Parquet, current or viewed state | — |
 | Export code (Databroom, pandas, polars, R, T-SQL) | ✅ since 0.4: the **Código** module (same five languages, untranslatable steps listed, steps \| code \| preview with the chosen step's lines marked), editable, copied, saved as a project script or exported to another folder, exported as a Jupyter notebook, also for a saved pipeline applied to any dataset; project scripts run in their own process with a console and Cancel. It is a module of its own, not part of Data Cleaning (user decision 2026-12-18) | — |
-| Data info (ydata-profiling report) | ❌ | Profile v0.4.1; Data Profiling module 1.2.0 |
+| Data info (ydata-profiling report) | ⚠️ since 0.4.1 the **Perfil** and **Esquema** tabs give types, missing, distinct and most frequent values, minimum, maximum and mean, on all the rows; no distributions, correlations or outliers | Data Profiling module 1.2.0 |
 | Convert to Parquet / Parquet bridge notice | ❌ (snapshots of join / concat inputs are Parquet since 0.3) | cache, v0.4.1 |
 | "Learn" tab (guided demo of every operation) | ⛔ out of scope (user decision 2026-12-18); the operation modals keep their descriptions and parameter help from Core's guides | — |
 | Spanish / English | ✅ plus light / dark / system theme | — |
