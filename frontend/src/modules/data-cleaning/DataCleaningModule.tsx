@@ -7,6 +7,7 @@ import { ApiError } from "../../api/client";
 import { useActiveDataset, useDatasetIssue, useDatasetPreview, useRedo, useUndo } from "../../api/datasets";
 import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
+import { useSample } from "../../api/samples";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import { useWorkspaceDialogs } from "../../workspace/store";
@@ -16,6 +17,7 @@ import { BranchDialog } from "./BranchDialog";
 import { CLEANING_PANEL_ID, cleaningTabId, ModuleTabs, useCleaningTab } from "./ModuleTabs";
 import profileStyles from "./Profile.module.css";
 import { ProfileView, SchemaView } from "./ProfileViews";
+import { SampleNotice } from "./SampleNotice";
 import { useBranchDialog, useHistoryView, useStepEditor, useViewedStep } from "./history";
 import type { DatasetEntry, Operation, Step } from "../../api/types";
 import { OperationDialog } from "./OperationDialog";
@@ -77,6 +79,7 @@ export function DataCleaningModule() {
   const editing = useStepEditor((state) => state.editing);
   const closeEditor = useStepEditor((state) => state.close);
   const issue = useDatasetIssue(dataset);
+  const sample = useSample(dataset);
   const branching = useBranchDialog((state) => state.branching);
   const openBranch = useBranchDialog((state) => state.open);
   const closeBranch = useBranchDialog((state) => state.close);
@@ -128,10 +131,9 @@ export function DataCleaningModule() {
   // a failing step: no new step can go after it (the steps panel offers to fix it); from a state before it
   // (an earlier step being viewed) a step can still be inserted, replace the rest or start a new dataset
   const blocked = issue !== null && (viewed === null || viewed > issue.index);
-  const stepTitle = (step: Step) => operations.data?.find((item) => item.name === step.function)?.title ?? step.function;
-  const failingTitle = issue
-    ? (operations.data?.find((item) => item.name === issue.function)?.title ?? issue.function)
-    : "";
+  const operationTitle = (name: string) => operations.data?.find((item) => item.name === name)?.title ?? name;
+  const stepTitle = (step: Step) => operationTitle(step.function);
+  const failingTitle = issue ? operationTitle(issue.function) : "";
   const historyError = undo.error ?? redo.error;
   const openAction = (action: TableAction) => {
     const found = operations.data?.find((item) => item.name === action.operation);
@@ -182,6 +184,13 @@ export function DataCleaningModule() {
                   onSelect={() => show({ kind: "applyPipeline", datasetId: dataset.id })}
                 >
                   {t("modules.dataCleaning.importPipeline")}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={styles.menuItem}
+                  disabled={!ready}
+                  onSelect={() => show({ kind: "sample", datasetId: dataset.id })}
+                >
+                  {t("sample.menu")}
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
@@ -248,6 +257,7 @@ export function DataCleaningModule() {
       </div>
 
       <ModuleTabs />
+      <SampleNotice key={dataset.id} dataset={dataset} stepTitle={operationTitle} />
       {viewing && (
         <div className={styles.viewing} role="status">
           <span className={styles.viewingTitle}>
@@ -307,12 +317,12 @@ export function DataCleaningModule() {
             key={dataset.id}
             preview={preview.data}
             revision={preview.dataUpdatedAt}
-            editable={!viewing && issue === null}
+            editable={!viewing && issue === null && (sample?.editable ?? true)}
             onAction={blocked ? undefined : openAction}
           />
         )}
-        {ready && tab === "profile" && <ProfileView preview={preview.data} revision={preview.dataUpdatedAt} />}
-        {ready && tab === "schema" && <SchemaView preview={preview.data} revision={preview.dataUpdatedAt} />}
+        {ready && tab === "profile" && <ProfileView preview={preview.data} revision={preview.dataUpdatedAt} sample={sample} />}
+        {ready && tab === "schema" && <SchemaView preview={preview.data} revision={preview.dataUpdatedAt} sample={sample} />}
       </div>
 
       {editing && editing.datasetId === dataset.id && (

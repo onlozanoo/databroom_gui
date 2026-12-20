@@ -3,7 +3,7 @@ import { vi } from "vitest";
 import { OPERATIONS } from "./operations";
 import type {
   CodeLanguage, CodeLanguageId, RunInfo,
-  DatasetPreview, DatasetProfile, FolderListing, ProjectState, RecentProject, SnapshotStatus, StepIssue,
+  DatasetPreview, DatasetProfile, FolderListing, FullRun, ProjectState, RecentProject, RowCount, SnapshotStatus, StepIssue,
 } from "../api/types";
 
 type Steps = ProjectState["manifest"]["datasets"][0]["steps"];
@@ -104,6 +104,12 @@ interface FakeState {
   /** Operations of each project pipeline file (pipeline id -> functions); by default clean_columns, then
    *  remove_empty_rows as many times as the entry's step count asks. */
   pipelineSteps: Record<string, string[]>;
+  /** Rows per file path (12 480 by default). Samples are in ``project.samples``. */
+  rowCounts: Record<string, RowCount>;
+  /** What the steps of a sampled dataset give on every row, per dataset id. */
+  fullRuns: Record<string, FullRun>;
+  /** Processing every row waits for it. */
+  processing: Promise<void> | null;
 }
 
 /** In-memory stand-in for the FastAPI backend, installed as global fetch. */
@@ -135,6 +141,9 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     runs: [],
     trusted: {},
     pipelineSteps: {},
+    rowCounts: {},
+    fullRuns: {},
+    processing: null,
     ...initial,
   };
   const counts = (stacks: Record<string, Steps[]>) =>
@@ -150,8 +159,21 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     state.project = {
       ...state.project!, dirty: true, undo: counts(state.undo), redo: redoCounts(), issues: { ...state.issues },
       snapshots: { ...state.snapshots }, snapshot_undo: { ...state.snapshotUndo },
+      // the result on every row was of the steps before the change
+      samples: Object.fromEntries(
+        Object.entries(state.project!.samples ?? {}).map(([key, sample]) => [key, { ...sample, full: null }]),
+      ),
     };
     return json(state.project);
+  };
+  /** Run a sampled dataset on every row: its status with the result (null when it is not a sample). */
+  const processAll = (id: string) => {
+    const sample = state.project!.samples?.[id];
+    if (!sample) return null;
+    const full = state.fullRuns[id] ?? { rows: 5_000_000, columns: 2, source_rows: 5_000_000, issue: null };
+    const status = { ...sample, full };
+    state.project = { ...state.project!, samples: { ...state.project!.samples, [id]: status } };
+    return status;
   };
   /** Like the backend: a dataset id in join / concat becomes the alias of a snapshot of its current state. */
   const takeSnapshots = (datasetId: string, kwargs: Record<string, unknown>) => {
@@ -197,9 +219,9 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/source-rows|\/sample|\/process-all|\/steps\/[^/]+(?:\/move)?)?$/,
       );
-      if (datasetRoute && manifest && !["import", "import-preview"].includes(datasetRoute[1])) {
+      if (datasetRoute && manifest && !["import", "import-preview", "count-rows"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
         const dataset = manifest.datasets.find((item) => item.id === id);
         if (!dataset) return fail("dataset_not_found", 404);
@@ -219,6 +241,25 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             return json({ ...preview, total_rows: total, at: Number(at), steps, issue: issue && issue.index < Number(at) ? issue : null });
           }
           return json({ ...preview, at: null, steps, issue });
+        }
+        if (route === "GET /source-rows") {
+          return json(state.rowCounts[manifest.sources[dataset.source!].path] ?? { rows: 12480, sample_rows: null });
+        }
+        if (route === "PUT /sample") {
+          const { [id]: _, ...others } = state.project!.samples ?? {};
+          if (body.rows) dataset.sample = { rows: body.rows, take: body.take };
+          else delete dataset.sample;
+          const samples = body.rows
+            ? { ...others, [id]: { rows: body.rows, take: body.take, editable: body.take === "first", full: null } }
+            : others;
+          state.previews[id] = { ...state.previews[id], total_rows: body.rows || 5_000_000 };
+          state.project = { ...state.project!, dirty: true, samples };
+          return json(state.project);
+        }
+        if (route === "POST /process-all") {
+          await state.processing;
+          processAll(id);
+          return json(state.project);
         }
         if (route === "GET /profile") {
           // like the backend: every row of the state asked for (an earlier one has 1 000 more rows per step)
@@ -249,7 +290,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           return json({
             dataset_id: id, at: at !== null && at < dataset.steps.length ? at : null, steps: dataset.steps.length,
             history_steps: ran.length, language, label: found.label, extension: found.extension, code, problems,
-            notes: [], issue: state.issues[id] ?? null, spans,
+            notes: [], issue: state.issues[id] ?? null, spans, sample: ran.length ? processAll(id) : null,
           });
         }
         if (route === "POST /notebook") {
@@ -305,6 +346,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             result_rows: sample, result_columns: preview.columns.length,
             columns: preview.columns.map((column) => ({ ...column, name: mapping[column.name] ?? column.name })),
             rows, at: body.at ?? null, mode: body.mode ?? "append",
+            dataset_sample: dataset.sample ?? null,
+            inputs_sampled: [body.kwargs.other, ...(body.kwargs.others ?? [])].some((key) => state.project!.samples?.[key]),
           };
           if (body.mode === "edit" || body.mode === "insert") {
             // the steps from ``at`` on; a mapping value "breaks" makes the next one fail
@@ -442,9 +485,19 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           if (state.written.includes(target) && !body.overwrite) {
             return json({ detail: { code: "file_exists", message: "exists", path: target } }, 409);
           }
+          const sample = processAll(id);
+          if (sample?.full.issue) {
+            const { index, message } = sample.full.issue;
+            return json({ detail: { code: "step_failing_full", message, path: null, details: {
+              dataset: dataset.name, step: index + 1, message, dataset_id: id, sample } } }, 409);
+          }
           if (!state.written.includes(target)) state.written.push(target);
           const preview = state.previews[id];
           const steps = dataset.steps.length;
+          if (sample) {
+            return json({ dataset_id: id, written: target, format: body.format, rows: sample.full.rows,
+              columns: sample.full.columns, at: null, steps, sample });
+          }
           const at = body.at ?? null;
           const viewing = at !== null && at < steps;
           const rows = preview.total_rows + (viewing ? (steps - at) * 1000 : 0);
@@ -643,6 +696,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             rows: Array.from({ length: 50 }, (_, i) => (split ? [i + 1, (i + 1) * 10.5] : [`${i + 1};${(i + 1) * 10.5}`])),
           });
         }
+        case "POST /api/datasets/count-rows":
+          return json(state.rowCounts[body.path] ?? { rows: 12480, sample_rows: null });
         case "POST /api/datasets/import": {
           const id = `ds_${manifest!.datasets.length + 1}`;
           const alias = `${body.name}_${id}`;
@@ -650,7 +705,12 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           manifest!.datasets.push({ id, name: body.name, source: alias, steps: [] });
           manifest!.ui.active_dataset = id;
           state.previews[id] = makePreview(id);
-          state.project = { ...state.project!, dirty: true };
+          const samples = { ...state.project!.samples };
+          if (body.sample?.rows) {
+            samples[id] = { ...body.sample, editable: body.sample.take === "first", full: null };
+            state.previews[id].total_rows = body.sample.rows;
+          }
+          state.project = { ...state.project!, dirty: true, samples };
           return json(state.project);
         }
         case "POST /api/pipelines": {

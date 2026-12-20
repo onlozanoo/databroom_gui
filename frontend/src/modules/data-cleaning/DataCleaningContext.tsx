@@ -22,6 +22,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useActiveDataset, useDatasetIssue, useStepChange, type StepChange } from "../../api/datasets";
+import { useSample } from "../../api/samples";
 import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import type { DatasetEntry, Operation, Step, StepIssue } from "../../api/types";
@@ -67,12 +68,14 @@ interface StepRowProps {
   operation: Operation | undefined;
   shown: number;
   issue: StepIssue | null;
+  /** The dataset works on a sample and this step fails on every row. */
+  fullIssue: StepIssue | null;
   busy: boolean;
   onChange: (change: StepChange) => void;
 }
 
 /** One step of the list: drag handle, the button that shows the state after it, and its actions menu. */
-function StepRow({ dataset, step, index, title, operation, shown, issue, busy, onChange }: StepRowProps) {
+function StepRow({ dataset, step, index, title, operation, shown, issue, fullIssue, busy, onChange }: StepRowProps) {
   const { t } = useTranslation();
   const show = useHistoryView((state) => state.show);
   const edit = useStepEditor((state) => state.edit);
@@ -83,6 +86,7 @@ function StepRow({ dataset, step, index, title, operation, shown, issue, busy, o
   const detail = step.function === "edit_cells" ? editCellsDetail(t, step) : stepDetail(step);
   const failing = issue?.index === index;
   const notRun = issue !== null && index > issue.index;
+  const failsOnAll = issue === null && fullIssue?.index === index;
   const editable = isEditable(step, operation) && !notRun;
   const base = { datasetId: dataset.id, stepId: step.id };
 
@@ -198,6 +202,12 @@ function StepRow({ dataset, step, index, title, operation, shown, issue, busy, o
           <span className={styles.issueLabel}>{t("steps.fails")}</span> {issue.message}
         </p>
       )}
+      {failsOnAll && (
+        <p className={styles.issueText}>
+          <AlertTriangle size={12} className={styles.issueIcon} aria-hidden="true" />
+          <span className={styles.issueLabel}>{t("steps.failsOnAll")}</span> {fullIssue.message}
+        </p>
+      )}
     </li>
   );
 }
@@ -221,6 +231,7 @@ export function DataCleaningContext() {
   const viewed = useViewedStep(dataset);
   const show = useHistoryView((state) => state.show);
   const issue = useDatasetIssue(dataset);
+  const fullIssue = useSample(dataset)?.full?.issue ?? null;
   const stepChange = useStepChange();
   // While a move is being sent, the list keeps the order it was dropped in
   const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
@@ -323,6 +334,7 @@ export function DataCleaningContext() {
                 operation={byName.get(step.function)}
                 shown={shown}
                 issue={pendingOrder ? null : issue}
+                fullIssue={pendingOrder ? null : fullIssue}
                 busy={busy}
                 onChange={run}
               />

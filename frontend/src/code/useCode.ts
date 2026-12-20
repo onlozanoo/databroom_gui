@@ -2,6 +2,7 @@ import { useCallback } from "react";
 
 import { useCodeLanguages, useGeneratedCode, usePipelineCode } from "../api/code";
 import { useProject } from "../api/projects";
+import { useSample } from "../api/samples";
 import type { CodeLanguage, DatasetEntry, GeneratedCode, PipelineEntry } from "../api/types";
 import { draftKey, pipelineKey, useCodeWorkspace, type CodeDraft } from "./store";
 
@@ -38,6 +39,8 @@ export interface DatasetCode {
   /** The generated code of the dataset state shown (``undefined`` while loading or after an error). */
   generated: GeneratedCode | undefined;
   error: unknown;
+  /** The dataset works on a sample: the code is generated with every row of its file, which takes longer. */
+  sampled: boolean;
   /** What the editor shows: the edited draft (current state only) or the generated code. */
   text: string;
   /** Edits are possible on the current state only; an earlier state is shown read-only. */
@@ -60,6 +63,7 @@ const withoutDate = (code: string) => code.replace(/^(#|--) Date: .*$/m, "");
 export function useCode(target: CodeTarget, viewed: number | null): DatasetCode {
   const language = useCodeWorkspace((state) => state.language);
   const languages = useCodeLanguages();
+  const sampled = useSample(target.dataset) !== null;
   const pipeline = target.kind === "pipeline" ? target.pipeline : null;
   const datasetQuery = useGeneratedCode(target.dataset, language, viewed, !pipeline);
   const pipelineQuery = usePipelineCode(pipeline, target.dataset, language, viewed, Boolean(pipeline));
@@ -91,6 +95,7 @@ export function useCode(target: CodeTarget, viewed: number | null): DatasetCode 
     languages: languages.data ?? [],
     generated,
     error: query.error,
+    sampled,
     text,
     editable,
     draft: shownDraft,

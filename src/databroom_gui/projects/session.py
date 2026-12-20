@@ -343,10 +343,18 @@ class ProjectSession:
         return self._count(file, file_type, ds.read_options(file_type, sep, sheet, encoding))
 
     def source_rows(self, dataset_id: str) -> Dict[str, Optional[int]]:
-        """:meth:`count_rows` of the source of a dataset."""
+        """:meth:`count_rows` of the source of a dataset. When only reading it whole tells and that was already
+        done for the dataset, it is known."""
         with self._lock:
-            file, file_type, options = self._source_file(ds.find(self._require(), dataset_id))
-        return self._count(file, file_type, options)
+            dataset = ds.find(self._require(), dataset_id)
+            file, file_type, options = self._source_file(dataset)
+            frame = self._frames.get(dataset_id)
+            loaded = None if frame is None or self._is_sample(dataset) else core_adapter.source_rows(frame)
+        counted = self._count(file, file_type, options)
+        if counted["rows"] is None and loaded is not None:
+            self._row_counts[self._count_key(file, options)] = loaded
+            counted = self._count(file, file_type, options)
+        return counted
 
     def _has_every_row(self, frame, sample: Optional[Dict[str, Any]], file: Path, options: Dict[str, Any]) -> bool:
         """Whether a sample turned out to be the whole file."""
@@ -391,6 +399,14 @@ class ProjectSession:
                 "types": [{"name": name, "sample": here[name], "full": there[name]}
                           for name in there if name in here and here[name] != there[name]]}
         return status
+
+    def _sample_now(self, dataset_id: str) -> Optional[Dict[str, Any]]:
+        """:meth:`_sample_status` for an answer that is not the project state (``None``: the dataset works on
+        every row, or is gone)."""
+        with self._lock:
+            dataset = next((item for item in (self.manifest or {}).get("datasets", []) if item["id"] == dataset_id),
+                           None)
+            return self._sample_status(dataset) if dataset is not None and self._is_sample(dataset) else None
 
     def set_sample(self, dataset_id: str, rows: Optional[int], take: str = "first") -> Dict[str, Any]:
         """Work on other rows of the source (``rows`` ``None``: on all of them) and run the steps on them. Asking
@@ -471,11 +487,12 @@ class ProjectSession:
             self._full_run(dataset_id)
         return self.state()
 
-    @staticmethod
-    def _full_error(name: str, issue: Dict[str, Any]) -> ProjectError:
-        return ProjectError("step_failing_full", f"Step {issue['index'] + 1} of '{name}' fails on the whole dataset: "
-                            f"{issue['message']}", status_code=409,
-                            details={"dataset": name, "step": issue["index"] + 1, "message": issue["message"]})
+    def _full_error(self, dataset: Dict[str, Any], issue: Dict[str, Any]) -> ProjectError:
+        return ProjectError("step_failing_full", f"Step {issue['index'] + 1} of '{dataset['name']}' fails on the whole "
+                            f"dataset: {issue['message']}", status_code=409,
+                            details={"dataset": dataset["name"], "step": issue["index"] + 1,
+                                     "message": issue["message"], "dataset_id": dataset["id"],
+                                     "sample": self._sample_now(dataset["id"])})
 
     def _whole_frame(self, dataset: Dict[str, Any]):
         """The current state on every row, to be frozen as the input of other datasets (lock held)."""
@@ -488,7 +505,7 @@ class ProjectSession:
         frame, run = self._process(self._full_inputs(dataset, dataset["steps"]))
         self._full_runs[dataset["id"]] = run
         if run["issue"] is not None:
-            raise self._full_error(dataset["name"], run["issue"])
+            raise self._full_error(dataset, run["issue"])
         return frame
 
     def _limit_memory(self) -> None:
@@ -1417,6 +1434,7 @@ class ProjectSession:
         data["spans"] = self._step_spans(dataset, at, data.get("spans"), data["history_steps"])
         data.update(self._shown(dataset, at))
         data["issue"] = issue
+        data["sample"] = self._sample_now(dataset_id)
         return data
 
     def _code_source(self, dataset_id: str, at: Optional[int]):
@@ -1743,12 +1761,12 @@ class ProjectSession:
                 if at is None:
                     self._remember_run(dataset_id, run)
                 if run["issue"] is not None:
-                    raise self._full_error(dataset["name"], run["issue"])
+                    raise self._full_error(dataset, run["issue"])
                 with self._lock:
                     self._require()
                     self._export_target(folder, name, fmt, overwrite)  # it may exist now
                 data.update(self._write_export(frame, target))
-        data.update({"format": fmt, "written": str(target)})
+        data.update({"format": fmt, "written": str(target), "sample": self._sample_now(dataset_id)})
         return data
 
     def _export_target(self, folder: str, name: str, fmt: str, overwrite: bool) -> Path:

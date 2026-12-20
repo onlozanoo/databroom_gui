@@ -1,5 +1,7 @@
 """States of the history in memory (0.4.1): the source is read once, and results do not depend on the limit."""
 
+import os
+
 import pytest
 
 from databroom_gui import config
@@ -30,6 +32,21 @@ def reads(monkeypatch):
 def limit(request, monkeypatch):
     monkeypatch.setenv("DATABROOM_GUI_STATE_MEMORY_MB", request.param)
     return float(request.param)
+
+
+@pytest.mark.parametrize("value, expected", [(None, "0"), ("50", "50")])
+def test_freed_memory_goes_back_to_the_system(monkeypatch, value, expected):
+    """Set when the app starts, unless the user chose a value."""
+    import uvicorn
+
+    from databroom_gui import cli
+
+    monkeypatch.setenv("MIMALLOC_PURGE_DELAY", value or "")
+    if value is None:
+        monkeypatch.delenv("MIMALLOC_PURGE_DELAY")
+    seen = []
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: seen.append(os.environ["MIMALLOC_PURGE_DELAY"]))
+    assert cli.main(["--no-browser"]) == 0 and seen == [expected]
 
 
 def load_file(api, tmp_path, name="sales"):

@@ -10,6 +10,8 @@ import type {
   DatasetProfile,
   ProjectState,
   RowWindow,
+  SampleStatus,
+  SampleTake,
   StepIssue,
   StepPreviewResult,
   StepTarget,
@@ -80,7 +82,7 @@ export function useDatasetProfile(preview: DatasetPreview, revision: number) {
   });
 }
 
-function useSettled<T>(value: T, delay: number): T {
+export function useSettled<T>(value: T, delay: number): T {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
     const timer = window.setTimeout(() => setSettled(value), delay);
@@ -215,6 +217,8 @@ export interface ImportVariables extends ImportOptions {
   path: string;
   copy: boolean;
   name?: string;
+  /** Rows to work on (``rows`` 0 = all); omitted = the backend decides from the size of the file. */
+  sample?: { rows: number; take: SampleTake };
 }
 
 /** Encodings offered for delimited text (Core reads UTF-8 and falls back to latin-1 by default). */
@@ -439,6 +443,7 @@ export interface ExportResult {
   columns: number;
   at: number | null;
   steps: number;
+  sample?: SampleStatus | null;
 }
 
 /** Writes the dataset's data to a file with Core. The project does not change (the file is not added to it). */

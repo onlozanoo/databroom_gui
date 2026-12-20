@@ -1,0 +1,288 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { FullRun, ProjectState, SampleStatus } from "../api/types";
+import { useCodeWorkspace } from "../code/store";
+import i18n from "../i18n";
+import { useCleaningTab } from "../modules/data-cleaning/ModuleTabs";
+import { useHistoryView } from "../modules/data-cleaning/history";
+import { installFakeApi, makePreview, makeProject, makeProjectWithDataset } from "../test/fakeApi";
+import { renderAt } from "../test/render";
+import { nearestStop, parseRows, readDraft, sliderStops, type SampleDraft } from "./sampleDraft";
+import { SampleRows } from "./SampleRows";
+import { useWorkspaceDialogs } from "./store";
+
+const TOTAL = 5_000_000;
+const FILE = "C:\\Data\\ventas.csv";
+const STEP = { id: "st_1", enabled: true, function: "clean_columns", args: [], kwargs: {} };
+
+beforeEach(async () => {
+  await i18n.changeLanguage("es");
+  useCleaningTab.setState({ tab: "data" });
+  useHistoryView.setState({ view: null });
+  useWorkspaceDialogs.setState({ dialog: null, importFolder: null, exportFolder: null });
+  useCodeWorkspace.setState(useCodeWorkspace.getInitialState(), true);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("rows written by hand", () => {
+  it("accepts whole numbers with or without thousands separators", () => {
+    for (const text of ["137500", "137.500", "137,500", "137 500", "137\u00a0500", "137\u202f500", " 137500 "]) {
+      expect(parseRows(text), text).toBe(137_500);
+    }
+    expect(parseRows("1.234.567")).toBe(1_234_567);
+    for (const text of ["", "abc", "1.5", "-5", "12.34", "1.234,567", "1e5", "137.50", "99999999999999999999"]) {
+      expect(parseRows(text), text).toBeNull();
+    }
+  });
+
+  it("means every row from the total on, or with the word for all", () => {
+    const read = (text: string, total: number | null = TOTAL) => readDraft({ text, take: "last" }, total, "Todas");
+    expect(read("4.999.999")).toEqual({ rows: 4_999_999, take: "last" });
+    for (const text of ["5.000.000", "9000000", "todas"]) expect(read(text)).toEqual({ rows: 0, take: "last" });
+    expect(read("0")).toBeNull();
+    expect(read("")).toBeNull();
+    expect(read("9000000", null)).toEqual({ rows: 9_000_000, take: "last" });
+  });
+
+  it("has slider stops under the total and finds the nearest one", () => {
+    const stops = sliderStops(TOTAL);
+    expect(stops).toEqual([10_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 2_500_000]);
+    expect(stops[nearestStop(137_500, stops)]).toBe(100_000);
+    expect(nearestStop(0, stops)).toBe(stops.length);
+    expect(sliderStops(12_480)).toEqual([100, 1_000, 10_000]);
+  });
+});
+
+describe("SampleRows", () => {
+  function Harness({ start, total = TOTAL }: { start: SampleDraft; total?: number | null }) {
+    const [value, setValue] = useState(start);
+    return <SampleRows total={total} value={value} onChange={setValue} />;
+  }
+  const setup = (text = "100.000", total: number | null = TOTAL) => {
+    render(<Harness start={{ text, take: "first" }} total={total} />);
+    return {
+      user: userEvent.setup(),
+      slider: screen.getByRole("slider", { name: "Número de filas (control deslizante)" }) as HTMLInputElement,
+      box: screen.getByRole("textbox", { name: "Número de filas" }) as HTMLInputElement,
+    };
+  };
+
+  it("moving the slider writes the number in the box, up to all the rows", () => {
+    const { slider, box } = setup();
+    expect(slider).toHaveValue("2");
+    expect(slider).toHaveAttribute("aria-valuetext", "100.000");
+    fireEvent.change(slider, { target: { value: "5" } });
+    expect(box).toHaveValue("1.000.000");
+    fireEvent.change(slider, { target: { value: "7" } });
+    expect(box).toHaveValue("5.000.000");
+    expect(slider).toHaveAttribute("aria-valuetext", "5.000.000");
+    expect(screen.getByText("Se cargan todas las filas del archivo.")).toBeInTheDocument();
+    for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled(); // it makes no difference
+  });
+
+  it("typing moves the slider to the nearest stop and keeps the number as typed", async () => {
+    const { user, slider, box } = setup();
+    await user.clear(box);
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Escribe un número entero de filas, 1 o más.")).toBeInTheDocument();
+    await user.type(box, "137500");
+    expect(box).toHaveValue("137500");
+    expect(box).toHaveAttribute("aria-invalid", "false");
+    expect(slider).toHaveValue("2");
+    await user.clear(box);
+    await user.type(box, "9000000");
+    expect(box).toHaveValue("9000000");
+    expect(slider).toHaveValue("7");
+  });
+
+  it("chooses the first, the last or random rows, and says what each one is", async () => {
+    const { user } = setup();
+    const group = screen.getByRole("radiogroup", { name: "Qué filas" });
+    expect(within(group).getByRole("radio", { name: "Primeras" })).toBeChecked();
+    await user.click(within(group).getByRole("radio", { name: "Al azar" }));
+    expect(screen.getByText(/Filas repartidas por todo el archivo/)).toBeInTheDocument();
+    await user.keyboard("{ArrowUp}");
+    expect(within(group).getByRole("radio", { name: "Últimas" })).toBeChecked();
+    expect(screen.getByText(/^Las últimas filas del archivo/)).toBeInTheDocument();
+    expect(screen.getByText("Exportar datos o código usa siempre todas las filas.")).toBeInTheDocument();
+  });
+
+  it("works without knowing the total", () => {
+    const { slider, box } = setup("10.000", null);
+    expect(screen.getByText("total desconocido")).toBeInTheDocument();
+    fireEvent.change(slider, { target: { value: slider.max } });
+    expect(box).toHaveValue("Todas");
+  });
+});
+
+describe("importing a large file", () => {
+  const open = async (rows: number | null, sample_rows: number | null) => {
+    const api = installFakeApi({ project: makeProject("Ventas"), rowCounts: { [FILE]: { rows, sample_rows } } });
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await user.click((await screen.findAllByRole("button", { name: "Importar datos" }))[0]);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(await within(dialog).findByRole("button", { name: /^Data/ }));
+    await user.click(await within(dialog).findByRole("button", { name: /ventas\.csv/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Siguiente" }));
+    const imported = () => api.calls.find((call) => call.url === "/api/datasets/import")?.body as Record<string, unknown>;
+    return { api, user, imported, settings: await screen.findByRole("dialog", { name: "Importar ventas.csv" }) };
+  };
+
+  it("suggests the sample of the backend and sends the rows chosen", async () => {
+    const { user, imported, settings } = await open(TOTAL, 100_000);
+    const box = await within(settings).findByRole("textbox", { name: "Número de filas" });
+    expect(box).toHaveValue("100.000");
+    expect(within(settings).getByText("de 5.000.000 filas")).toBeInTheDocument();
+    await user.clear(box);
+    expect(within(settings).getByRole("button", { name: "Importar" })).toBeDisabled();
+    await user.type(box, "137500");
+    await user.click(within(settings).getByRole("radio", { name: "Últimas" }));
+    await user.click(within(settings).getByRole("button", { name: "Importar" }));
+    await waitFor(() => expect(imported()).toMatchObject({ sample: { rows: 137_500, take: "last" } }));
+    expect(await screen.findByText("Muestra: últimas 137.500 de 5.000.000 filas")).toBeInTheDocument();
+  });
+
+  it("offers the rows of a file of some size, all of them by default", async () => {
+    const { user, imported, settings } = await open(400_000, null);
+    expect(await within(settings).findByRole("textbox", { name: "Número de filas" })).toHaveValue("400.000");
+    await user.click(within(settings).getByRole("button", { name: "Importar" }));
+    await waitFor(() => expect(imported()).toMatchObject({ sample: { rows: 0 } }));
+    expect(await screen.findByRole("columnheader", { name: /^amount/ })).toBeInTheDocument();
+    expect(screen.queryByText(/^Muestra:/)).not.toBeInTheDocument();
+  });
+
+  it.each([[12_480], [null]])("does not ask with %s rows", async (rows) => {
+    const { user, imported, settings } = await open(rows, null);
+    await waitFor(() => expect(within(settings).queryByText(/Contando/)).not.toBeInTheDocument());
+    expect(within(settings).queryByRole("slider")).not.toBeInTheDocument();
+    await user.click(within(settings).getByRole("button", { name: "Importar" }));
+    await waitFor(() => expect(imported()).toBeDefined());
+    expect(imported()).not.toHaveProperty("sample");
+  });
+});
+
+describe("a dataset that works on a sample", () => {
+  const FAILING: FullRun = {
+    rows: 4_000_000, columns: 2, source_rows: TOTAL,
+    issue: { index: 0, function: "clean_columns", message: "Unable to parse string 'n/d'" },
+  };
+  const setup = (sample: Partial<SampleStatus> = {}, extra: Parameters<typeof installFakeApi>[0] = {}, path = "/m/data-cleaning") => {
+    const status: SampleStatus = { rows: 100_000, take: "first", editable: true, full: null, ...sample };
+    const project: ProjectState = makeProjectWithDataset("Ventas", [{ ...STEP }]);
+    project.manifest.datasets[0].sample = { rows: status.rows, take: status.take };
+    project.samples = { ds_1: status };
+    const api = installFakeApi({
+      project, previews: { ds_1: { ...makePreview("ds_1"), total_rows: 100_000 } },
+      rowCounts: { [FILE]: { rows: TOTAL, sample_rows: 100_000 } }, ...extra,
+    });
+    renderAt(path);
+    return { api, user: userEvent.setup() };
+  };
+  const notice = () => screen.findByRole("region", { name: "Muestra del dataset" });
+
+  it.each([
+    ["first", "Muestra: primeras 100.000 de 5.000.000 filas", "Muestra: primeras 100.000 filas"],
+    ["last", "Muestra: últimas 100.000 de 5.000.000 filas", "Muestra: últimas 100.000 filas"],
+    ["random", "Muestra: 100.000 filas al azar de 5.000.000", "Muestra: 100.000 filas al azar"],
+  ] as const)("says which rows are shown (%s)", async (take, full, short) => {
+    const { user } = setup({ take, editable: take === "first" });
+    expect(await within(await notice()).findByText(full)).toBeInTheDocument();
+    expect(screen.getByTestId("sample")).toHaveTextContent(short);
+    await user.click(await screen.findByRole("tab", { name: "Perfil" }));
+    expect(await screen.findByText(new RegExp(`^Aproximado: calculado con 100.000 filas de la muestra`))).toHaveTextContent(
+      short.replace("Muestra: ", ""),
+    );
+    expect(await notice()).toBeInTheDocument();
+  });
+
+  it("processes every row and tells how the result differs", async () => {
+    let finish = () => {};
+    const { user } = setup({}, {
+      processing: new Promise<void>((resolve) => { finish = resolve; }),
+      fullRuns: { ds_1: {
+        rows: 4_200_000, columns: 3, source_rows: TOTAL, issue: null,
+        differences: { only_full: ["city_Leticia"], only_sample: [], types: [{ name: "amount", sample: "Int64", full: "String" }] },
+      } },
+    });
+    const region = await notice();
+    const button = within(region).getByRole("button", { name: "Procesar todo" });
+    await user.click(button);
+    expect(await within(region).findByText("Ejecutando los pasos con todas las filas del archivo…")).toBeInTheDocument();
+    expect(button).toBeDisabled();
+    expect(screen.getByRole("tab", { name: "Perfil" })).toBeEnabled(); // the rest goes on working
+    finish();
+    expect(
+      await within(region).findByText("Con las 5.000.000 filas del archivo: resultado de 4.200.000 filas · 3 columnas."),
+    ).toBeInTheDocument();
+    expect(within(region).getByText("Columnas que no aparecen en la muestra: city_Leticia.")).toBeInTheDocument();
+    expect(within(region).getByText("Cambian de tipo: amount (Int64 → String).")).toBeInTheDocument();
+    expect(button).toBeDisabled(); // it is up to date
+  });
+
+  it("marks the step that fails on every row, also after an export", async () => {
+    const { api, user } = setup({}, { fullRuns: { ds_1: FAILING } });
+    await notice();
+    await user.click(await screen.findByRole("button", { name: "Exportar" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Datos…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Exportar datos" });
+    expect(within(dialog).getByText(/^El dataset trabaja con una muestra \(primeras 100.000 filas\)/)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Exportar" })).toBeEnabled());
+    await user.click(within(dialog).getByRole("button", { name: "Exportar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "El paso 1 de «ventas» funciona en la muestra, pero falla con todas las filas: Unable to parse string 'n/d'.",
+    );
+    expect(api.written).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(within(await notice()).getByText(/^Con todas las filas falla el paso 1/)).toBeInTheDocument();
+    expect(screen.getByText("Falla con todas las filas:")).toBeInTheDocument(); // steps panel
+  });
+
+  it("does not say the sample works when the step fails there too", async () => {
+    setup({ full: FAILING }, { issues: { ds_1: { ...FAILING.issue!, message: "in the sample" } } });
+    expect(await screen.findByText(/^El paso 1 .* falla y se conserva$/)).toBeInTheDocument();
+    const region = await notice();
+    expect(within(region).queryByText(/En la muestra funciona/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Falla con todas las filas:")).not.toBeInTheDocument();
+  });
+
+  it("changes the sample", async () => {
+    const { api, user } = setup();
+    await user.click(within(await notice()).getByRole("button", { name: "Cambiar muestra…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Filas para trabajar" });
+    const box = await within(dialog).findByRole("textbox", { name: "Número de filas" });
+    expect(box).toHaveValue("100.000");
+    await user.clear(box);
+    await user.type(box, "250000");
+    await user.click(within(dialog).getByRole("radio", { name: "Al azar" }));
+    await user.click(within(dialog).getByRole("button", { name: "Aplicar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.calls.find((call) => call.method === "PUT")).toMatchObject({
+      url: "/api/datasets/ds_1/sample", body: { rows: 250_000, take: "random" },
+    });
+    expect(await within(await notice()).findByText("Muestra: 250.000 filas al azar de 5.000.000")).toBeInTheDocument();
+    expect(await screen.findByText("Filas: 250.000")).toBeInTheDocument(); // the table was loaded again
+  });
+
+  it("does not edit cells whose position differs in the whole dataset, and can load every row", async () => {
+    const { api, user } = setup({ take: "random", editable: false });
+    const region = await notice();
+    expect(within(region).getByText(/^Las celdas no se pueden editar/)).toBeInTheDocument();
+    expect(await screen.findByRole("grid")).toHaveAttribute("aria-readonly", "true");
+    await user.click(within(region).getByRole("button", { name: "Cargar todas las filas" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Muestra del dataset" })).not.toBeInTheDocument());
+    expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({ rows: 0, take: "first" });
+    await waitFor(() => expect(screen.getByRole("grid")).not.toHaveAttribute("aria-readonly"));
+  });
+
+  it("the code comes from every row and its table says it is a sample", async () => {
+    useCodeWorkspace.setState({ previewOpen: true });
+    setup({}, { fullRuns: { ds_1: { rows: 4_200_000, columns: 2, source_rows: TOTAL, issue: null } } }, "/m/code");
+    expect(await screen.findByText("Generado con todas las filas del archivo, no solo con la muestra.")).toBeInTheDocument();
+    expect(await screen.findByText("Tabla aproximada, de la muestra: primeras 100.000 filas.")).toBeInTheDocument();
+  });
+});

@@ -11,7 +11,8 @@ code of saved pipelines) and the module picker; see *Code module* below. Before 
 datasets with snapshots, project format v2). Published on PyPI (`pip install databroom-gui`).
 **In development — v0.4.1** (needs Core 0.9.1, not released yet): the v0.4.0 roadmap items left out when 0.4.0
 was released early (user decision 2026-12-19). Done: **Schema and basic Profile**, **states in memory with a
-limit** (see *States in memory*). Pending: session restore, custom operations, pickle import, the remaining preferences and the final parity check. Parity with the
+limit** (see *States in memory*), **samples of large files** (see *Samples of large files*). Pending: session
+restore, custom operations, pickle import, the remaining preferences and the final parity check. Parity with the
 legacy Streamlit GUI: [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -27,7 +28,7 @@ The planning documents (roadmap, design guide) live outside this repo in `../Bas
 GUI 0.4.x requires Core 0.9 (generated scripts that read the source like the GUI did, `CodeGenerator.step_spans`,
 `render_notebook`); the planning table allows `>=0.9,<1.0`, and the GUI keeps one Core minor line per GUI minor
 version, as before. The code features still detect what the installed Core offers. GUI 0.4.1 needs Core 0.9.1
-(`core.profiling.profile_data`): the dependency range moves to `>=0.9.1,<0.10` when both are released; until
+(`core.profiling.profile_data`, `Broom.at` / `rewind` / `limit_states`, `file_io.count_rows`, `nrows` with `take`): the dependency range moves to `>=0.9.1,<0.10` when both are released; until
 then use the sibling checkout of Core. GUI 0.3.x requires Core 0.8 (`history`, `check_steps`, `run_steps(start=, datasets=)`, `edit_cells`,
 `snapshots`), as in the planning table. GUI 0.2.x needs Core 0.7.1 (form metadata, `row_local`,
 `execution.run_steps` / `preview_step`); the planning table targeted Core 0.8 for GUI 0.2, but Core 0.8.0 was
@@ -112,8 +113,8 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   changes). *Perfil* gives rows, columns, missing cells, duplicate rows and memory, and per column its type,
   missing and distinct values, then minimum / maximum / mean of numbers (minimum / maximum of dates) or the five
   most frequent values of the rest. *Esquema* lists position, name, type, missing and distinct values. Figures
-  come from Core `profile_data` on **every** row, never on a sample (about 2 s per million rows with pandas,
-  less with polars), only while one of those two views is open, and again after each change. They are computed
+  come from Core `profile_data` on every row loaded, and say so when the dataset works on a sample of its file
+  (about 2 s per million rows with pandas, less with polars), only while one of those two views is open, and again after each change. They are computed
   outside the session lock, so the table keeps answering meanwhile.
 - **Grid selection and copy (0.3):** the table is an ARIA grid with one tab stop. Click a cell, Shift + click
   or drag for a rectangle; click a column header or a row number for whole columns / rows (Shift + click or
@@ -312,7 +313,23 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   states take at most 512 MB (`DATABROOM_GUI_STATE_MEMORY_MB`; `0` keeps none), besides its original data and
   its current state; over that the oldest are released, and computed again if they are needed (same result,
   slower). The other datasets keep only their original data and current state. Nothing is written to disk:
-  `.databroom/cache/` is not used yet.
+  `.databroom/cache/` is not used. `databroom-gui` starts with `MIMALLOC_PURGE_DELAY=0` (unless it is already
+  set), so polars and pyarrow give freed memory back to the system at once.
+- **Samples of large files (0.4.1):** a file with more than 1 000 000 rows opens with its first 100 000. The
+  import dialog (files over 100 000 rows) and *Importar → Filas para trabajar…* choose how many, with a slider or
+  by typing the number, and which: the first, the last or random ones, always in the order of the file. The
+  choice is kept in the manifest (`datasets[].sample`: `rows`, `take` and, for random rows, the `seed` that gives
+  the same ones again; without it the dataset loads every row, and GUI 0.4.0 ignores it). Every view says it
+  shows a sample, how many rows and which ones.
+  - *Every row* is used to export data, to generate code and notebooks (they depend on the data: types,
+    categories), for the snapshots of join / concat, and with **Procesar todo**, which reports the real size, the
+    columns that differ and the step that fails there, if any. It runs apart (the app goes on answering), one
+    dataset at a time, and keeps the result but not the data. The whole dataset has to fit in memory meanwhile.
+  - A step can work on the sample and fail on every row (a text further down in a numeric column): then an export
+    writes nothing and the step is marked.
+  - Cells are edited by position, so only where a sample's rows are at the same positions as in the whole dataset:
+    the first rows, with steps that work row by row (a filter; not a sort).
+  - Files whose rows cannot be counted without reading them whole (a JSON list) open whole.
 
 Environment overrides: `DATABROOM_GUI_STATE_MEMORY_MB` (above) and, useful for tests, `DATABROOM_GUI_CONFIG_DIR`
 and `DATABROOM_GUI_PROJECTS_DIR` (default `Documents/Databroom`).
@@ -323,17 +340,20 @@ and `DATABROOM_GUI_PROJECTS_DIR` (default `Documents/Databroom`).
 |---|---|
 | `GET /api/health` | status, GUI and Core versions, languages |
 | `GET /api/operations?lang=es` | Core operation registry (`OperationSpec.describe()`) plus translated `title`/`description` (Core guides), parameter `help` and `deprecated_by` |
-| `GET /api/project` | open project (path, temporary, dirty, summary, manifest, `undo` / `redo` counts per dataset, `issues`: failing step `{index, function, message, snapshot?}` or `null` per dataset already built, `snapshots`: per snapshot id `{used_by, origin_missing, outdated, file_missing, error}`, `snapshot_undo`: updates that can be undone) or `null` |
+| `GET /api/project` | open project (path, temporary, dirty, summary, manifest, `undo` / `redo` counts per dataset, `issues`: failing step `{index, function, message, snapshot?}` or `null` per dataset already built, `snapshots`: per snapshot id `{used_by, origin_missing, outdated, file_missing, error}`, `snapshot_undo`: updates that can be undone, `samples`: per dataset that works on a sample `{rows, take, editable, full}`, `full` = the result on every row with the current steps `{rows, columns, source_rows, issue, differences}` or `null`) or `null` |
 | `POST /api/projects` · `/api/projects/open` · `/api/projects/quick-session` | create / open / start (body may include `discard`) |
 | `PATCH /api/project` · `POST /api/project/save` · `/save-as` · `/close` | rename, save, save quick session as project, close |
 | `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
 | `GET /api/fs/folders?path=&files=true&kind=` | subfolders (projects flagged), with `files=true` its importable data files (`kind=data`, default) or pipeline files (`kind=pipeline`, `*.json`), roots, shortcuts |
 | `POST /api/datasets/import-preview` | the first 50 rows of a file `{path, sep?, sheet?, encoding?}` read by Core (nothing added): `columns`, `rows`, `shown_rows`, `limit`; delimited text adds `separator`, `detected_separator`, `encoding`; Excel adds `sheets`, `sheet` |
-| `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet, encoding}` to the open project |
+| `POST /api/datasets/count-rows` | `{path, sep?, sheet?, encoding?}` → `rows` of the file (`null`: only reading it whole would tell) and `sample_rows`, the sample it opens with unless told (`null`: whole) |
+| `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet, encoding, sample?: {rows, take: first \| last \| random}}` to the open project; `rows: 0` = all; without `sample` the app decides |
+| `GET /api/datasets/{id}/source-rows` · `PUT /api/datasets/{id}/sample` | rows of its source, like `count-rows` · `{rows, take}`: work on other rows of it (the steps run again; not undoable) |
+| `POST /api/datasets/{id}/process-all` | run the steps of a dataset that works on a sample on every row; the result is in `samples` of the project state. Exports and code do the same: `step_failing_full` (409, `details`: `dataset`, `step`, `message`, `sample`) when a step fails there; code and exports add `sample` |
 | `GET /api/datasets/{id}/preview?limit=200&at=` | first rows, full shape, column name / dtype / missing, engine, `issue` (failing step or `null`); `at=k` = the state after the first k steps (read-only) |
 | `GET /api/datasets/{id}/rows?offset=&limit=&at=` | a window of rows (`limit` ≤ 1000) of the current state (or of `at`), with the row count |
 | `GET /api/datasets/{id}/copy?offset=&limit=&columns=0,2&header=&at=` | a rectangle of the current state (or of `at`) as tab-separated text for the clipboard: `text`, `rows`, `columns`; at most 1 000 000 cells (`selection_too_large`, 413) |
-| `GET /api/datasets/{id}/profile?at=` | schema and statistics of the current state (or of the state after `at` steps), computed on all its rows: `rows`, `total_columns`, `missing`, `missing_percent`, `duplicate_rows`, `memory_bytes` and, per column, `dtype`, `category`, `missing`, `unique`, `min` / `max` / `mean` or `top` (five most frequent values, texts cut at 200 characters); `profile_failed` (422) |
+| `GET /api/datasets/{id}/profile?at=` | schema and statistics of the current state (or of the state after `at` steps), computed on all the rows loaded: `rows`, `total_columns`, `missing`, `missing_percent`, `duplicate_rows`, `memory_bytes` and, per column, `dtype`, `category`, `missing`, `unique`, `min` / `max` / `mean` or `top` (five most frequent values, texts cut at 200 characters); `profile_failed` (422) |
 | `POST /api/datasets/{id}/preview-step` | run `{function, args, kwargs}` on the first 1 000 rows without changing anything: result shape, columns, first 100 rows, `sampled` / `row_local` / `approximate`. With `mode: "edit", at: i` it runs on the state before step `i`, with `mode: "insert", at: i` on the state after `i` steps; both add `later` (Core `check_steps`: `ok` / `error` / `disabled` / `not_run` per step from `i`) |
 | `POST /api/datasets/{id}/steps` | run a Core operation `{function, args, kwargs, index?, replace?}` and record it at the end, or inserted at `index` (the steps after it run again); with `replace` the steps from `index` on are removed instead (one undoable change). In `dataset` / `datasets` parameters (`join`, `concat`) a dataset id of the project is replaced by the alias of a snapshot of its current state (also in `PUT …/steps/{step_id}`, `branch` and, without writing a snapshot, `preview-step`) |
 | `POST /api/datasets/{id}/edit-cells` | `{row, column, height?, width?, mode: edit \| paste \| clear, text?}` (positions): edit one cell, paste tab-separated text from the top-left cell (one value fills the selection) or empty the selection, as a Core `edit_cells` step on the current state (merged into a last step made in the table); errors `invalid_value` / `paste_out_of_bounds` (422) and `edit_too_large` (413) carry `details` |

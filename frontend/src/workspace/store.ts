@@ -10,6 +10,8 @@ export type WorkspaceDialog =
   | { kind: "applyPipeline"; datasetId: string; pipeline?: PipelineEntry }
   /** Export the dataset's data: its current state (``at`` null) or the state after ``at`` steps. */
   | { kind: "exportData"; datasetId: string; at: number | null }
+  /** Choose the rows of its file a dataset works on. */
+  | { kind: "sample"; datasetId: string }
   | null;
 
 interface WorkspaceDialogsState {

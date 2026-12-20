@@ -250,7 +250,7 @@ describe("Data Cleaning", () => {
     expect(within(result).getByRole("columnheader", { name: /^total/ })).toBeInTheDocument();
     expect(within(result).getAllByRole("row")).toHaveLength(101);
     expect(preview).toHaveTextContent("Resultado en la muestra: 1000 filas · 2 columnas");
-    expect(preview).toHaveTextContent("Aproximado: muestra de 1000 de 12.480 filas");
+    expect(preview).toHaveTextContent("Aproximado: primeras 1000 de 12.480 filas");
     expect(preview).toHaveTextContent("Se muestran las primeras 100 filas del resultado.");
     expect(preview).not.toHaveTextContent("depende de todas las filas");
 
@@ -321,7 +321,7 @@ describe("Data Cleaning", () => {
     await user.click(within(dialog).getByRole("checkbox", { name: "amount" }));
     const preview = within(dialog).getByRole("region", { name: "Vista previa" });
     expect(await within(preview).findByText(/depende de todas las filas/)).toBeInTheDocument();
-    expect(preview).toHaveTextContent("Aproximado: muestra de 1000 de 12.480 filas");
+    expect(preview).toHaveTextContent("Aproximado: primeras 1000 de 12.480 filas");
   });
 
   it("validates numbers, columns and booleans and sends only the values that differ from Core's defaults", async () => {

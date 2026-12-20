@@ -1,7 +1,9 @@
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { getJson, sendJson } from "./client";
+import { historyRevision } from "./datasets";
 import { datasetsKey, useProject, useProjectMutation } from "./projects";
+import { noteSample } from "./samples";
 import type {
   CodeLanguage, CodeLanguageId, DatasetEntry, DatasetPreview, GeneratedCode, PipelineEntry, ProjectState, ScriptEntry,
 } from "./types";
@@ -28,13 +30,17 @@ function codeRevision(dataset: DatasetEntry, project: ProjectState | null | unde
 export function useGeneratedCode(dataset: DatasetEntry | null, language: CodeLanguageId, at: number | null,
                                  enabled = true) {
   const project = useProject();
+  const queryClient = useQueryClient();
   const revision = dataset ? codeRevision(dataset, project.data) : "";
   return useQuery({
     queryKey: [...datasetsKey, dataset?.id ?? "none", "code", language, at ?? "current", revision] as const,
-    queryFn: () =>
-      getJson<GeneratedCode>(
+    queryFn: async () => {
+      const data = await getJson<GeneratedCode>(
         `/datasets/${encodeURIComponent(dataset!.id)}/code?language=${language}${at === null ? "" : `&at=${at}`}`,
-      ),
+      );
+      noteSample(queryClient, dataset!.id, historyRevision(dataset!), data.sample);
+      return data;
+    },
     enabled: Boolean(dataset) && enabled,
     staleTime: Infinity,
     placeholderData: keepPreviousData,
@@ -44,11 +50,12 @@ export function useGeneratedCode(dataset: DatasetEntry | null, language: CodeLan
 
 /**
  * Identity of what a pipeline's code depends on: the pipeline file as saved (its entry changes when it is saved
- * again), the dataset's source and the snapshots of the project.
+ * again), the dataset's source (and the rows of it in use) and the snapshots of the project.
  */
 function pipelineRevision(pipeline: PipelineEntry, dataset: DatasetEntry, project: ProjectState | null | undefined) {
   const snapshots = (project?.manifest.snapshots ?? []).map((entry) => [entry.alias, entry.sha256]);
-  return JSON.stringify([pipeline.path, pipeline.steps ?? null, pipeline.updated_at ?? null, dataset.source, snapshots]);
+  return JSON.stringify([pipeline.path, pipeline.steps ?? null, pipeline.updated_at ?? null, dataset.source,
+                         dataset.sample ?? null, snapshots]);
 }
 
 const pipelinesKey = ["pipelines"] as const;

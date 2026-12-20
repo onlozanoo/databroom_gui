@@ -58,6 +58,9 @@ export function CodeNotices({ code, viewed }: { code: DatasetCode; viewed: numbe
   if (viewed !== null && generated.history_steps > 0) {
     items.push({ key: "state", warn: false, text: t("code.readOnlyState", { k: viewed }) });
   }
+  if (code.sampled && generated.history_steps > 0) {
+    items.push({ key: "sample", warn: false, text: t("code.fromAllRows") });
+  }
   if (generated.issue && (viewed === null || generated.issue.index < viewed)) {
     items.push({ key: "issue", warn: true, text: t("code.issue", { n: generated.issue.index + 1 }) });
   }
@@ -111,7 +114,7 @@ export function CodeBody({ code, name, label, mark = null }: { code: DatasetCode
   if (!code.generated) {
     return (
       <p role="status" className={styles.state}>
-        <LoaderCircle size={14} aria-hidden="true" /> {t("code.loading")}
+        <LoaderCircle size={14} aria-hidden="true" /> {t(code.sampled ? "code.loadingAllRows" : "code.loading")}
       </p>
     );
   }

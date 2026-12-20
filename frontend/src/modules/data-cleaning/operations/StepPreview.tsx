@@ -7,6 +7,7 @@ import { useStepPreview } from "../../../api/datasets";
 import { useOperations } from "../../../api/queries";
 import type { CellValue, DatasetEntry, StepsCheck, StepTarget } from "../../../api/types";
 import { errorText } from "../../../i18n/errors";
+import { useSampleText } from "../../../workspace/sampleDraft";
 import styles from "./StepPreview.module.css";
 
 interface StepPreviewProps {
@@ -66,9 +67,12 @@ function Cell({ value }: { value: CellValue }) {
 export function StepPreview({ dataset, operation, kwargs, target, showLater = true }: StepPreviewProps) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
+  const describe = useSampleText();
   const preview = useStepPreview(dataset, operation, kwargs, target);
   const headingId = useId();
   const data = kwargs ? preview.data : undefined;
+  // what it ran on is not every row: the first ones of the dataset, or a dataset that works on a sample
+  const part = Boolean(data && (data.sampled || data.dataset_sample));
   const updating = Boolean(kwargs) && (preview.settling || preview.isFetching);
   const count = (key: "rows" | "columns", total: number) =>
     t(`operations.preview.${key}`, { count: total, total: number.format(total) });
@@ -94,7 +98,7 @@ export function StepPreview({ dataset, operation, kwargs, target, showLater = tr
       {data && (
         <div className={updating ? styles.stale : undefined}>
           <p className={styles.summary}>
-            {t(data.sampled ? "operations.preview.sampleResult" : "operations.preview.result", {
+            {t(part ? "operations.preview.sampleResult" : "operations.preview.result", {
               rows: count("rows", data.result_rows),
               columns: count("columns", data.result_columns),
             })}
@@ -128,18 +132,22 @@ export function StepPreview({ dataset, operation, kwargs, target, showLater = tr
           ) : (
             <p className={styles.empty}>{t("operations.preview.empty")}</p>
           )}
-          <p className={data.sampled ? styles.approximate : styles.exact}>
+          <p className={part ? styles.approximate : styles.exact}>
             {data.sampled
               ? t("operations.preview.sampled", {
                   sample: number.format(data.sample_rows),
                   total: number.format(data.total_rows),
                 })
-              : t("operations.preview.complete", { total: number.format(data.total_rows) })}
+              : data.dataset_sample
+                ? t("operations.preview.wholeSample", { total: number.format(data.total_rows) })
+                : t("operations.preview.complete", { total: number.format(data.total_rows) })}
+            {data.dataset_sample && ` · ${t("operations.preview.ofSample", { sample: describe(data.dataset_sample) })}`}
           </p>
           {data.result_rows > data.rows.length && data.rows.length > 0 && (
             <p className={styles.limit}>{t("operations.preview.shown", { shown: number.format(data.rows.length) })}</p>
           )}
-          {data.sampled && !data.row_local && <p className={styles.notice}>{t("operations.preview.global")}</p>}
+          {part && !data.row_local && <p className={styles.notice}>{t("operations.preview.global")}</p>}
+          {data.inputs_sampled && <p className={styles.notice}>{t("operations.preview.inputSampled")}</p>}
           {showLater && data.later && data.at !== null && data.at !== undefined && <LaterSteps later={data.later} at={data.at} />}
         </div>
       )}

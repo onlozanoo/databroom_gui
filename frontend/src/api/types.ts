@@ -124,6 +124,8 @@ export interface DatasetEntry {
   name: string;
   source?: string | null;
   steps: Step[];
+  /** Work on these rows of the source (absent: on all of them). */
+  sample?: { rows: number; take: SampleTake; seed?: number };
 }
 
 export type CellValue = string | number | boolean | null;
@@ -238,6 +240,10 @@ export interface StepPreviewResult {
   mode?: StepTarget["mode"];
   /** Editing or inserting: how the steps from ``at`` on behave with the change (on the same sample). */
   later?: StepsCheck;
+  /** The dataset works on these rows of its source (``total_rows`` comes from them), not on all of them. */
+  dataset_sample?: { rows: number; take: SampleTake } | null;
+  /** A dataset it is combined with works on a sample (applying the step uses all its rows). */
+  inputs_sampled?: boolean;
 }
 
 /** Where a step goes: a new last step, new parameters for the step at ``at``, or a new step at ``at``. */
@@ -249,6 +255,40 @@ export interface RowWindow {
   total_rows: number;
   offset: number;
   rows: CellValue[][];
+}
+
+/** Which rows of a file a dataset works on when it does not load them all. */
+export type SampleTake = "first" | "last" | "random";
+
+/** Rows of a file; null when only reading it whole would tell. ``sample_rows``: the sample suggested (null: none). */
+export interface RowCount {
+  rows: number | null;
+  sample_rows: number | null;
+}
+
+/** What a dataset's steps gave on every row of its source. */
+export interface FullRun {
+  rows: number;
+  columns: number;
+  source_rows: number;
+  /** The step that fails there; ``rows`` and ``columns`` are then those of the state before it. */
+  issue: StepIssue | null;
+  /** How its columns differ from the sample's. */
+  differences?: {
+    only_full: string[];
+    only_sample: string[];
+    types: { name: string; sample: string; full: string }[];
+  };
+}
+
+/** A dataset that works on some rows of its source. */
+export interface SampleStatus {
+  rows: number;
+  take: SampleTake;
+  /** Its rows are at the same positions as in the whole dataset, so its cells can be edited. */
+  editable: boolean;
+  /** Null: not computed since the steps changed. */
+  full: FullRun | null;
 }
 
 export interface ProjectState {
@@ -267,6 +307,8 @@ export interface ProjectState {
   snapshots?: Record<string, SnapshotStatus>;
   /** Updates of a snapshot that can be undone, per snapshot id (until the project is closed). */
   snapshot_undo?: Record<string, number>;
+  /** Datasets that work on a sample, per dataset id. */
+  samples?: Record<string, SampleStatus>;
 }
 
 export interface RecentProject {
@@ -399,6 +441,8 @@ export interface GeneratedCode {
   /** Code of a project pipeline applied to the dataset's source (GET /pipelines/{id}/code): its id and steps. */
   pipeline_id?: string;
   pipeline_steps?: PipelineStep[];
+  /** The dataset works on a sample: the code was still generated with every row (see ``SampleStatus.full``). */
+  sample?: SampleStatus | null;
 }
 
 /** A step of a pipeline file (every step of a pipeline runs). */

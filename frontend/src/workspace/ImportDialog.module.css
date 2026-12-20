@@ -1,7 +1,7 @@
 /* Import dialog, second step (DESIGN_GUIDE section 7): read options on the left, preview on the right. */
 .layout {
   display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
   gap: var(--space-6);
   min-height: 360px;
 }
@@ -12,6 +12,10 @@
 
 .short {
   width: 80px;
+}
+
+.counting {
+  margin-bottom: var(--space-4);
 }
 
 .back {

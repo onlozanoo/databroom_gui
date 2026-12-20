@@ -4,7 +4,9 @@ import { useTranslation } from "react-i18next";
 import { useActiveDataset, useDatasetPreview } from "../api/datasets";
 import { useHealth } from "../api/queries";
 import { useRuns } from "../api/runs";
+import { useSample } from "../api/samples";
 import { useViewedStep } from "../modules/data-cleaning/history";
+import { useSampleText } from "../workspace/sampleDraft";
 import styles from "./StatusBar.module.css";
 
 export function StatusBar() {
@@ -12,6 +14,8 @@ export function StatusBar() {
   const health = useHealth();
   const dataset = useActiveDataset();
   const preview = useDatasetPreview(dataset?.id, useViewedStep(dataset));
+  const sample = useSample(dataset);
+  const describe = useSampleText();
   const none = t("status.none");
   const data = preview.data?.dataset_id === dataset?.id ? preview.data : undefined;
   const number = new Intl.NumberFormat(i18n.language);
@@ -46,6 +50,11 @@ export function StatusBar() {
       <span className={styles.item}>
         {t("status.rows")}: {data ? number.format(data.total_rows) : none}
       </span>
+      {sample && (
+        <span className={styles.item} data-testid="sample">
+          {t("sample.title", { sample: describe(sample) })}
+        </span>
+      )}
       <span className={styles.item}>
         {t("status.columns")}: {data ? number.format(data.total_columns) : none}
       </span>

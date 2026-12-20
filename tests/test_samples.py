@@ -105,6 +105,10 @@ def test_a_file_whose_rows_are_not_known_opens_whole(api, tmp_path, monkeypatch)
     assert ok(api.post("/api/datasets/count-rows", json={"path": str(path)})) == {"rows": None, "sample_rows": None}
     state = ok(api.post("/api/datasets/import", json={"path": str(path)}))
     assert state["samples"] == {} and "sample" not in state["manifest"]["datasets"][0]
+    dataset_id = state["manifest"]["ui"]["active_dataset"]
+    assert ok(api.get(f"/api/datasets/{dataset_id}/source-rows"))["rows"] == 50  # it was read whole
+    ok(api.put(f"/api/datasets/{dataset_id}/sample", json={"rows": 10}))
+    assert ok(api.get(f"/api/datasets/{dataset_id}/source-rows"))["rows"] == 50
 
 
 @pytest.mark.parametrize("take, expected", [("first", list(range(137))), ("last", list(range(ROWS - 137, ROWS)))])
@@ -200,7 +204,8 @@ def results(api, tmp_path, source, name, rows, take):
             found[f"code {language} {at}"] = written(body)
     ok(api.post(f"/api/datasets/{dataset_id}/notebook",
                 json={"language": "pandas", "name": "nb", "folder": str(out)}))
-    found["notebook"] = [cell["source"] for cell in json.loads((out / "nb.ipynb").read_text("utf-8"))["cells"]]
+    cells = json.loads((out / "nb.ipynb").read_text("utf-8"))["cells"]
+    found["notebook"] = [re.sub(r"on \d{4}-[\d-]+ [\d:]+", "", "".join(cell["source"])) for cell in cells]
     state = ok(api.post("/api/pipelines", json={"dataset_id": dataset_id, "name": "p", "overwrite": True}))
     pipeline_id = state["manifest"]["pipelines"][0]["id"]
     for at in (None, 3):
@@ -283,13 +288,16 @@ def test_a_step_that_fails_on_every_row_writes_nothing(api, tmp_path, source):
     (out / "kept.csv").write_text("before", encoding="utf-8")
     answer = export(api, dataset_id, out, "kept", overwrite=True)
     assert error(answer) == (409, "step_failing_full")
-    assert answer.json()["detail"]["details"]["step"] == 2
+    details = answer.json()["detail"]["details"]
+    assert details["step"] == 2 and details["dataset_id"] == dataset_id
+    assert details["sample"]["full"]["issue"]["index"] == 1
     assert [path.name for path in out.iterdir()] == ["kept.csv"]
     assert (out / "kept.csv").read_text("utf-8") == "before"
     state = ok(api.get("/api/project"))
     assert state["samples"][dataset_id]["full"]["issue"]["index"] == 1
     assert state["issues"][dataset_id] is None  # the sample itself is fine
     body = ok(api.get(f"/api/datasets/{dataset_id}/code", params={"language": "pandas"}))
+    assert body["sample"]["full"]["issue"] == body["issue"]
     assert body["issue"]["index"] == 1 and "double" not in body["code"] and "Amount" in body["code"]
     assert ok(export(api, dataset_id, out, "before_it", at=1))["rows"] > SAMPLE
     other, _ = import_file(api, source, 0)

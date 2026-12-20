@@ -24,6 +24,7 @@ import { useActiveDataset, useDatasetIssue, useDatasetPreview } from "../../api/
 import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import { useCancelRun, useRun, useRunScript, useRuns } from "../../api/runs";
+import { useSample } from "../../api/samples";
 import type { CellValue, DatasetEntry, GeneratedCode, PipelineEntry, StepIssue } from "../../api/types";
 import codeStyles from "../../code/Code.module.css";
 import { CodeBody, CodeNotices, LanguageSelect, useCopy } from "../../code/parts";
@@ -34,6 +35,7 @@ import { targetKey, targetName, useCode, useCodeTarget, type CodeTarget } from "
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import { CodeEditor } from "../../ui/CodeEditor";
+import { useSampleText } from "../../workspace/sampleDraft";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./CodeModule.module.css";
 
@@ -114,7 +116,9 @@ function StepsColumn({ items, sourceLabel, issue, at, onSelect, loading = false 
 function DatasetSteps({ dataset, at, onSelect }: { dataset: DatasetEntry; at: number | null;
                                                    onSelect: (at: number | null) => void }) {
   const { t } = useTranslation();
-  const issue = useDatasetIssue(dataset);
+  const here = useDatasetIssue(dataset);
+  const everyRow = useSample(dataset)?.full?.issue ?? null; // the code is generated with every row
+  const issue = here ?? everyRow;
   const items = dataset.steps.map((step) => ({ key: step.id, function: step.function, enabled: step.enabled }));
   return <StepsColumn items={items} sourceLabel={t("modules.code.source")} issue={issue} at={at} onSelect={onSelect} />;
 }
@@ -150,6 +154,8 @@ function PreviewColumn({ target, at, onHide }: { target: CodeTarget; at: number 
   const datasetPreview = useDatasetPreview(pipeline ? null : target.dataset.id, at);
   const pipelinePreview = usePipelinePreview(pipeline, target.dataset, at, PREVIEW_ROWS);
   const preview = pipeline ? pipelinePreview : datasetPreview;
+  const sample = useSample(target.dataset);
+  const describe = useSampleText();
   const ready =
     preview.isSuccess && preview.data.dataset_id === target.dataset.id && (preview.data.at ?? null) === at &&
     (preview.data.pipeline_id ?? null) === (pipeline?.id ?? null);
@@ -184,6 +190,7 @@ function PreviewColumn({ target, at, onHide }: { target: CodeTarget; at: number 
               shown: Math.min(PREVIEW_ROWS, preview.data.rows.length),
             })}
           </p>
+          {sample && <p className={styles.muted}>{t("modules.code.previewSample", { sample: describe(sample) })}</p>}
           <div className={styles.previewTable}>
             <table aria-label={t("modules.code.previewTable", { dataset: targetName(target) })}>
               <thead>

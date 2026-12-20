@@ -1,6 +1,7 @@
 """``databroom-gui`` entry point: starts the local server and opens the browser."""
 
 import argparse
+import os
 import threading
 import webbrowser
 from typing import List, Optional
@@ -19,6 +20,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    # polars and pyarrow (mimalloc) give freed memory back to the system at once instead of keeping it: after
+    # processing a whole dataset the app would go on taking its size. It has to be set before they are imported
+    os.environ.setdefault("MIMALLOC_PURGE_DELAY", "0")
 
     import uvicorn
 

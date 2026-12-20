@@ -1,0 +1,101 @@
+/* Rows to work on (GUI 0.4.1): slider and number box side by side, then which rows. */
+.block {
+  min-width: 0;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: none;
+}
+
+.block legend {
+  padding: 0;
+}
+
+.amount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.slider {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.slider:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-cell);
+}
+
+.box {
+  width: 100%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.box[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+/* Ends of the slider under it; the total under the box */
+.scale {
+  display: grid;
+  grid-template-columns: auto 1fr 112px;
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.scale > :nth-child(2) {
+  text-align: right;
+}
+
+.total {
+  text-align: right;
+}
+
+.message,
+.invalid {
+  margin: var(--space-1) 0 0;
+  min-height: 16px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.message {
+  color: var(--muted);
+}
+
+.invalid {
+  color: var(--error);
+}
+
+.takes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+.take {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.take input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.off {
+  color: var(--muted);
+  cursor: not-allowed;
+}

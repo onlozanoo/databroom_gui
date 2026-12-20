@@ -3,10 +3,11 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useDatasetProfile } from "../../api/datasets";
-import type { CellValue, ColumnProfile, DatasetPreview, DatasetProfile } from "../../api/types";
+import type { CellValue, ColumnProfile, DatasetPreview, DatasetProfile, SampleStatus } from "../../api/types";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import { formatPercent, formatSize } from "../../ui/format";
+import { useSampleText } from "../../workspace/sampleDraft";
 import { editText } from "./cellText";
 import styles from "./Profile.module.css";
 
@@ -14,6 +15,8 @@ interface ViewProps {
   preview: DatasetPreview;
   /** Identifies the state shown (the preview's fetch time), like the table's row windows. */
   revision: number;
+  /** The dataset works on these rows of its file: the figures are approximate. */
+  sample?: SampleStatus | null;
 }
 
 const NONE = "—";
@@ -49,10 +52,12 @@ function useFormats() {
   };
 }
 
-/** Asks for the profile of the state shown and says on how many rows it was computed (always all of them). */
-function WithProfile({ preview, revision, children }: ViewProps & { children: (profile: DatasetProfile) => ReactNode }) {
+/** Asks for the profile of the state shown and says on how many rows it was computed: all the rows loaded, which are
+ *  some of the file's in a dataset that works on a sample. */
+function WithProfile({ preview, revision, sample, children }: ViewProps & { children: (profile: DatasetProfile) => ReactNode }) {
   const { t } = useTranslation();
   const format = useFormats();
+  const describe = useSampleText();
   const profile = useDatasetProfile(preview, revision);
   if (profile.isError) {
     return (
@@ -76,7 +81,11 @@ function WithProfile({ preview, revision, children }: ViewProps & { children: (p
   return (
     <>
       <p className={styles.basis}>
-        {t("profile.basis", { count: profile.data.rows, total: format.number(profile.data.rows) })}
+        {sample
+          ? t("profile.basisSample", {
+              count: profile.data.rows, total: format.number(profile.data.rows), sample: describe(sample),
+            })
+          : t("profile.basis", { count: profile.data.rows, total: format.number(profile.data.rows) })}
       </p>
       {children(profile.data)}
     </>
