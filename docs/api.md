@@ -12,7 +12,7 @@ automate a cleaning, use [Databroom Core](https://github.com/onlozanoo/databroom
 | `GET /api/projects/recovery` · `POST /api/projects/recovery/discard` | projects and quick sessions with unsaved changes to recover `{path, name, temporary, saved_at, outdated, readable, datasets, bytes}` · delete those of `{path}` (a quick session whole) and return what is left; `project_in_use` (409) |
 | `PATCH /api/project` · `POST /api/project/save` · `/save-as` · `/close` | rename, save, save quick session as project, close |
 | `GET /api/projects/recent` · `POST /api/projects/recent/remove` | recent projects |
-| `GET /api/fs/folders?path=&files=true&kind=` | subfolders (projects flagged), with `files=true` its importable data files (`kind=data`, default) or pipeline files (`kind=pipeline`, `*.json`), roots, shortcuts |
+| `GET /api/fs/folders?path=&files=true&kind=` | subfolders (projects flagged), with `files=true` its importable data files (`kind=data`, default), pipeline files (`kind=pipeline`, `*.json`) or Python files (`kind=function`, `*.py`), roots, shortcuts |
 | `POST /api/datasets/import-preview` | the first 50 rows of a file `{path, sep?, sheet?, encoding?}` read by Core (nothing added): `columns`, `rows`, `shown_rows`, `limit`; delimited text adds `separator`, `detected_separator`, `encoding`; Excel adds `sheets`, `sheet` |
 | `POST /api/datasets/count-rows` | `{path, sep?, sheet?, encoding?}` → `rows` of the file (`null`: only reading it whole would tell) and `sample_rows`, the sample it opens with unless told (`null`: whole) |
 | `POST /api/datasets/import` | add a file `{path, copy, name, sep, sheet, encoding, sample?: {rows, take: first \| last \| random, seed?}}` to the open project; `rows: 0` = all; without `sample` the app decides; the same `seed` (0 to 2⁵³ − 1) gives the same random rows, without it they get a new one |
@@ -43,12 +43,23 @@ automate a cleaning, use [Databroom Core](https://github.com/onlozanoo/databroom
 | `POST /api/pipelines/{id}/notebook` | that code as a Jupyter notebook `{dataset_id, language, name, at?, folder?, overwrite?}` → `{written}`, like `POST /datasets/{id}/notebook` |
 | `POST /api/datasets/{id}/notebook` | write `{language, name, at?, folder?, overwrite?}` as a Jupyter notebook `<name>.ipynb` in the project's `scripts/` (not listed) or exported to `folder` → `{written}`; nothing in the project changes; `notebook_unavailable` / `invalid_language` (400), `not_found` (404), `file_exists` (409), `no_steps` / `code_failed` (422) |
 | `POST /api/scripts` · `GET` / `DELETE /api/scripts/{id}` | write `{name, language, code, dataset_id?, folder?, overwrite?}` as `<name><ext>` in the project's `scripts/` (listed) or exported (`file_exists` 409 unless `overwrite`; response adds `written`) · read a project script `{script, code}` · take it out of the list (file kept); `script_not_found` (404) |
+| `GET /api/custom` | the user's own operations: `project` and `library` (each with its form like `GET /operations`, plus `scope`, `path`, `engine`, `source`, `sha256`, `trusted`, `error` `{code, message, line}`; the project's add `library`: `same`, `different` or null) and `steps` `{step_id: {name, title, sha256, trusted, outdated}}` |
+| `POST /api/custom/read` · `/try` | the form of a function from its text `{source}` → `{operation, error}`, without running it · run it on the first 1,000 rows of a dataset `{source, params, dataset_id, base_sha256?}` → `{result, error, output, stable, elapsed, sample_rows, total_rows, engine, data_engine}` |
+| `POST /api/custom` · `/import` · `DELETE /api/custom/{scope}/{name}` | save `{source, scope, base_sha256?, overwrite?}` (`base_sha256`: the version it was opened from; without it the function is new) · copy a `.py` file `{path, scope, overwrite?}` · take it out of the project (file kept) or delete it from the library; `file_exists` (409), `invalid_function` (422, `details.line`) |
+| `POST /api/custom/operations/{name}/copy` · `/update-steps` | copy between the project and the library `{to, overwrite?}` · give steps the project's version `{steps: [{dataset_id, step_id}]}` → project state, `updated`, `failed` |
+| `POST /api/custom/trust` | trust code on this computer after the user reviewed it `{sha256: [...]}` |
+| `GET /api/custom/runs` · `POST /api/custom/cancel` · `POST /api/datasets/{id}/retry` | functions running now `[{id, name, limit, elapsed}]` · stop one `{run_id}` · run again the steps of a dataset that were stopped |
 | `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `POST /api/project/active-module` | remember the module last used and its view `{module_id, view?}` (UI state, not marked as a change; `invalid_module` 400) |
 | `GET /api/docs` | OpenAPI UI |
 
-Errors are `{"detail": {"code", "message", "path"}}`; the frontend translates `code` (`errors.<code>`).
+Errors are `{"detail": {"code", "message", "path", "details"}}`; the frontend translates `code` (`errors.<code>`).
+
+Any request that needs to run a function of the user can answer `untrusted_code` (409, `details.functions`
+`[{name, source, sha256}]`: review it, `POST /api/custom/trust` and send the request again), `function_failed` (422,
+`details`: `reason`, `line`, `traceback`), `function_cancelled` or `function_timed_out` (409). The optional header
+`X-Databroom-Function-Limit` gives the seconds a function may take when the steps run.
 
 ## Local-only protections
 

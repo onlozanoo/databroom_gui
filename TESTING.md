@@ -206,6 +206,13 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     ofrece **Último proyecto → Continuar** y Data Cleaning se abre en ese dataset y esa pestaña.
 23. Dos ventanas (0.4.2): arranca otro backend en otro puerto con la misma configuración y abre el mismo proyecto. Al
     cambiar algo en la segunda, la barra superior dice *sin copia de recuperación*.
+24. Operación propia (0.4.2): en Código, **+** en la sección *Operaciones*. Cambia la plantilla y mira cómo cambia *Su
+    formulario*; **Probar** la ejecuta sobre 1.000 filas. Escribe un error a propósito: marca la línea. **Guardar en el
+    proyecto** y aplícala en Data Cleaning → **Mis operaciones**. Vuelve a Código, cámbiala y guarda: ofrece actualizar
+    el paso. Prueba también `while True: pass` y **Cancelar** (Probar se detiene sola a los 30 s).
+25. Código ajeno (0.4.2): guarda el proyecto, ciérralo y borra `trusted_functions.json` de la carpeta de configuración de
+    pruebas. Al abrirlo, la tabla llega hasta el paso anterior y ofrece **Revisar código**. Con **No ejecutar** no cambia
+    nada; al permitirlo, el paso se ejecuta.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.

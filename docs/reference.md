@@ -11,14 +11,15 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
 ```text
 <project>/
 ├── project.broom.json
-├── datasets/  pipelines/  scripts/  snapshots/
+├── datasets/  pipelines/  scripts/  snapshots/  operations/
 └── .databroom/                # working files: cache/ (regenerable), logs/, recovery.json (unsaved changes)
 ```
 
 - The manifest holds references and metadata, never data: `sources` (path, `storage`: `linked` by default or
   `copied` into `datasets/` with a project-relative path, file type, read options), `datasets` (each with a linear list of
   `steps` `{id, enabled, function, args, kwargs}`, validated with Core's pipeline v2 step format), `pipelines`
-  (Core pipeline v2 files), `scripts`, `snapshots`, `settings`, `ui`. Unknown keys are preserved.
+  (Core pipeline v2 files), `scripts`, `snapshots`, `operations` (the user's own, see *Own operations*), `settings`,
+  `ui`. Unknown keys are preserved.
 - **Format v2** adds snapshot entries `{id, alias, name, path, sha256, rows, columns, schema, origin:
   {dataset, name, state}, created_at, updated_at}` (see *Combine and snapshots*) and `"source": "grid"` on
   `edit_cells` steps made in the table. A version 1 manifest is migrated when it is opened (nothing else
@@ -42,7 +43,8 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   - A project open in two windows: the second one keeps no copy and does not touch the first one's, until the first
     one closes the project. The top bar says *no recovery copy* then, and also when the copy cannot be written (full
     disk, read-only folder); the work goes on in both cases.
-  - Edits in a script's editor (Code module) are not part of the copy until the script is saved.
+  - Edits in the editor of a script or of an own operation (Code module) are not part of the copy until they are saved.
+    The browser asks before closing the tab while there are some.
 - A **quick session** uses the same model in a folder of this computer (`%LOCALAPPDATA%\databroom\sessions`,
   `~/Library/Application Support/databroom/sessions`, `~/.local/state/databroom/sessions`) and becomes a project
   with **Save as project**. It is deleted when it is closed; one with unsaved changes when the app stops is kept, with
@@ -253,6 +255,43 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   - Verified: the pandas, polars and Databroom scripts of a history with a join through a snapshot, and of
     sources read with an encoding or from an Excel sheet, run on their own in a child process, give the same
     data as the app (`tests/test_code.py`); so do the cells of the exported notebooks run in order.
+- **Own operations (0.4.2):** a Python function of the user, used like an operation of the catalog.
+  - *The function:* one `.py` file with one function that receives the table and returns it. Its form (title,
+    description, fields, defaults, engine) is read from the text with Core's `databroom.core.custom`; **reading never
+    runs it**. The rules are in Core's `docs/custom-operations.md`.
+  - *Places:* the project's `operations/` folder (manifest `operations: [{id, name, kind, path, updated_at}]`) and the
+    personal library, the `operations/` folder of the user config folder. Using one of the library copies it to the
+    project, so the project stays complete on another computer. The copies are independent: the menu of each operation
+    (**⋯**) saves it to the library, or brings the library's version, asking before replacing a different one.
+  - *Writing it:* in the Code module, **+** or a click in the *Operations* section opens a tab: editor on the left; on
+    the right its fields and **Try**. Try runs it on the first 1,000 rows of the active dataset and shows the result,
+    what it printed, or the error with its line marked. It runs twice on the same rows, and warns when the results
+    differ (random numbers without a seed). Nothing in the project changes. In other modules the section only lists the
+    operations.
+  - *Using it:* **My operations** in Data Cleaning. One step `custom_function` with `kwargs: {name, source, params}`.
+    The preview is always marked as approximate, because the app cannot know whether the function depends on all the
+    rows. Data of the other engine is converted before and after, and the form says so.
+  - *Versions:* the step carries the code it ran, so editing or removing the operation never changes a result. A step
+    whose code is not the project's current one is marked *earlier version*. Saving an operation that steps already use
+    lists them, and the chosen ones are updated: one change per dataset, which undo reverts. A dataset where an updated
+    step fails does not change. Editing a step keeps its version unless **Use the project's version** is pressed.
+  - *Permission:* code runs only if this computer trusts its exact content (`trusted_functions.json` in the user config
+    folder: SHA-256, never in the project). What is written in the app's editor is trusted; an imported file, a
+    project, a pipeline or a file changed outside the app is not, and neither is an edit that starts from such code.
+    **Review code** shows it and requires the "I have read the code and I trust it" box. A project with code that is
+    not trusted opens with the steps before it.
+  - *Running:* always in a child process (`services/function_worker.py`), one per run, with one started in advance so
+    that previews do not wait. The result is read back by a restricted reader that only accepts tables and known data
+    types. **It is not a sandbox:** the code has the same permissions as the user.
+  - *Limits:* 30 seconds for the preview and Try; the time limit of scripts (10 minutes by default) when the steps run.
+    A preview is stopped as soon as its form changes, closes or is applied. Other changes wait meanwhile. The running function is shown with its time and a cancel button in the status bar and
+    in the dialog; a run that fails, is cancelled or takes too long leaves the dataset as it was. A project whose
+    function stops this way while opening shows the steps before it and **Run again**.
+  - *Code:* the Databroom, pandas and polars scripts include the function. R and SQL Server stop at that step and say
+    why.
+  - *Checks:* the function must return a table without repeated column names. A table with labels in its index (common
+    after `groupby`) is an error that suggests `reset_index()`, not a silent loss.
+  - A project with own operations opens in GUI 0.4.1 with the steps before them; saving it there keeps them.
 - **Choosing a module:** opening, creating or continuing a project (and a quick session) shows the window
   **Choose a module**: the module last used with the project is preselected (`manifest.ui.active_module`, saved
   as UI state, which does not mark the project as changed), arrow keys move the choice and Enter or a double

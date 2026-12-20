@@ -42,6 +42,7 @@
   - [Work with the history](#work-with-the-history)
   - [Large files](#large-files)
   - [Combine datasets](#combine-datasets)
+  - [Write your own operations](#write-your-own-operations)
   - [Reuse steps as pipelines](#reuse-steps-as-pipelines)
   - [Export data](#export-data)
   - [Get the code](#get-the-code)
@@ -141,7 +142,7 @@ A project is a folder with a `project.broom.json` file that stores **references 
 my-project/
 ├── project.broom.json      # sources, steps, settings
 ├── datasets/               # only the files you chose to copy in
-├── pipelines/  scripts/  snapshots/
+├── pipelines/  scripts/  snapshots/  operations/
 └── .databroom/             # logs and working files
 ```
 
@@ -257,6 +258,39 @@ The whole dataset has to fit in memory while it is processed.
 moment as a **snapshot** (a Parquet file in the project), so your result does not change when its source does. The
 **Snapshots** panel warns you when one is outdated and lets you update it, or undo the update.
 
+### Write your own operations
+
+When the catalog does not have what you need, write it as a Python function. In the **Code** module, press **+** in the
+**Operations** section on the left:
+
+```python
+"""Clean phone
+
+Keeps the digits and adds the prefix."""
+import pandas as pd
+from databroom.custom import Column
+
+
+def clean_phone(df: pd.DataFrame, column: Column, prefix: str = "+57") -> pd.DataFrame:
+    df[column] = prefix + df[column].astype(str).str.replace(r"\D", "", regex=True)
+    return df
+```
+
+- The **form** comes from the function: its title, its fields and which ones are optional.
+- **Try** runs it on up to 1,000 rows of the active dataset and shows the result, what it prints or the line that fails.
+  Nothing changes.
+- Once saved, it is in **My operations** of Data Cleaning. It works like any other: a form with a preview, one step in
+  the history, undo, and its code in the Databroom, pandas and polars scripts.
+- Write it for pandas or for polars. If the data uses the other engine, it is converted and the app says so.
+
+Operations are saved in the project, and in **your library** if you want them in every project. Steps keep the version
+they ran with: after you change an operation, the app lists the steps that use an earlier one and you choose which to
+update.
+
+Your functions run in a separate process, with a time limit and **Cancel**. Code that was not written on your computer
+[asks for your permission first](#-privacy-and-security). The types of field and the rules of a function are in Core's
+[custom operations](https://github.com/onlozanoo/databroom_core/blob/main/docs/custom-operations.md).
+
 ### Reuse steps as pipelines
 
 **Export → Steps as a pipeline…** saves your steps as a JSON file. Apply it to another dataset with
@@ -334,12 +368,12 @@ It also works the other way: a pipeline saved by the CLI or the Python API opens
 
 ## ⚙️ Configuration
 
-Language, theme and the time limit of scripts are in **Settings**. These environment variables are optional:
+Language, theme and the time limit of scripts and of your own operations are in **Settings**. These environment variables are optional:
 
 | Variable | Purpose | Default |
 |---|---|---|
 | `DATABROOM_GUI_PROJECTS_DIR` | Folder suggested for new projects | `Documents/Databroom` |
-| `DATABROOM_GUI_CONFIG_DIR` | Recent projects and trusted scripts of this computer | The user's configuration folder |
+| `DATABROOM_GUI_CONFIG_DIR` | Recent projects, your library of operations, and the scripts and code you trust | The user's configuration folder |
 | `DATABROOM_GUI_STATE_MEMORY_MB` | Memory for the earlier states of the active dataset (`0` keeps none) | `512` |
 | `DATABROOM_RSCRIPT` | Path to `Rscript`, if it is not found | Detected |
 
@@ -349,8 +383,11 @@ Language, theme and the time limit of scripts are in **Settings**. These environ
 
 - Everything runs on your computer: the server listens on `127.0.0.1` only, and there is no telemetry.
 - Other web pages cannot drive the app: it checks the host of each request and requires its own header on every write.
-- A script runs only after you confirm that you trust it. That trust is stored on your computer, not in the project, so
-  a project received from someone else carries none.
+- A script runs only after you confirm that you trust it. So does an operation written in Python that did not come from
+  the app's editor on your computer: the app shows its code and asks. That trust is stored on your computer, for that
+  exact code and never in the project, so a project received from someone else carries none.
+- Until you allow it, such a project opens with the steps before that code. Running in a separate process is **not a
+  cage**: code you allow can read, change or delete your files, like any program.
 
 The technical description is in [docs/api.md](docs/api.md#local-only-protections).
 
@@ -385,15 +422,16 @@ Browser (React + TypeScript)  ──►  FastAPI on 127.0.0.1  ──►  Databr
 src/databroom_gui/
 ├── cli.py                    # `databroom-gui`: starts the server and opens the browser
 ├── api/                      # JSON API under /api, host and header checks
-├── projects/                 # project file, session, datasets, snapshots, recent projects
+├── projects/                 # project file, session, datasets, snapshots, own operations, recent projects
 ├── services/core_adapter.py  # the only module that imports Databroom Core
-├── services/                 # file browser, script runner
+├── services/                 # file browser, script runner, process of the user's functions
 └── static/                   # compiled frontend (generated, shipped in the package)
 
 frontend/src/
 ├── shell/  home/  projects/  workspace/   # the frame shared by every module
 ├── modules/                  # data-cleaning/ and code/; modules never import each other
-├── code/  ui/  api/          # shared code service, components and API client
+├── code/  operations/        # shared code service, operation forms
+├── ui/  api/                 # components and API client
 ├── theme/                    # design tokens, light and dark themes
 └── i18n/                     # English and Spanish texts
 ```
