@@ -7,6 +7,7 @@ import type {
   CellValue,
   DatasetEntry,
   DatasetPreview,
+  DatasetProfile,
   ProjectState,
   RowWindow,
   StepIssue,
@@ -58,6 +59,23 @@ export function useDatasetPreview(datasetId: string | null | undefined, at: numb
     },
     enabled: Boolean(datasetId),
     staleTime: Infinity, // changes only through the mutations below, which refresh it
+    retry: false,
+  });
+}
+
+/**
+ * Schema and statistics of the state described by ``preview``, on all its rows (it can take seconds: it is
+ * only asked for while a view that needs it is open). ``revision`` identifies that state, as in
+ * ``useRowPages``, so the steps do not wait for it and figures of an older state are never shown.
+ */
+export function useDatasetProfile(preview: DatasetPreview, revision: number) {
+  const id = preview.dataset_id;
+  const at = preview.at ?? null;
+  return useQuery({
+    queryKey: [...datasetsKey, id, "profile", at ?? "current", revision] as const,
+    queryFn: () =>
+      getJson<DatasetProfile>(`/datasets/${encodeURIComponent(id)}/profile${at === null ? "" : `?at=${at}`}`),
+    staleTime: Infinity,
     retry: false,
   });
 }

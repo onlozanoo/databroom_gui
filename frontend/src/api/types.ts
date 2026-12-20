@@ -153,6 +153,38 @@ export interface DatasetPreview {
   pipeline_id?: string;
 }
 
+/** One column of ``DatasetProfile`` (Core ``ColumnProfile``). */
+export interface ColumnProfile {
+  name: string;
+  dtype: string;
+  category: "integer" | "float" | "boolean" | "datetime" | "text" | "category" | "mixed" | "other";
+  missing: number;
+  missing_percent: number;
+  /** Distinct values without the missing ones; null when they cannot be compared (lists). */
+  unique: number | null;
+  /** Numbers and dates (ISO text); whole numbers too large for JavaScript come as text. */
+  min: CellValue;
+  max: CellValue;
+  mean: CellValue;
+  /** Most frequent values of the columns that are neither numbers nor dates. */
+  top: { value: CellValue; count: number }[];
+}
+
+/** GET /api/datasets/{id}/profile: computed on every row of the state. */
+export interface DatasetProfile {
+  dataset_id: string;
+  at: number | null;
+  steps: number;
+  engine: "pandas" | "polars";
+  rows: number;
+  total_columns: number;
+  missing: number;
+  missing_percent: number;
+  duplicate_rows: number | null;
+  memory_bytes: number;
+  columns: ColumnProfile[];
+}
+
 /** A step of the history that fails when the history runs: it is kept, and the state before it is shown. */
 export interface StepIssue {
   /** 0-based position in the dataset's steps. */

@@ -3,7 +3,7 @@ import { vi } from "vitest";
 import { OPERATIONS } from "./operations";
 import type {
   CodeLanguage, CodeLanguageId, RunInfo,
-  DatasetPreview, FolderListing, ProjectState, RecentProject, SnapshotStatus, StepIssue,
+  DatasetPreview, DatasetProfile, FolderListing, ProjectState, RecentProject, SnapshotStatus, StepIssue,
 } from "../api/types";
 
 type Steps = ProjectState["manifest"]["datasets"][0]["steps"];
@@ -48,6 +48,25 @@ export function makePreview(datasetId: string, columns = ["order_id", "amount"])
     dataset_id: datasetId, engine: "polars", total_rows: 12480, total_columns: columns.length, shown_rows: 2,
     columns: columns.map((column, index) => ({ name: column, dtype: index ? "Float64" : "Int64", missing: index * 3 })),
     rows: [[1, 125000.5], [2, null]].map((row) => row.slice(0, columns.length)),
+  };
+}
+
+/** Core's profile of ``preview``: numbers in the first two columns, and a text column after them. */
+export function makeProfile(preview: DatasetPreview, rows: number, shown: Partial<DatasetProfile> = {}): DatasetProfile {
+  const numeric = { category: "integer", min: 1, max: 12480, mean: 6240.5, top: [] } as const;
+  const text = {
+    category: "text", min: null, max: null, mean: null,
+    top: [{ value: "Bogotá", count: 9000 }, { value: "", count: 12 }],
+  } as const;
+  return {
+    dataset_id: preview.dataset_id, at: null, steps: 0, engine: preview.engine, rows,
+    total_columns: preview.columns.length, missing: 3, missing_percent: 0.012, duplicate_rows: 7,
+    memory_bytes: 2.5 * 1024 * 1024,
+    columns: preview.columns.map((column, index) => ({
+      ...column, missing_percent: (column.missing / rows) * 100, unique: index ? 40 : rows,
+      ...(index < 2 ? { ...numeric, top: [] } : { ...text, top: text.top.map((item) => ({ ...item })) }),
+    })),
+    ...shown,
   };
 }
 
@@ -178,7 +197,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -200,6 +219,14 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             return json({ ...preview, total_rows: total, at: Number(at), steps, issue: issue && issue.index < Number(at) ? issue : null });
           }
           return json({ ...preview, at: null, steps, issue });
+        }
+        if (route === "GET /profile") {
+          // like the backend: every row of the state asked for (an earlier one has 1 000 more rows per step)
+          const preview = state.previews[id];
+          const at = new URLSearchParams(query ?? "").get("at");
+          const viewing = at !== null && Number(at) < dataset.steps.length;
+          const rows = preview.total_rows + (viewing ? (dataset.steps.length - Number(at)) * 1000 : 0);
+          return json(makeProfile(preview, rows, { at: viewing ? Number(at) : null, steps: dataset.steps.length }));
         }
         if (route === "GET /code") {
           // like the backend: one line per enabled step before ``at``; T-SQL cannot express edit_cells

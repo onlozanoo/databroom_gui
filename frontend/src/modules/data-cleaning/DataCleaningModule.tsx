@@ -13,6 +13,9 @@ import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./DataCleaningModule.module.css";
 import { DataTable, type TableAction } from "./DataTable";
 import { BranchDialog } from "./BranchDialog";
+import { CLEANING_PANEL_ID, cleaningTabId, ModuleTabs, useCleaningTab } from "./ModuleTabs";
+import profileStyles from "./Profile.module.css";
+import { ProfileView, SchemaView } from "./ProfileViews";
 import { useBranchDialog, useHistoryView, useStepEditor, useViewedStep } from "./history";
 import type { DatasetEntry, Operation, Step } from "../../api/types";
 import { OperationDialog } from "./OperationDialog";
@@ -77,6 +80,8 @@ export function DataCleaningModule() {
   const branching = useBranchDialog((state) => state.branching);
   const openBranch = useBranchDialog((state) => state.open);
   const closeBranch = useBranchDialog((state) => state.close);
+
+  const tab = useCleaningTab((state) => state.tab);
 
   const viewing = viewed !== null;
   const busy = undo.isPending || redo.isPending;
@@ -242,6 +247,7 @@ export function DataCleaningModule() {
         </div>
       </div>
 
+      <ModuleTabs />
       {viewing && (
         <div className={styles.viewing} role="status">
           <span className={styles.viewingTitle}>
@@ -281,29 +287,33 @@ export function DataCleaningModule() {
           {errorText(t, historyError)}
         </p>
       )}
-      {preview.isFetching && !ready && (
-        <p role="status" className={styles.state}>
-          <LoaderCircle size={14} aria-hidden="true" /> {t("modules.dataCleaning.loadingData")}
-        </p>
-      )}
-      {preview.isError && (
-        <div role="alert" className={styles.problem}>
-          <p className={styles.problemTitle}>{t("modules.dataCleaning.loadError")}</p>
-          <p>{errorText(t, preview.error)}</p>
-          {preview.error instanceof ApiError && preview.error.path && (
-            <p className={styles.problemPath}>{preview.error.path}</p>
-          )}
-        </div>
-      )}
-      {ready && (
-        <DataTable
-          key={dataset.id}
-          preview={preview.data}
-          revision={preview.dataUpdatedAt}
-          editable={!viewing && issue === null}
-          onAction={blocked ? undefined : openAction}
-        />
-      )}
+      <div id={CLEANING_PANEL_ID} role="tabpanel" aria-labelledby={cleaningTabId(tab)} className={profileStyles.panel}>
+        {preview.isFetching && !ready && (
+          <p role="status" className={styles.state}>
+            <LoaderCircle size={14} aria-hidden="true" /> {t("modules.dataCleaning.loadingData")}
+          </p>
+        )}
+        {preview.isError && (
+          <div role="alert" className={styles.problem}>
+            <p className={styles.problemTitle}>{t("modules.dataCleaning.loadError")}</p>
+            <p>{errorText(t, preview.error)}</p>
+            {preview.error instanceof ApiError && preview.error.path && (
+              <p className={styles.problemPath}>{preview.error.path}</p>
+            )}
+          </div>
+        )}
+        {ready && tab === "data" && (
+          <DataTable
+            key={dataset.id}
+            preview={preview.data}
+            revision={preview.dataUpdatedAt}
+            editable={!viewing && issue === null}
+            onAction={blocked ? undefined : openAction}
+          />
+        )}
+        {ready && tab === "profile" && <ProfileView preview={preview.data} revision={preview.dataUpdatedAt} />}
+        {ready && tab === "schema" && <SchemaView preview={preview.data} revision={preview.dataUpdatedAt} />}
+      </div>
 
       {editing && editing.datasetId === dataset.id && (
         <EditStepDialog dataset={dataset} stepId={editing.stepId} onClose={closeEditor} />

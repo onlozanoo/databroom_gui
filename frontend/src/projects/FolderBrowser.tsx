@@ -6,6 +6,7 @@ import { useFolders } from "../api/projects";
 import type { DataFileEntry, FolderEntry, FolderListing } from "../api/types";
 import { errorText } from "../i18n/errors";
 import buttons from "../ui/buttons.module.css";
+import { formatSize } from "../ui/format";
 import forms from "../ui/forms.module.css";
 import styles from "./FolderBrowser.module.css";
 
@@ -35,17 +36,6 @@ interface FolderBrowserProps {
   onActivateFile?: (file: DataFileEntry) => void;
   /** "file" mode: data files (default) or pipeline files (*.json). */
   fileKind?: "data" | "pipeline";
-}
-
-function formatSize(bytes: number, locale: string): string {
-  const units = ["B", "KB", "MB", "GB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: unit ? 1 : 0 }).format(value)} ${units[unit]}`;
 }
 
 export function FolderBrowser({
