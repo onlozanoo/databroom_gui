@@ -4,6 +4,7 @@ import { useRemoveDataset } from "../api/datasets";
 import { errorText } from "../i18n/errors";
 import { ExportDataDialog } from "./ExportDataDialog";
 import { ImportDialog } from "./ImportDialog";
+import { CreateMacroDialog, EditMacroDialog } from "./MacroDialog";
 import { ImportFunctionDialog, OwnConfirmDialog, UpdateStepsDialog } from "./OwnDialogs";
 import { ApplyPipelineDialog, SavePipelineDialog } from "./PipelineDialogs";
 import { SampleDialog } from "./SampleDialog";
@@ -26,7 +27,11 @@ export function WorkspaceDialogs() {
   if (dialog?.kind === "sample") return <SampleDialog datasetId={dialog.datasetId} onClose={close} />;
   if (dialog?.kind === "importFunction") return <ImportFunctionDialog onClose={close} />;
   if (dialog?.kind === "updateSteps") return <UpdateStepsDialog name={dialog.name} onClose={close} />;
-  if (dialog?.kind === "ownConfirm") return <OwnConfirmDialog action={dialog.action} name={dialog.name} onClose={close} />;
+  if (dialog?.kind === "ownConfirm") {
+    return <OwnConfirmDialog action={dialog.action} type={dialog.type} name={dialog.name} onClose={close} />;
+  }
+  if (dialog?.kind === "createMacro") return <CreateMacroDialog datasetId={dialog.datasetId} onClose={close} />;
+  if (dialog?.kind === "editMacro") return <EditMacroDialog scope={dialog.scope} name={dialog.name} onClose={close} />;
   return null;
 }
 

@@ -17,12 +17,12 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { AlertTriangle, GripVertical, MoreHorizontal } from "lucide-react";
+import { AlertTriangle, GripVertical, ListPlus, MoreHorizontal } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client";
-import { OWN_FUNCTION, useOwnOperations, useUpdateSteps } from "../../api/custom";
+import { MACRO, OWN_FUNCTION, useOwnOperations, useUpdateSteps } from "../../api/custom";
 import { useActiveDataset, useDatasetIssue, useStepChange, type StepChange } from "../../api/datasets";
 import { useSample } from "../../api/samples";
 import { useProject } from "../../api/projects";
@@ -33,21 +33,13 @@ import panel from "../../shell/SidePanel.module.css";
 import styles from "./DataCleaningModule.module.css";
 import { useBranchDialog, useHistoryView, useStepEditor, useViewedStep } from "./history";
 import { isEditable } from "../../operations/form";
-import { stepValues } from "../../operations/own";
+import { stepDetail } from "../../operations/detail";
 import { useStepTitle } from "../../operations/titles";
+import { useWorkspaceDialogs } from "../../workspace/store";
+import workspace from "../../workspace/Workspace.module.css";
 
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
-}
-
-function formatValue(value: unknown): string {
-  if (Array.isArray(value)) return value.map(formatValue).join(", ");
-  if (value && typeof value === "object") {
-    return Object.entries(value as Record<string, unknown>)
-      .map(([key, item]) => `${key} → ${formatValue(item)}`)
-      .join(", ");
-  }
-  return String(value);
 }
 
 /** Cells changed by an edit_cells step and their columns: "3 cells · amount, name". */
@@ -55,13 +47,6 @@ export function editCellsDetail(t: TFunction, step: Step): string {
   const edits = (step.kwargs?.edits ?? []) as { column?: unknown }[];
   const columns = [...new Set(edits.map((edit) => String(edit.column)))];
   return t("steps.editCells", { count: edits.length, columns: columns.join(", ") });
-}
-
-/** Short, readable parameters of a step (the full step is in the manifest). */
-export function stepDetail(step: Step): string {
-  const entries = Object.entries(stepValues(step));
-  if (entries.length === 1) return formatValue(entries[0][1]);
-  return entries.map(([key, value]) => `${key}: ${formatValue(value)}`).join(" · ");
 }
 
 interface StepRowProps {
@@ -95,7 +80,7 @@ function StepRow({
   const failing = issue?.index === index;
   const notRun = issue !== null && index > issue.index;
   const failsOnAll = issue === null && fullIssue?.index === index;
-  const editable = (step.function === OWN_FUNCTION || isEditable(step, operation)) && !notRun;
+  const editable = ([OWN_FUNCTION, MACRO].includes(step.function) || isEditable(step, operation)) && !notRun;
   const base = { datasetId: dataset.id, stepId: step.id };
 
   const className = [
@@ -251,6 +236,7 @@ export function DataCleaningContext() {
   const stepTitle = useStepTitle();
   const own = useOwnOperations().data;
   const update = useUpdateSteps();
+  const openDialog = useWorkspaceDialogs((state) => state.show);
   // While a move is being sent, the list keeps the order it was dropped in
   const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
   const sensors = useSensors(
@@ -290,7 +276,7 @@ export function DataCleaningContext() {
   const updateStep = (step: Step, position: number) => {
     stepChange.reset();
     void update
-      .update({ name: String(step.kwargs.name), steps: [{ dataset, step, position }] })
+      .update({ name: own!.steps[step.id].name, steps: [{ dataset, step, position }] })
       .catch(() => undefined);
   };
   const failed = update.data?.failed[0];
@@ -324,9 +310,21 @@ export function DataCleaningContext() {
 
   return (
     <section className={panel.section} aria-labelledby="dc-steps">
-      <h2 id="dc-steps" className={panel.heading}>
-        {t("modules.dataCleaning.steps")}
-      </h2>
+      <div className={workspace.headingRow}>
+        <h2 id="dc-steps" className={panel.heading}>
+          {t("modules.dataCleaning.steps")}
+        </h2>
+        <button
+          type="button"
+          className={workspace.smallIcon}
+          aria-label={t("own.macro.create")}
+          title={t(dataset.steps.length ? "own.macro.createHint" : "own.macro.needsSteps")}
+          disabled={busy || dataset.steps.length === 0}
+          onClick={() => openDialog({ kind: "createMacro", datasetId: dataset.id })}
+        >
+          <ListPlus size={14} aria-hidden="true" />
+        </button>
+      </div>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}

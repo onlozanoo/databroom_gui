@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client";
-import { OWN_FUNCTION, useOwnOperations, useReadFunction, useRetrySteps } from "../../api/custom";
+import { MACRO, OWN_FUNCTION, useOwnOperations, useReadFunction, useReadMacro, useRetrySteps } from "../../api/custom";
 import { useActiveDataset, useDatasetIssue, useDatasetPreview, useRedo, useUndo } from "../../api/datasets";
 import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
@@ -46,10 +46,11 @@ function EditStepDialog({ dataset, stepId, onClose }: { dataset: DatasetEntry; s
   const step = index >= 0 ? dataset.steps[index] : undefined;
   const before = useDatasetPreview(step ? dataset.id : null, index);
   const operation = operations.data?.find((item) => item.name === step?.function);
+  const own = step?.function === OWN_FUNCTION || step?.function === MACRO;
   useEffect(() => {
     if (!step) onClose(); // removed or undone meanwhile
   }, [step, onClose]);
-  if (!step || (!operation && step.function !== OWN_FUNCTION)) return null;
+  if (!step || (!operation && !own)) return null;
   if (before.isError) {
     return (
       <p role="alert" className={styles.problem}>
@@ -58,8 +59,8 @@ function EditStepDialog({ dataset, stepId, onClose }: { dataset: DatasetEntry; s
     );
   }
   if (!before.isSuccess || (before.data.at ?? null) !== index) return null;
-  if (step.function === OWN_FUNCTION) {
-    return <EditFunctionDialog dataset={dataset} step={step} index={index} before={before.data} onClose={onClose} />;
+  if (own) {
+    return <EditOwnDialog dataset={dataset} step={step} index={index} before={before.data} onClose={onClose} />;
   }
   return (
     <OperationDialog
@@ -73,17 +74,22 @@ function EditStepDialog({ dataset, stepId, onClose }: { dataset: DatasetEntry; s
 }
 
 /**
- * A recorded step that runs a function of the user: the form is the one of the version the step carries, which it
- * keeps. When the project has another one, the user can take it here.
+ * A recorded step that runs a function or a macro of the user: the form is the one of the version the step carries,
+ * which it keeps. When the project has another one, the user can take it here.
  */
-function EditFunctionDialog({ dataset, step, index, before, onClose }: {
+function EditOwnDialog({ dataset, step, index, before, onClose }: {
   dataset: DatasetEntry; step: Step; index: number; before: DatasetPreview; onClose: () => void;
 }) {
   const { t } = useTranslation();
   const own = useOwnOperations().data;
-  const reading = useReadFunction(String(step.kwargs.source ?? ""));
+  const macro = step.function === MACRO;
+  const ofFunction = useReadFunction(macro ? null : String(step.kwargs.source ?? ""));
+  const ofMacro = useReadMacro(macro ? step.kwargs.definition ?? {} : null);
+  const reading = macro ? ofMacro : ofFunction;
   const [latest, setLatest] = useState(false);
-  const item = own?.steps[step.id]?.outdated ? own.project.find((entry) => entry.name === step.kwargs.name) : undefined;
+  const used = own?.steps[step.id];
+  const item = used?.outdated
+    ? own?.project.find((entry) => entry.name === used.name && entry.type === used.type) : undefined;
   const current = item ? definitionOf(item) : null;
   const error = reading.error ? errorText(t, reading.error) : reading.data?.error?.message;
   if (error) {
@@ -334,6 +340,7 @@ export function DataCleaningModule() {
           <OwnMenu
             disabled={!ready || blocked}
             onChoose={(definition) => setOperation({ operation: definition, own: { definition, pinned: false } })}
+            onCreate={dataset.steps.length ? () => show({ kind: "createMacro", datasetId: dataset.id }) : undefined}
           />
           <DropdownMenu.Root>
             <DropdownMenu.Trigger className={styles.menuTrigger}>

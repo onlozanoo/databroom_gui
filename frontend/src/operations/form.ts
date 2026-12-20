@@ -93,11 +93,18 @@ export function initialValues(operation: Operation, columns: string[]): FormValu
  * Fields filled with the parameters of a recorded step (editing it); a parameter the step does not set
  * keeps its Core default. Columns the data before the step does not have are left out, like defaults.
  */
-export function valuesFromKwargs(operation: Operation, kwargs: Record<string, unknown>, columns: string[]): FormValues {
+export function valuesFromKwargs(
+  operation: Operation,
+  kwargs: Record<string, unknown>,
+  columns: string[] | ((param: OperationParam) => string[]),
+): FormValues {
   return Object.fromEntries(
     operation.params.map((param) => [
       param.name,
-      initialValue(param.name in kwargs ? { ...param, default: kwargs[param.name] } : param, columns),
+      initialValue(
+        param.name in kwargs ? { ...param, default: kwargs[param.name] } : param,
+        typeof columns === "function" ? columns(param) : columns,
+      ),
     ]),
   );
 }
@@ -199,7 +206,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * user); otherwise it is trimmed and an empty field means the default.
  */
 export function buildKwargs(
-  operation: Operation,
+  operation: Pick<Operation, "params">,
   values: FormValues,
   exact = false,
 ): { kwargs: Record<string, unknown> | null; errors: Record<string, FieldError> } {

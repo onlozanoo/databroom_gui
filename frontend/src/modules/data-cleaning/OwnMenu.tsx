@@ -3,12 +3,19 @@ import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useOwnOperations } from "../../api/custom";
-import type { OwnFunction, OwnOperation } from "../../api/types";
-import { definitionOf } from "../../operations/own";
+import type { OwnOperation } from "../../api/types";
+import { definitionOf, type OwnDefinition } from "../../operations/own";
 import styles from "./DataCleaningModule.module.css";
 
-/** "My operations": the ones of the project, then the ones of the library the project does not have yet. */
-export function OwnMenu({ disabled, onChoose }: { disabled: boolean; onChoose: (definition: OwnFunction) => void }) {
+/**
+ * "My operations": the ones of the project, then the ones of the library the project does not have yet, and "Create
+ * macro" (``onCreate``; without it the dataset has no steps to make one).
+ */
+export function OwnMenu({ disabled, onChoose, onCreate }: {
+  disabled: boolean;
+  onChoose: (definition: OwnDefinition) => void;
+  onCreate?: () => void;
+}) {
   const { t } = useTranslation();
   const own = useOwnOperations().data;
   const project = own?.project ?? [];
@@ -22,7 +29,7 @@ export function OwnMenu({ disabled, onChoose }: { disabled: boolean; onChoose: (
     const definition = definitionOf(item);
     return (
       <DropdownMenu.Item
-        key={item.name}
+        key={`${item.type}-${item.name}`}
         className={styles.menuItem}
         disabled={!definition}
         title={item.error ? t("own.problem", { message: item.error.message }) : item.description || undefined}
@@ -49,6 +56,15 @@ export function OwnMenu({ disabled, onChoose }: { disabled: boolean; onChoose: (
               {group.items.map(entry)}
             </DropdownMenu.Group>,
           ])}
+          <DropdownMenu.Separator className={styles.menuSeparator} />
+          <DropdownMenu.Item
+            className={styles.menuItem}
+            disabled={!onCreate}
+            title={t(onCreate ? "own.macro.createHint" : "own.macro.needsSteps")}
+            onSelect={onCreate}
+          >
+            {t("own.macro.create")}
+          </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

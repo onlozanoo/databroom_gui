@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { wasStopped } from "../../api/custom";
 import { useApplyStep, useBranchDataset, useDatasetPreview, useStepChange, useStopStepPreview } from "../../api/datasets";
 import { useProject } from "../../api/projects";
-import type { ColumnInfo, DatasetEntry, Engine, Operation, Step, StepTarget } from "../../api/types";
+import { useOperations } from "../../api/queries";
+import type { ColumnInfo, DatasetEntry, Engine, Operation, OperationParam, Step, StepTarget } from "../../api/types";
 import { RunningFunctions } from "../../code/RunningFunctions";
 import { limitText } from "../../code/RunParts";
 import { useCodeWorkspace } from "../../code/store";
@@ -17,8 +18,9 @@ import { useHistoryView } from "./history";
 import { inputChoices, inputColumns } from "./inputs";
 import { buildKwargs, initialValues, valuesFromKwargs, type FieldValue, type FormValues } from "../../operations/form";
 import styles from "../../operations/OperationForm.module.css";
-import { stepCall, stepValues, type OwnVersion } from "../../operations/own";
+import { macroHelp, macroOf, macroSteps, stepCall, stepValues, suggestedValues, type OwnVersion } from "../../operations/own";
 import { ParamField } from "../../operations/ParamField";
+import { MacroSteps } from "../../operations/MacroSteps";
 import { StepPreview } from "./operations/StepPreview";
 
 interface OperationDialogProps {
@@ -35,7 +37,7 @@ interface OperationDialogProps {
   stepTitle?: (step: Step) => string;
   /** A new step whose form starts filled with these parameters (from a menu of the table). */
   initial?: Record<string, unknown>;
-  /** ``operation`` is this function of the user. */
+  /** ``operation`` is this function or macro of the user. */
   own?: OwnVersion;
   /** The kind of table the dataset has (a function of the user may need the other one). */
   engine?: Engine;
@@ -54,7 +56,7 @@ type FromChoice = "insert" | "replace" | "branch";
 export function OperationDialog({
   operation, dataset, columns, onClose, edit, at = null, stepTitle, initial, own, engine, notice,
 }: OperationDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const step = useApplyStep();
   const stepChange = useStepChange();
   const branch = useBranchDataset();
@@ -68,13 +70,18 @@ export function OperationDialog({
   const [newName, setNewName] = useState(() => (from === null ? "" : branchName(t, dataset, from + 1)));
   const mutation = edit ? stepChange : choice === "branch" && from !== null ? branch : step;
   const names = useMemo(() => columns.map((column) => column.name), [columns]);
-  const [values, setValues] = useState<FormValues>(() =>
-    edit
-      ? valuesFromKwargs(operation, stepValues(edit.step), names)
-      : initial
-        ? valuesFromKwargs(operation, initial, names)
-        : initialValues(operation, names),
-  );
+  const macro = macroOf(own);
+  const catalog = useOperations(i18n.language).data;
+  const helps = useMemo(() => (macro ? macroHelp(macro, catalog ?? []) : {}), [macro, catalog]);
+  /** The columns of the table for a field; a recorded step of a macro can also have one that the macro itself makes. */
+  const macroColumns = (param: OperationParam) => {
+    const recorded = edit && !param.must_exist ? [stepValues(edit.step)[param.name]].flat() : [];
+    return [...new Set([...names, ...recorded.filter((name): name is string => typeof name === "string")])];
+  };
+  const [values, setValues] = useState<FormValues>(() => {
+    const given = edit ? stepValues(edit.step) : initial ?? (macro ? suggestedValues(macro, names) : undefined);
+    return given ? valuesFromKwargs(operation, given, macro ? macroColumns : names) : initialValues(operation, names);
+  });
   const [attempts, setAttempts] = useState(0);
   // join / concat: other datasets and snapshots, and the columns of the chosen one (keys of the other side)
   const project = useProject();
@@ -90,7 +97,7 @@ export function OperationDialog({
   const bothSides = useMemo(() => [...names, ...otherColumns.filter((name) => !names.includes(name))], [names, otherColumns]);
   const paramsRef = useRef<HTMLDivElement>(null);
   const { kwargs: fields, errors } = useMemo(
-    () => buildKwargs(operation, values, Boolean(own)), [operation, values, own],
+    () => buildKwargs(operation, values, own !== undefined && macro === null), [operation, values, own, macro],
   );
   const call = useMemo(() => stepCall(operation.name, own, fields ?? {}), [operation.name, own, fields]);
   const kwargs = fields ? call.kwargs : null;
@@ -143,6 +150,8 @@ export function OperationDialog({
     }
   };
 
+  const offered = (param: OperationParam) =>
+    datasetParam && param.kind === "columns" && !param.must_exist ? bothSides : macro ? macroColumns(param) : names;
   const set = (name: string) => (value: FieldValue) => setValues((current) => ({ ...current, [name]: value }));
   const example = operation.example;
   const pending = mutation.isPending;
@@ -260,10 +269,10 @@ export function OperationDialog({
             return (
               <ParamField
                 key={param.name}
-                param={param}
+                param={helps[param.name] ? { ...param, help: helps[param.name] } : param}
                 value={values[param.name]}
                 onChange={set(param.name)}
-                columns={datasetParam && param.kind === "columns" && !param.must_exist ? bothSides : names}
+                columns={offered(param)}
                 error={error && (attempts > 0 || error.code !== "required") ? error : undefined}
                 example={example?.[param.name]}
                 inputs={inputs}
@@ -282,15 +291,16 @@ export function OperationDialog({
             showLater={from === null || choice === "insert"}
             applying={pending}
           />
-          {own && engine && own.definition.engine !== engine && (
+          {own && "engine" in own.definition && engine && own.definition.engine !== engine && (
             <p className={styles.notice}>{t("own.converts", { engine: own.definition.engine, data: engine })}</p>
           )}
           <p>
-            {own
+            {own && !macro
               ? t("own.formInfo", { limit: limitText(t, limit) })
               : t(edit ? "operations.form.fullDataEdit" : "operations.form.fullData")}
           </p>
-          {example && (
+          {macro && <MacroSteps steps={macroSteps(macro, values)} />}
+          {example && !macro && (
             <details className={styles.exampleBox}>
               <summary>{t("operations.form.example")}</summary>
               <pre className={styles.example}>{JSON.stringify(example, null, 2)}</pre>

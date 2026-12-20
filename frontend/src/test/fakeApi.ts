@@ -232,7 +232,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       if (method !== "GET" && (init?.headers as Record<string, string>)?.["X-Databroom-Client"] !== "1") {
         return fail("forbidden_client", 403);
       }
-      const answer = path.startsWith("/api/custom") ? await own.handle(method, path, body) : null;
+      const answer = path.startsWith("/api/custom") ? await own.handle(method, path, body, query) : null;
       if (answer) return answer;
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
@@ -366,7 +366,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           }
           if (state.issues[id] && (body.mode ?? "append") === "append") return fail("step_failing", 409);
           const sample = Math.min(1000, preview.total_rows);
-          const rowLocal = !["sort_rows", "custom_function"].includes(body.function);
+          const rowLocal = !["sort_rows", "custom_function", "macro"].includes(body.function);
           const rows = Array.from({ length: 100 }, (_, i) => [i + 1, (i + 1) * 10.5].slice(0, preview.columns.length));
           const result = {
             dataset_id: id, function: body.function, total_rows: preview.total_rows, sample_rows: sample,
@@ -409,6 +409,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             if (typeof code !== "string") return code;
             kwargs.source = code;
           }
+          if (body.function === "macro") Object.assign(kwargs, { name: undefined }, own.stepMacro(kwargs));
           takeSnapshots(id, kwargs);
           remember(id, dataset.steps);
           if (body.replace) dataset.steps.splice(index);
@@ -495,6 +496,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
               if (typeof code !== "string") return code;
               kwargs.source = code;
             }
+            if (body.function === "macro") Object.assign(kwargs, { name: undefined }, own.stepMacro(kwargs));
             steps[index] = { ...steps[index], function: body.function, kwargs };
             state.issues[id] = Object.values(mapping).includes("breaks")
               ? { index: index + 1, function: steps[index + 1]?.function ?? "?", message: "Columns not found: ['amount']" }

@@ -1,0 +1,112 @@
+/* Making or changing a macro: what it is on the left, what it asks for on the right. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  gap: var(--space-6);
+  min-height: 320px;
+}
+
+.about,
+.fields {
+  min-width: 0;
+}
+
+.fields {
+  padding-left: var(--space-6);
+  border-left: 1px solid var(--line);
+}
+
+.heading {
+  margin: 0 0 var(--space-1);
+  font: var(--text-label);
+}
+
+.description {
+  height: auto;
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+  resize: vertical;
+}
+
+.tools {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.steps {
+  max-height: 280px;
+  overflow: auto;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  cursor: pointer;
+}
+
+.choice input {
+  margin-top: 3px;
+}
+
+.choice[data-disabled] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.choice > span {
+  min-width: 0;
+}
+
+.detail {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.step {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.step h4 {
+  margin: 0 0 var(--space-2);
+  font: var(--text-label);
+}
+
+.row {
+  margin-bottom: var(--space-4);
+}
+
+/* The field's own margin, inside a row that has more under it */
+.row > :first-child {
+  margin-bottom: var(--space-1);
+}
+
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+}
+
+.label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 220px;
+  color: var(--muted);
+}
+
+.label input {
+  flex: 1;
+  height: 28px;
+}

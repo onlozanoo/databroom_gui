@@ -1,4 +1,8 @@
-import type { FunctionRun, FunctionTry, OwnFunction, OwnOperation, OwnScope, ProjectState } from "../api/types";
+import type {
+  FunctionRun, FunctionTry, MacroDefinition, MacroField, OperationParam, OwnFunction, OwnMacro, OwnOperation, OwnScope,
+  ProjectState,
+} from "../api/types";
+import { OPERATIONS } from "./operations";
 
 /** The part of the fake backend with the user's own operations (``/api/custom``). Nothing runs: a function whose text
  *  says ``boom`` fails on line 5, ``loop`` runs out of time and ``random`` gives another result each time. */
@@ -6,6 +10,7 @@ export interface FakeOwn {
   /** Text of the files: name -> source. */
   project: Record<string, string>;
   library: Record<string, string>;
+  macros?: Record<OwnScope, Record<string, MacroDefinition>>;
   /** SHA-256 (here: :func:`digest`) of the code allowed on this computer. */
   trusted: Set<string>;
   runs: FunctionRun[];
@@ -46,6 +51,57 @@ export function readSource(text: string): OwnFunction | null {
   };
 }
 
+const paramOf = (operation: string, name: string) =>
+  OPERATIONS.find((item) => item.name === operation)!.params.find((param) => param.name === name)!;
+
+/** Like ``core_adapter.read_macro``. */
+export function readMacro(definition: MacroDefinition): OwnMacro {
+  const params = definition.fields.map((field): OperationParam => {
+    const [target] = field.targets;
+    const param = paramOf(definition.steps[target.step].function, target.param);
+    return {
+      ...param, name: field.name, required: !("default" in field), default: field.default ?? null,
+      must_exist: target.step === 0 && param.must_exist, ui: { label: field.label },
+    };
+  });
+  const example = Object.fromEntries(definition.fields.flatMap(({ name, targets: [target] }) => {
+    const value = definition.steps[target.step].kwargs[target.param];
+    return value === undefined ? [] : [[name, value]];
+  }));
+  return {
+    name: definition.name, title: definition.title, description: definition.description, category: "transformation",
+    category_label: "", kind: "transform", summary: definition.title, preset: true, legacy: false, order_sensitive: false,
+    row_local: false, deprecated_by: null, params, example, steps: definition.steps, definition,
+    sha256: `sha:${JSON.stringify(definition)}`,
+  };
+}
+
+/** Like ``core_adapter.macro_draft``: every parameter of the steps, the columns once. */
+function draftOf(steps: MacroDefinition["steps"], fields: MacroDefinition["fields"] | null, columns: string[] | null) {
+  const rows: MacroField[] = [];
+  steps.forEach(({ function: operation, kwargs }, step) => {
+    for (const param of OPERATIONS.find((item) => item.name === operation)!.params) {
+      const target = { step, param: param.name };
+      const value = kwargs[param.name] ?? param.default;
+      const asked = fields?.find((field) => field.targets.some((item) => item.step === step && item.param === param.name));
+      const column = ["column", "columns"].includes(param.kind) && Boolean(value);
+      const same = rows.find((row) => asked ? row.name === asked.name
+        : column && row.param.kind === param.kind && JSON.stringify(row.value) === JSON.stringify(value));
+      if (same) {
+        same.targets.push(target);
+        continue;
+      }
+      const known = columns === null || [value].flat().every((name) => columns.includes(String(name)));
+      rows.push({
+        name: asked?.name ?? (rows.some((row) => row.name === param.name) ? `${param.name}_${step}` : param.name),
+        label: asked?.label ?? null, ask: fields ? Boolean(asked) : column && known, value: asked?.default ?? value,
+        targets: [target], param,
+      });
+    }
+  });
+  return rows;
+}
+
 interface Helpers {
   json: (body: unknown, status?: number) => Response;
   fail: (code: string, status?: number, details?: unknown) => Response;
@@ -67,19 +123,34 @@ export function ownRoutes(own: FakeOwn, { json, fail, changed, remember, project
     if (!read) return { ...file, error: { code: "invalid_function", message: "write one function", line: 1 } };
     return { ...file, ...read, trusted: own.trusted.has(read.sha256) };
   };
+  const macros = (own.macros ??= { project: {}, library: {} });
+  const describeMacro = (scope: OwnScope, name: string): OwnOperation => ({
+    type: "macro", scope, path: `C:\\${scope}\\operations\\${name}.json`, updated_at: null, source: null, trusted: true,
+    error: null, ...readMacro(macros[scope][name]),
+  });
+  const listOf = (scope: OwnScope) => [
+    ...Object.keys(own[scope]).map((name) => describe(scope, name)),
+    ...Object.keys(macros[scope]).map((name) => describeMacro(scope, name)),
+  ];
   const lists = () => {
-    const library = Object.keys(own.library).map((name) => describe("library", name));
-    const inProject = Object.keys(own.project).map((name) => {
-      const other = library.find((item) => item.name === name);
-      const item = describe("project", name);
+    const library = listOf("library");
+    const inProject = listOf("project").map((item) => {
+      const other = library.find((entry) => entry.name === item.name && entry.type === item.type);
       return { ...item, library: !other ? null : other.sha256 === item.sha256 ? "same" as const : "different" as const };
     });
     const steps = Object.fromEntries((project()?.manifest.datasets ?? []).flatMap((dataset) =>
-      dataset.steps.filter((step) => step.function === "custom_function").map((step) => {
+      dataset.steps.filter((step) => ["custom_function", "macro"].includes(step.function)).map((step) => {
+        if (step.function === "macro") {
+          const { name, title, sha256 } = readMacro(step.kwargs.definition as MacroDefinition);
+          const now = inProject.find((item) => item.name === name && item.type === "macro");
+          return [step.id, {
+            type: "macro" as const, name, title, sha256, trusted: true, outdated: now !== undefined && now.sha256 !== sha256,
+          }];
+        }
         const read = readSource(String(step.kwargs.source))!;
         const now = inProject.find((item) => item.name === read.name);
         return [step.id, {
-          name: read.name, title: read.title, sha256: read.sha256, trusted: own.trusted.has(read.sha256),
+          type: "function" as const, name: read.name, title: read.title, sha256: read.sha256, trusted: own.trusted.has(read.sha256),
           outdated: now !== undefined && now.sha256 !== read.sha256,
         }];
       })));
@@ -98,6 +169,22 @@ export function ownRoutes(own: FakeOwn, { json, fail, changed, remember, project
     return json({ ...lists(), name: read.name, written: `C:\\${scope}\\operations\\${read.name}.py` });
   };
 
+  const writeMacro = (scope: OwnScope, definition: MacroDefinition, base: string | null, overwrite: boolean) => {
+    const { name } = definition;
+    const there = macros[scope][name];
+    if (own[scope][name] !== undefined) return fail("name_taken", 409, { name, type: "function" });
+    if (there && !overwrite && ![base, readMacro(definition).sha256].includes(readMacro(there).sha256)) return fail("file_exists", 409);
+    macros[scope][name] = definition;
+    return json({ ...lists(), name, written: `C:\\${scope}\\operations\\${name}.json` });
+  };
+  /** The step of a macro as it is recorded. */
+  const stepMacro = (kwargs: Record<string, unknown>) => {
+    const name = String(kwargs.name);
+    const definition = (kwargs.definition as MacroDefinition | undefined) ?? macros.project[name] ?? macros.library[name];
+    macros.project[definition.name] ??= definition;
+    return { definition, params: kwargs.params };
+  };
+
   /** The code of a step that names a function without it, or the answer when it cannot run (yet). */
   const stepCode = async (kwargs: Record<string, unknown>, preview = false): Promise<string | Response> => {
     const name = String(kwargs.name);
@@ -114,15 +201,28 @@ export function ownRoutes(own: FakeOwn, { json, fail, changed, remember, project
     return text;
   };
 
-  const handle = async (method: string, path: string, body: any): Promise<Response | null> => {
+  const handle = async (method: string, path: string, body: any, query?: string): Promise<Response | null> => {
     const copy = path.match(/^\/api\/custom\/operations\/([^/]+)\/(copy|update-steps)$/);
     const remove = path.match(/^\/api\/custom\/(project|library)\/([^/]+)$/);
     if (copy) {
       const name = decodeURIComponent(copy[1]);
+      if (copy[2] === "copy" && body.type === "macro") {
+        return writeMacro(body.to, macros[body.to === "project" ? "library" : "project"][name], null, body.overwrite ?? false);
+      }
       if (copy[2] === "copy") {
         return write(body.to, own[body.to === "project" ? "library" : "project"][name], null, body.overwrite ?? false);
       }
       const text = own.project[name];
+      if (text === undefined) {
+        for (const { dataset_id, step_id } of body.steps) {
+          remember(dataset_id);
+          const dataset = project()!.manifest.datasets.find((item) => item.id === dataset_id)!;
+          const step = dataset.steps.find((item) => item.id === step_id)!;
+          step.kwargs = { ...step.kwargs, definition: macros.project[name] };
+        }
+        const updated = body.steps.map((item: { step_id: string }) => item.step_id);
+        return json({ ...JSON.parse(await changed().text()), updated, failed: [] });
+      }
       if (!own.trusted.has(digest(text))) return untrusted(text);
       const failed = [];
       const updated = [];
@@ -141,7 +241,8 @@ export function ownRoutes(own: FakeOwn, { json, fail, changed, remember, project
       return json({ ...JSON.parse(await changed().text()), updated, failed });
     }
     if (remove && method === "DELETE") {
-      delete own[remove[1] as OwnScope][decodeURIComponent(remove[2])];
+      const name = decodeURIComponent(remove[2]);
+      delete (query?.includes("type=macro") ? macros : own)[remove[1] as OwnScope][name];
       return json(lists());
     }
     switch (`${method} ${path}`) {
@@ -155,6 +256,41 @@ export function ownRoutes(own: FakeOwn, { json, fail, changed, remember, project
       case "POST /api/custom/read": {
         const operation = readSource(body.source);
         return json({ operation, error: operation ? null : { message: "write one function", line: 1 } });
+      }
+      case "POST /api/custom/macros/read":
+        return json({ operation: readMacro(body.definition), error: null });
+      case "POST /api/custom/macros/draft": {
+        if (body.definition) {
+          const { steps, fields } = body.definition as MacroDefinition;
+          return json({ steps, fields: draftOf(steps, fields, null), step_ids: [], problems: {}, columns: null });
+        }
+        const dataset = project()!.manifest.datasets.find((item) => item.id === body.dataset_id)!;
+        const problemOf = (name: string) =>
+          name === "join" ? "datasets" : name === "edit_cells" ? "cells" : ["custom_function", "macro"].includes(name) ? "own" : null;
+        const problems = Object.fromEntries(dataset.steps.filter((step) => problemOf(step.function))
+          .map((step) => [step.id, problemOf(step.function)]));
+        const chosen = dataset.steps.filter((step) => !problems[step.id]
+          && (body.step_ids ? body.step_ids.includes(step.id) : step.enabled));
+        const steps = chosen.map((step) => ({ function: step.function, kwargs: step.kwargs }));
+        const columns = ["order_id", "amount"];
+        return json({ steps, fields: draftOf(steps, null, columns), step_ids: chosen.map((step) => step.id), problems, columns });
+      }
+      case "POST /api/custom/macros": {
+        // like the backend: the values go to the steps, and the ones that are asked become fields
+        const steps = structuredClone(body.steps) as MacroDefinition["steps"];
+        for (const { value, targets } of body.fields as MacroField[]) {
+          for (const { step, param } of targets) {
+            const { default: usual } = paramOf(steps[step].function, param);
+            if (value === null || (!(param in steps[step].kwargs) && value === usual)) delete steps[step].kwargs[param];
+            else steps[step].kwargs[param] = value;
+          }
+        }
+        const fields = (body.fields as MacroField[]).filter((field) => field.ask).map(({ name, label, value, targets }) => ({
+          name, label: label!, targets, ...([value].flat().some((item) => item === "order_id") ? {} : { default: value }),
+        }));
+        const name = body.name ?? body.title.toLowerCase().replace(/\W+/g, "_");
+        const { title, description, scope, base_sha256, overwrite } = body;
+        return writeMacro(scope, { name, title, description, steps, fields }, base_sha256 ?? null, overwrite ?? false);
       }
       case "POST /api/custom":
         if (body.base_sha256 === null || own.trusted.has(body.base_sha256)) own.trusted.add(digest(body.source));
@@ -192,5 +328,5 @@ export function ownRoutes(own: FakeOwn, { json, fail, changed, remember, project
         return null;
     }
   };
-  return { handle, stepCode };
+  return { handle, stepCode, stepMacro };
 }

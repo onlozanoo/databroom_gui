@@ -53,21 +53,76 @@ export interface OwnFunction extends Operation {
   sha256: string;
 }
 
+/** A step as a macro has it. */
+export interface MacroStep {
+  function: string;
+  kwargs: Record<string, unknown>;
+}
+
+/** Where a field of a macro puts its value: a parameter of one of its steps (from 0). */
+export interface MacroTarget {
+  step: number;
+  param: string;
+}
+
+/** A macro's document, as its file and the steps that use it have it. */
+export interface MacroDefinition {
+  name: string;
+  title: string;
+  description: string;
+  steps: MacroStep[];
+  fields: { name: string; label: string; default?: unknown; targets: MacroTarget[] }[];
+}
+
+/** Several steps saved as one operation, with the fields it asks for. It has no code. */
+export interface OwnMacro extends Operation {
+  steps: MacroStep[];
+  definition: MacroDefinition;
+  sha256: string;
+}
+
+/** A parameter of the steps of a macro that is being made or changed. */
+export interface MacroField {
+  name: string;
+  label: string | null;
+  /** The macro asks for it; otherwise it always has this value. */
+  ask: boolean;
+  /** Null: not given. */
+  value: unknown;
+  /** Several when the steps use the same column. */
+  targets: MacroTarget[];
+  param: OperationParam;
+}
+
+/** POST /api/custom/macros/draft */
+export interface MacroDraft {
+  steps: MacroStep[];
+  fields: MacroField[];
+  /** The steps of the dataset it is made from. */
+  step_ids: string[];
+  /** The steps of the dataset that cannot be part of a macro, with the reason. */
+  problems: Record<string, "unknown" | "own" | "cells" | "datasets" | "output">;
+  /** The columns before the first step. */
+  columns: string[] | null;
+}
+
 export type Engine = "pandas" | "polars";
 /** The project's operations/ folder or the library on this computer. */
 export type OwnScope = "project" | "library";
 
+export type OwnKind = "function" | "macro";
+
 interface OwnFile {
-  type: "function";
+  type: OwnKind;
   scope: OwnScope;
-  /** The name of the function, which is the one of its file. */
+  /** The name of the function or the macro, which is the one of its file. */
   name: string;
   title: string;
   path: string;
   updated_at: string | null;
   source: string | null;
   sha256: string | null;
-  /** Its code can run on this computer: it was written here or the user reviewed it. */
+  /** Its code can run on this computer: it was written here or the user reviewed it. Macros have no code. */
   trusted: boolean;
   /** Why the file cannot be used. */
   error: { code: string; message: string; line: number | null } | null;
@@ -75,11 +130,12 @@ interface OwnFile {
   library?: "same" | "different" | null;
 }
 
-/** An operation of the user: its file and, when it can be used, what its function says. */
-export type OwnOperation = OwnFile & Partial<Omit<OwnFunction, keyof OwnFile>>;
+/** An operation of the user: its file and, when it can be used, what its function or its macro says. */
+export type OwnOperation = OwnFile & Partial<Omit<OwnFunction, keyof OwnFile>> & Partial<Pick<OwnMacro, "steps" | "definition">>;
 
-/** A step that runs a function of the user. */
+/** A step that runs an operation of the user. */
 export interface OwnStep {
+  type: OwnKind;
   name: string;
   /** Title of the version the step carries. */
   title: string;

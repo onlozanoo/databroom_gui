@@ -234,7 +234,14 @@ export function ParamField({ param, value, onChange, columns, error, example, in
     "aria-invalid": error ? true : undefined,
     "aria-describedby": describedBy || undefined,
   };
-  const placeholder = example === undefined ? undefined : t("operations.form.eg", { value: asText(example) });
+  // the fields of a macro have the name and the first value its author gave them
+  const usual = param.ui.label && !param.required && !["", "[]", "{}"].includes(asText(param.default));
+  const placeholder = usual
+    ? t("operations.form.ifEmpty", { value: asText(param.default) })
+    : example === undefined ? undefined : t("operations.form.eg", { value: asText(example) });
+  const label = param.ui.label
+    ? <span className={styles.givenName}>{String(param.ui.label)}</span>
+    : <span className={styles.paramName}>{param.name}</span>;
 
   let control;
   switch (param.kind) {
@@ -242,7 +249,7 @@ export function ParamField({ param, value, onChange, columns, error, example, in
       control = (
         <label className={styles.check}>
           <input type="checkbox" {...common} checked={value as boolean} onChange={(event) => onChange(event.target.checked)} />
-          <span className={styles.paramName}>{param.name}</span>
+          {label}
         </label>
       );
       break;
@@ -360,12 +367,12 @@ export function ParamField({ param, value, onChange, columns, error, example, in
       {param.kind !== "bool" &&
         (grouped ? (
           <span id={`${id}-label`} className={forms.label}>
-            <span className={styles.paramName}>{param.name}</span>
+            {label}
             {!param.required && <span className={styles.optional}> · {t("operations.form.optional")}</span>}
           </span>
         ) : (
           <label id={`${id}-label`} htmlFor={id} className={forms.label}>
-            <span className={styles.paramName}>{param.name}</span>
+            {label}
             {!param.required && <span className={styles.optional}> · {t("operations.form.optional")}</span>}
           </label>
         ))}

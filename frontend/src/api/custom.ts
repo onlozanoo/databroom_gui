@@ -4,13 +4,19 @@ import { ApiError, getJson, sendJson } from "./client";
 import { previewKey, useSettled } from "./datasets";
 import { customKey, datasetsKey, projectKey, useProject, useProjectMutation } from "./projects";
 import { withReview } from "./review";
-import type { DatasetEntry, FunctionRun, FunctionTry, OwnFunction, OwnOperations, OwnScope, ProjectState, Step } from "./types";
+import type {
+  DatasetEntry, FunctionRun, FunctionTry, MacroDefinition, MacroDraft, MacroField, MacroStep, OwnFunction, OwnKind, OwnMacro,
+  OwnOperations, OwnScope, ProjectState, Step,
+} from "./types";
 
 /** The Core operation behind a step that runs a function of the user (``{name, source, params}``). */
 export const OWN_FUNCTION = "custom_function";
+/** The one behind a step that runs a macro (``{definition, params}``). */
+export const MACRO = "macro";
 
 const listKey = [...customKey, "list"] as const;
 const readKey = ["custom-read"] as const;
+const draftKey = ["macro-draft"] as const;
 const runsKey = ["custom-runs"] as const;
 /** The text settles for this long before its function is read again. */
 export const READ_DELAY_MS = 400;
@@ -49,6 +55,34 @@ export function useReadFunction(source: string | null, delay = 0) {
     retry: false,
   });
   return { ...query, settling: settled !== source || query.isPlaceholderData };
+}
+
+/** The macro a recorded step carries, as an operation; ``null`` = nothing to read. */
+export function useReadMacro(definition: unknown) {
+  return useQuery({
+    queryKey: [...readKey, "macro", definition] as const,
+    queryFn: () =>
+      sendJson<{ operation: OwnMacro | null; error: FunctionReading["error"] }>("POST", "/custom/macros/read", { definition }),
+    enabled: definition !== null,
+    staleTime: Infinity,
+    gcTime: 60_000,
+    retry: false,
+  });
+}
+
+/** What a macro is made from: steps of a dataset (``step_ids`` null: all the ones it can have) or itself. */
+export type DraftSource = { dataset_id: string; step_ids: string[] | null } | { definition: MacroDefinition };
+
+/** Every parameter a macro can ask for. While other steps are being read, the last answer stays. */
+export function useMacroDraft(source: DraftSource) {
+  return useQuery({
+    queryKey: [...draftKey, source] as const,
+    queryFn: () => sendJson<MacroDraft>("POST", "/custom/macros/draft", source),
+    placeholderData: (previous) => previous,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
 }
 
 export interface TryVariables {
@@ -91,6 +125,21 @@ export interface SaveFunctionVariables {
 export const useSaveFunction = () =>
   useOwnMutation((variables: SaveFunctionVariables) => sendJson<Saved>("POST", "/custom", variables));
 
+export interface SaveMacroVariables {
+  title: string;
+  description: string;
+  steps: MacroStep[];
+  fields: Omit<MacroField, "param">[];
+  scope: OwnScope;
+  /** The macro being changed and the SHA-256 of the version it was opened from; without them, a new one. */
+  name?: string;
+  base_sha256?: string | null;
+  overwrite?: boolean;
+}
+
+export const useSaveMacro = () =>
+  useOwnMutation((variables: SaveMacroVariables) => sendJson<Saved>("POST", "/custom/macros", variables));
+
 export const useImportFunction = () =>
   useOwnMutation((variables: { path: string; scope: OwnScope; overwrite?: boolean }) =>
     sendJson<Saved>("POST", "/custom/import", variables),
@@ -98,14 +147,14 @@ export const useImportFunction = () =>
 
 /** Copies an operation of the project to the library, or the other way round (``to``: where it goes). */
 export const useCopyOperation = () =>
-  useOwnMutation(({ name, ...body }: { name: string; to: OwnScope; overwrite?: boolean }) =>
+  useOwnMutation(({ name, ...body }: { name: string; type: OwnKind; to: OwnScope; overwrite?: boolean }) =>
     sendJson<Saved>("POST", `/custom/operations/${encodeURIComponent(name)}/copy`, body),
   );
 
 /** Takes an operation out of the project (its file is kept) or deletes it from the library. */
 export const useRemoveOperation = () =>
-  useOwnMutation(({ name, scope }: { name: string; scope: OwnScope }) =>
-    sendJson<OwnOperations>("DELETE", `/custom/${scope}/${encodeURIComponent(name)}`),
+  useOwnMutation(({ name, type, scope }: { name: string; type: OwnKind; scope: OwnScope }) =>
+    sendJson<OwnOperations>("DELETE", `/custom/${scope}/${encodeURIComponent(name)}?type=${type}`),
   );
 
 /** Refreshes everything that may have been waiting for code to be allowed, or for a function to run again. */

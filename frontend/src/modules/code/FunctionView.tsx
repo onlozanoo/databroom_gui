@@ -188,7 +188,7 @@ export function FunctionView({ fn, dataset }: { fn: OpenFunction; dataset: Datas
     if (!fn.name) return;
     forget();
     try {
-      const saved = await copy.mutateAsync({ name: fn.name, to, overwrite });
+      const saved = await copy.mutateAsync({ name: fn.name, type: "function", to, overwrite });
       setWritten({ path: saved.written, renamedFrom: null });
       if (to === "project") offerUpdate(saved.name, saved);
     } catch (error) {

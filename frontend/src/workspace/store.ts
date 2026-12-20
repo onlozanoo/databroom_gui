@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import type { PipelineEntry } from "../api/types";
+import type { OwnKind, OwnScope, PipelineEntry } from "../api/types";
 
 /** Changes to the user's operations that replace or delete code: they are confirmed first. */
 export type OwnAction = "replaceInLibrary" | "bringFromLibrary" | "deleteFromLibrary";
@@ -15,11 +15,14 @@ export type WorkspaceDialog =
   | { kind: "exportData"; datasetId: string; at: number | null }
   /** Choose the rows of its file a dataset works on. */
   | { kind: "sample"; datasetId: string }
-  /** Copy a .py file with a function to the project or the library. */
+  /** Copy a file with a function or a macro to the project or the library. */
   | { kind: "importFunction" }
   /** Choose which steps take the current version of an operation of the project. */
   | { kind: "updateSteps"; name: string }
-  | { kind: "ownConfirm"; action: OwnAction; name: string }
+  | { kind: "ownConfirm"; action: OwnAction; type: OwnKind; name: string }
+  /** Save steps of a dataset as one operation, or change one of the saved macros. */
+  | { kind: "createMacro"; datasetId: string }
+  | { kind: "editMacro"; scope: OwnScope; name: string }
   | null;
 
 interface WorkspaceDialogsState {

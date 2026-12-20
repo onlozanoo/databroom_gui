@@ -205,7 +205,7 @@ describe("Own operations in the panel", () => {
 
   it("imports a .py file without running it or allowing its code", async () => {
     const { api, user } = setup("/m/data-cleaning");
-    await user.click(await screen.findByRole("button", { name: "Importar un archivo .py…" }));
+    await user.click(await screen.findByRole("button", { name: "Importar una operación…" }));
     await user.click(await screen.findByRole("button", { name: /^Data/ }));
     await user.click(await screen.findByRole("button", { name: /imported\.py/ }));
     await user.click(screen.getByRole("button", { name: "Importar" }));
@@ -261,7 +261,7 @@ describe("Own operations in Data Cleaning", () => {
     expect(await within(steps).findByRole("button", { name: /^Prefijar/ })).toHaveTextContent("order_id");
     // the library does not repeat what the project already has
     await user.click(screen.getByRole("button", { name: "Mis operaciones" }));
-    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Prefijar…", "limpiar…"]);
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Prefijar…", "limpiar…", "Crear macro…"]);
   });
 
   it("do not run code of others until the user reviews it", async () => {

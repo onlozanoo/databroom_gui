@@ -7,7 +7,7 @@ import {
   type OutdatedStep,
 } from "../api/custom";
 import { useProject } from "../api/projects";
-import type { DataFileEntry, OwnScope } from "../api/types";
+import type { DataFileEntry, OwnKind, OwnScope } from "../api/types";
 import { RunningFunctions } from "../code/RunningFunctions";
 import { errorText } from "../i18n/errors";
 import formStyles from "../operations/OperationForm.module.css";
@@ -19,7 +19,7 @@ import forms from "../ui/forms.module.css";
 import { useWorkspaceDialogs, type OwnAction } from "./store";
 import styles from "./Workspace.module.css";
 
-/** Copy a .py file with a function to the project or to the library. Its code is reviewed before it runs. */
+/** Copy a file with a function (its code is reviewed before it runs) or a macro to the project or to the library. */
 export function ImportFunctionDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const { functionFolder, setFunctionFolder } = useWorkspaceDialogs();
@@ -207,20 +207,22 @@ export function UpdateStepsDialog({ name, onClose }: { name: string; onClose: ()
 }
 
 /** Asked before code that cannot be recovered from the app is replaced or deleted. */
-export function OwnConfirmDialog({ action, name, onClose }: { action: OwnAction; name: string; onClose: () => void }) {
+export function OwnConfirmDialog({ action, type, name, onClose }: {
+  action: OwnAction; type: OwnKind; name: string; onClose: () => void;
+}) {
   const { t } = useTranslation();
   const project = useProject();
   const own = useOwnOperations();
   const copy = useCopyOperation();
   const remove = useRemoveOperation();
   const show = useWorkspaceDialogs((state) => state.show);
-  const title = own.data?.library.find((item) => item.name === name)?.title ?? name;
+  const title = own.data?.library.find((item) => item.name === name && item.type === type)?.title ?? name;
   const submit = async () => {
     try {
-      if (action === "deleteFromLibrary") await remove.mutateAsync({ name, scope: "library" });
+      if (action === "deleteFromLibrary") await remove.mutateAsync({ name, type, scope: "library" });
       else {
         const to = action === "replaceInLibrary" ? "library" : "project";
-        const lists = await copy.mutateAsync({ name, to, overwrite: true });
+        const lists = await copy.mutateAsync({ name, type, to, overwrite: true });
         if (to === "project" && outdatedSteps(project.data, lists, name).length) {
           show({ kind: "updateSteps", name });
           return;

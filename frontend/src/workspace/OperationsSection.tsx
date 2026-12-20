@@ -1,5 +1,7 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { AlertTriangle, FileInput, MoreHorizontal, Plus, ShieldQuestion, SquareFunction } from "lucide-react";
+import {
+  AlertTriangle, FileInput, ListOrdered, MoreHorizontal, Plus, ShieldQuestion, SquareFunction,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 
@@ -17,7 +19,8 @@ import styles from "./Workspace.module.css";
 
 /**
  * The user's own operations: the ones of the project and the ones of the library on this computer. While the Code
- * module is open they open in its editor; elsewhere the list only shows them (this section never switches modules).
+ * module is open the functions open in its editor; elsewhere the list only shows them (this section never switches
+ * modules). The macros open in a dialog.
  */
 export function OperationsSection() {
   const { t, i18n } = useTranslation();
@@ -34,6 +37,7 @@ export function OperationsSection() {
   const engine = useDatasetPreview(useActiveDataset()?.id).data?.engine;
   const canOpen = moduleId === CODE_MODULE_ID;
   const projectId = project.data?.manifest.id ?? null;
+  const openable = (item: OwnOperation) => (item.type === "macro" ? item.error === null : canOpen && item.source !== null);
   const lists = { project: own.data?.project ?? [], library: own.data?.library ?? [] };
   const error = own.error ?? copy.error ?? remove.error;
 
@@ -42,17 +46,21 @@ export function OperationsSection() {
   });
   const tabOf = (item: OwnOperation) => functions.find((fn) => sameFunction(fn, identity(item)));
   const open = (item: OwnOperation) => {
+    if (item.type === "macro") {
+      show({ kind: "editMacro", scope: item.scope, name: item.name });
+      return;
+    }
     const source = item.source ?? "";
     openFunction({ ...identity(item), code: source, saved: source, base: item.sha256 });
   };
   const copyTo = (item: OwnOperation, to: OwnScope) => {
     remove.reset();
-    copy.mutate({ name: item.name, to });
+    copy.mutate({ name: item.name, type: item.type, to });
   };
   const removeFromProject = (item: OwnOperation) => {
     copy.reset();
-    const tab = tabOf(item);
-    remove.mutate({ name: item.name, scope: "project" }, {
+    const tab = item.type === "function" ? tabOf(item) : undefined;
+    remove.mutate({ name: item.name, type: item.type, scope: "project" }, {
       onSuccess: () => tab && tab.code === tab.saved && closeFunction(tab.id),
     });
   };
@@ -74,11 +82,11 @@ export function OperationsSection() {
           <DropdownMenu.Content className={menu.menu} align="start" side="right" sideOffset={4}>
             <DropdownMenu.Item
               className={menu.item}
-              disabled={!canOpen || item.source === null}
-              title={canOpen ? undefined : t("own.openInCodeModule")}
+              disabled={!openable(item)}
+              title={canOpen || item.type === "macro" ? undefined : t("own.openInCodeModule")}
               onSelect={() => open(item)}
             >
-              {t("own.edit")}
+              {t(item.type === "macro" ? "own.macro.edit" : "own.edit")}
             </DropdownMenu.Item>
             {outdated > 0 && (
               <DropdownMenu.Item className={menu.item} onSelect={() => show({ kind: "updateSteps", name: item.name })}>
@@ -94,13 +102,13 @@ export function OperationsSection() {
               <>
                 <DropdownMenu.Item
                   className={menu.item}
-                  onSelect={() => show({ kind: "ownConfirm", action: "replaceInLibrary", name: item.name })}
+                  onSelect={() => show({ kind: "ownConfirm", action: "replaceInLibrary", type: item.type, name: item.name })}
                 >
                   {t("own.replaceInLibrary")}
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
                   className={menu.item}
-                  onSelect={() => show({ kind: "ownConfirm", action: "bringFromLibrary", name: item.name })}
+                  onSelect={() => show({ kind: "ownConfirm", action: "bringFromLibrary", type: item.type, name: item.name })}
                 >
                   {t("own.bringFromLibrary")}
                 </DropdownMenu.Item>
@@ -119,7 +127,7 @@ export function OperationsSection() {
             ) : (
               <DropdownMenu.Item
                 className={menu.item}
-                onSelect={() => show({ kind: "ownConfirm", action: "deleteFromLibrary", name: item.name })}
+                onSelect={() => show({ kind: "ownConfirm", action: "deleteFromLibrary", type: item.type, name: item.name })}
               >
                 {t("own.deleteFromLibrary")}
               </DropdownMenu.Item>
@@ -133,21 +141,22 @@ export function OperationsSection() {
   const list = (scope: OwnScope) => (
     <ul className={styles.list} aria-label={t(`own.group_${scope}`)}>
       {lists[scope].map((item) => {
-        const tab = tabOf(item);
+        const macro = item.type === "macro";
+        const tab = macro ? undefined : tabOf(item);
         const current = canOpen && tab !== undefined && active === functionTab(tab.id);
         const problem = item.error ? errorMessage(item) : null;
         return (
-          <li key={item.name} className={`${styles.item} ${current ? styles.active : ""}`}>
+          <li key={`${item.type}-${item.name}`} className={`${styles.item} ${current ? styles.active : ""}`}>
             <button
               type="button"
               className={styles.itemButton}
-              aria-label={t("own.openNamed", { name: item.title })}
+              aria-label={t(macro ? "own.macro.editNamed" : "own.openNamed", { name: item.title })}
               aria-current={current ? "true" : undefined}
-              title={canOpen ? problem ?? item.path : t("own.openInCodeModule")}
-              disabled={!canOpen || item.source === null}
+              title={canOpen || macro ? problem ?? item.path : t("own.openInCodeModule")}
+              disabled={!openable(item)}
               onClick={() => open(item)}
             >
-              <SquareFunction size={14} aria-hidden="true" />
+              {macro ? <ListOrdered size={14} aria-hidden="true" /> : <SquareFunction size={14} aria-hidden="true" />}
               <span className={styles.itemName}>{item.title}</span>
               {problem ? (
                 <span className={styles.itemFlag} title={problem}>
@@ -208,7 +217,7 @@ export function OperationsSection() {
           {list("library")}
         </>
       )}
-      {!canOpen && lists.project.length + lists.library.length > 0 && (
+      {!canOpen && [...lists.project, ...lists.library].some((item) => item.type === "function") && (
         <p className={panel.empty}>{t("own.openInCodeModule")}</p>
       )}
       {error && (

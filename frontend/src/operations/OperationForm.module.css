@@ -68,9 +68,26 @@
   word-break: break-word;
 }
 
+.macroSteps {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-6);
+}
+
+.macroDetail {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
 .paramName {
   font: var(--text-mono);
   font-weight: 600;
+}
+
+/* A field named by the user (macros) */
+.givenName {
+  font: var(--text-label);
 }
 
 .optional {
