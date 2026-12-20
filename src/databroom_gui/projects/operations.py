@@ -81,7 +81,7 @@ def describe(file: Path, scope: str, name: str) -> Dict[str, Any]:
     try:
         text = read_text(file)
         item["updated_at"] = datetime.fromtimestamp(file.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
-        item["source"] = text
+        item["source"], item["sha256"] = text, core_adapter.function_digest(text)
         item.update(core_adapter.read_function(text))
         item["trusted"] = trust.is_function_trusted(item["sha256"])
     except (ProjectError, CoreOperationError) as exc:

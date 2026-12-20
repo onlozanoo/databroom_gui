@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
+from databroom_gui.api.waiting import while_wanted
 from databroom_gui.projects.session import ProjectSession
 
 router = APIRouter()
@@ -182,12 +183,14 @@ def edit_cells(dataset_id: str, body: EditCellsBody, request: Request) -> Dict[s
 
 
 @router.post("/datasets/{dataset_id}/preview-step")
-def preview_step(dataset_id: str, body: PreviewStepBody, request: Request) -> Dict[str, Any]:
+async def preview_step(dataset_id: str, body: PreviewStepBody, request: Request) -> Dict[str, Any]:
     """Run a Core operation on the first PREVIEW_STEP_SAMPLE rows of a state of the dataset without changing
     it: the current state (a new step), the state before step ``at`` (editing it) or after ``at`` steps
-    (inserting there). Editing and inserting also report how the following steps behave (``later``)."""
-    return _session(request).preview_step(dataset_id, body.function, body.args, body.kwargs,
-                                          PREVIEW_STEP_SAMPLE, PREVIEW_STEP_SHOWN, body.at, body.mode)
+    (inserting there). Editing and inserting also report how the following steps behave (``later``). When the
+    interface stops waiting, the functions of the user it runs are stopped."""
+    return await while_wanted(request, lambda cancellation: _session(request).preview_step(
+        dataset_id, body.function, body.args, body.kwargs, PREVIEW_STEP_SAMPLE, PREVIEW_STEP_SHOWN, body.at, body.mode,
+        cancellation))
 
 
 @router.post("/datasets/{dataset_id}/steps")

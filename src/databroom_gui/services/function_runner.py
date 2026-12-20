@@ -29,18 +29,31 @@ PREVIEW_LIMIT = 30     # seconds of a preview or a try
 OUTPUT_CHARS = 20_000  # last part of what a function prints that is kept
 SPARE_IDLE = 600       # seconds a waiting process is kept without any use
 
+
+class Cancellation:
+    """Lets who asked for some runs give them up together (:meth:`FunctionRunner.give_up`), also the ones that have not
+    started yet."""
+
+    def __init__(self) -> None:
+        self.given_up = False
+
+
 _limit: ContextVar[Optional[int]] = ContextVar("databroom_function_limit", default=None)
+_cancellation: ContextVar[Optional[Cancellation]] = ContextVar("databroom_function_cancellation", default=None)
 
 
 @contextmanager
-def time_limit(seconds: Optional[int]):
-    """Functions of this block stop after ``seconds`` (or after the limit of an outer block, when it is shorter)."""
+def time_limit(seconds: Optional[int], cancellation: Optional[Cancellation] = None):
+    """Functions of this block stop after ``seconds`` (or after the limit of an outer block, when it is shorter), or
+    when ``cancellation`` is given up."""
     current = _limit.get()
     chosen = [value for value in (current, seconds) if value]
     token = _limit.set(min(chosen) if chosen else None)
+    owner = _cancellation.set(cancellation or _cancellation.get())
     try:
         yield
     finally:
+        _cancellation.reset(owner)
         _limit.reset(token)
 
 
@@ -112,6 +125,7 @@ class _Run:
         self.name, self.worker, self.limit = name, worker, limit
         self.started = time.monotonic()
         self.cancelled = False
+        self.cancellation = _cancellation.get()
 
     def info(self) -> Dict[str, Any]:
         return {"id": self.id, "name": self.name, "limit": self.limit,
@@ -157,8 +171,9 @@ class FunctionRunner:
 
     # -- running ---------------------------------------------------------------------------------
     def _begin(self, name: str, limit: int) -> _Run:
+        given_up = _cancellation.get()
         with self._lock:
-            if self._closing:
+            if self._closing or (given_up is not None and given_up.given_up):
                 raise FunctionStopped("function_cancelled", name, limit)
             self._used = time.monotonic()
             ready, self._spare = self._spare, None
@@ -224,10 +239,18 @@ class FunctionRunner:
     def cancel(self, run_id: Optional[str] = None) -> None:
         """Stop a run, or all of them. It returns at once; who asked for the run gets ``function_cancelled``."""
         with self._lock:
-            runs = [run for run in self._runs.values() if run_id in (None, run.id)]
-            for run in runs:
-                run.cancelled = True
+            self._stop([run for run in self._runs.values() if run_id in (None, run.id)])
+
+    def give_up(self, cancellation: Cancellation) -> None:
+        """Stop the runs of ``cancellation`` and let no other one start."""
+        with self._lock:
+            cancellation.given_up = True
+            self._stop([run for run in self._runs.values() if run.cancellation is cancellation])
+
+    @staticmethod
+    def _stop(runs: List[_Run]) -> None:
         for run in runs:
+            run.cancelled = True
             threading.Thread(target=kill_tree, args=(run.worker.process,), daemon=True).start()
 
     def start(self) -> None:

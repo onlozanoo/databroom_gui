@@ -3,6 +3,7 @@
 import datetime as dt
 import decimal
 import pickle
+import threading
 import time
 import uuid
 
@@ -12,7 +13,7 @@ import polars as pl
 import pytest
 
 from databroom_gui.services import function_runner, table_transfer
-from databroom_gui.services.function_runner import FunctionFailed, FunctionStopped, time_limit
+from databroom_gui.services.function_runner import Cancellation, FunctionFailed, FunctionStopped, time_limit
 
 
 @pytest.fixture(scope="module")
@@ -60,7 +61,7 @@ POLARS_TYPES = pl.DataFrame({
     "time": [dt.time(1, 2), None], "delta": [dt.timedelta(days=1), None], "lists": [[1], None],
     "struct": [{"a": 1, "b": "x"}, None], "money": [decimal.Decimal("1.10"), None], "bytes": [b"a", None],
     "nothing": [None, None],
-}).with_columns(category=pl.Series(["x", "y"], dtype=pl.Categorical), enum=pl.Series(["x", "y"], dtype=pl.Enum(["y", "x"])),
+}, schema_overrides={"money": pl.Decimal(38, 2)}).with_columns(category=pl.Series(["x", "y"], dtype=pl.Categorical), enum=pl.Series(["x", "y"], dtype=pl.Enum(["y", "x"])),
                 zone=pl.Series([dt.datetime(2024, 1, 1)] * 2).dt.replace_time_zone("Europe/Madrid"))
 
 
@@ -135,6 +136,31 @@ def test_the_time_limit_kills_everything_it_started(functions, tmp_path):
     assert time.monotonic() - started < 10 and not functions.active()
     time.sleep(max(0, 8 - (time.monotonic() - started)))
     assert not marker.exists()
+
+
+def test_giving_up_stops_only_its_runs_and_the_ones_to_come(functions):
+    cancellation, ended = Cancellation(), []
+
+    def start(owner, body):
+        with time_limit(30, owner):
+            try:
+                ended.append(run(functions, body).table["n"].tolist())
+            except FunctionStopped as exc:
+                ended.append(exc.code)
+
+    threads = [threading.Thread(target=start, args=call) for call in (
+        (cancellation, "import time\ntime.sleep(60)"), (None, "import time\ntime.sleep(3)\nreturn df"))]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + 20
+    while len(functions.active()) < 2 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    functions.give_up(cancellation)
+    for thread in threads:
+        thread.join(30)
+    assert ended == ["function_cancelled", [1, 2]]
+    start(cancellation, "return df")
+    assert ended[-1] == "function_cancelled" and not functions.active()
 
 
 def test_the_function_does_not_see_the_input_of_the_app_nor_its_modules(functions, tmp_path):

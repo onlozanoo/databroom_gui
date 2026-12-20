@@ -358,6 +358,19 @@ def test_a_file_changed_outside_the_app_asks_again(api, project, data, tmp_path)
     assert not (tmp_path / "ran").exists()
 
 
+def test_repairing_code_of_others_does_not_make_it_trusted(api, project, data, tmp_path):
+    save(api, DOUBLE)
+    broken = leaves(tmp_path / "ran", "double").replace("return df", "return (df")
+    (project / "operations" / "double.py").write_text(broken, encoding="utf-8")
+    item = ok(api.get("/api/custom"))["project"][0]
+    assert item["error"]["code"] == "invalid_function" and item["source"] == broken and item["sha256"]
+    fixed = leaves(tmp_path / "ran", "double")  # opened in the editor, corrected and saved over the same file
+    saved = save(api, fixed, base_sha256=item["sha256"])["project"][0]
+    assert saved["error"] is None and saved["trusted"] is False
+    error(add(api, data, own("double")), "untrusted_code")
+    assert not (tmp_path / "ran").exists()
+
+
 def test_a_project_cannot_name_files_outside_its_folder(api, project, tmp_path):
     (tmp_path / "secret.py").write_text(DOUBLE, encoding="utf-8")
     ok(api.post("/api/project/close", json={}))
@@ -449,6 +462,16 @@ def test_a_branch_and_the_generated_code(api, data):
     assert "Python" in problem["reason"] and len(steps_of(state, data)) == 1
 
 
+def test_a_problem_of_the_code_says_which_step_it_is(api, data):
+    """The script leaves out the disabled steps, so its numbers are not the ones of the history."""
+    save(api, DOUBLE)
+    first = steps_of(ok(add(api, data, {"function": "sort_rows", "kwargs": {"by": ["n"]}})), data)[0]
+    ok(add(api, data, own("double", column="n")))
+    ok(api.patch(f"/api/datasets/{data}/steps/{first['id']}", json={"enabled": False}))
+    problem, = ok(api.get(f"/api/datasets/{data}/code?language=r"))["problems"]
+    assert (problem["step"], problem["index"]) == (1, 1)
+
+
 def test_the_trusted_code_is_kept_apart_from_the_scripts(tmp_path):
     trust.trust_functions(["a", "b"])
     trust.trust(tmp_path / "x.py", "c")
@@ -459,14 +482,53 @@ def test_the_trusted_code_is_kept_apart_from_the_scripts(tmp_path):
 
 # -- the whole app ---------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("ending", ["closed", "killed"])
-def test_no_function_outlives_the_app(tmp_path, monkeypatch, ending):
-    """Closing the app does not wait for a function that runs; killing it leaves nothing behind either."""
+def free_port():
     import socket
 
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
-        port = free.getsockname()[1]
+        return free.getsockname()[1]
+
+
+def test_a_preview_nobody_waits_for_is_stopped(tmp_path):
+    """The form changed or was closed: what it was computing does not keep the project busy for 30 seconds."""
+    import http.client
+
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(create_app(static_dir=tmp_path / "static"), port=free_port(), log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: server.started)
+
+        def send(path, body):
+            connection = http.client.HTTPConnection("127.0.0.1", server.config.port, timeout=30)
+            connection.request("POST", f"/api{path}", json.dumps(body), {"Content-Type": "application/json", **CLIENT})
+            return connection
+
+        def call(path, body):
+            return json.loads(send(path, body).getresponse().read())
+
+        (tmp_path / "data.csv").write_text("n\n1\n", encoding="utf-8")
+        call("/projects", {"parent": str(tmp_path / "work"), "name": "Own"})
+        data = call("/datasets/import", {"path": str(tmp_path / "data.csv")})["manifest"]["ui"]["active_dataset"]
+        call("/custom", {"source": slow(tmp_path / "ran")})
+        abandoned = send(f"/datasets/{data}/preview-step", own("slow"))
+        wait_for((tmp_path / "ran").exists)
+        started = time.monotonic()
+        abandoned.close()
+        answer = call(f"/datasets/{data}/preview-step", {"function": "sort_rows", "kwargs": {"by": ["n"]}})
+        assert answer["total_rows"] == 1 and time.monotonic() - started < 10 and not functions.active()
+    finally:
+        server.should_exit = True
+        thread.join(15)
+
+
+@pytest.mark.parametrize("ending", ["closed", "killed"])
+def test_no_function_outlives_the_app(tmp_path, monkeypatch, ending):
+    """Closing the app does not wait for a function that runs; killing it leaves nothing behind either."""
+    port = free_port()
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {}
     app = subprocess.Popen([sys.executable, "-m", "databroom_gui", "--no-browser", "--port", str(port)], **group)
     try:

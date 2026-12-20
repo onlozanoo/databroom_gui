@@ -108,6 +108,13 @@ def read_function(source: str) -> Dict[str, Any]:
     return item
 
 
+def function_digest(source: str) -> str:
+    """SHA-256 of the text of a function, as :func:`read_function` gives it."""
+    from databroom.core import custom
+
+    return custom.digest(source)
+
+
 def runs_functions(steps: List[Dict[str, Any]]) -> bool:
     """Whether one of the enabled ``steps`` runs a function of the user."""
     return any(step.get("function") == OWN_FUNCTION and step.get("enabled", True) for step in steps)

@@ -36,11 +36,12 @@ def shortcuts() -> List[Dict[str, str]]:
 
 
 PIPELINE_EXTENSIONS = {".json": "pipeline"}
+FUNCTION_EXTENSIONS = {".py": "function"}
 
 
 def list_folder(path: Optional[str], include_files: bool = False, kind: str = "data") -> Dict[str, Any]:
     """Subfolders of ``path`` and, with ``include_files``, its files of ``kind``: importable data files
-    (``"data"``) or pipeline files (``"pipeline"``, *.json)."""
+    (``"data"``), pipeline files (``"pipeline"``, *.json) or Python files (``"function"``, *.py)."""
     if path:
         folder = Path(path).expanduser()
     else:
@@ -55,6 +56,8 @@ def list_folder(path: Optional[str], include_files: bool = False, kind: str = "d
         extensions: Dict[str, str] = {}
     elif kind == "pipeline":
         extensions = PIPELINE_EXTENSIONS
+    elif kind == "function":
+        extensions = FUNCTION_EXTENSIONS
     else:
         extensions = core_adapter.importable_extensions()
     truncated = False

@@ -1206,14 +1206,15 @@ class ProjectSession(OperationsMixin):
         return {key: dataset["sample"][key] for key in ("rows", "take")} if self._is_sample(dataset) else None
 
     def preview_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any],
-                     sample_rows: int, shown_rows: int, at: Optional[int] = None,
-                     mode: str = "append") -> Dict[str, Any]:
+                     sample_rows: int, shown_rows: int, at: Optional[int] = None, mode: str = "append",
+                     cancellation: Optional[function_runner.Cancellation] = None) -> Dict[str, Any]:
         """Effect of one operation on the first rows of a state of the dataset (nothing changes).
 
         ``mode`` ``append`` (default): a new last step, on the current state. ``edit``: new parameters for
         the step at index ``at``, on the state before it. ``insert``: a new step at index ``at``, on the
         state after ``steps[:at]``. For ``edit`` and ``insert`` the answer also has ``later``: how the steps
-        from ``at`` on behave with the change, on the same sample (Core ``check_steps``)."""
+        from ``at`` on behave with the change, on the same sample (Core ``check_steps``). ``cancellation`` stops the
+        functions of the user it runs on the sample."""
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
             steps = dataset["steps"]
@@ -1234,7 +1235,7 @@ class ProjectSession(OperationsMixin):
             try:
                 if errors:
                     raise CoreOperationError("preview_failed", next(iter(errors.values())))
-                with function_runner.time_limit(function_runner.PREVIEW_LIMIT):
+                with function_runner.time_limit(function_runner.PREVIEW_LIMIT, cancellation):
                     data = core_adapter.preview_step(frame, function, args, kwargs, sample_rows, shown_rows)
                 if mode != "append":
                     step = dict(data["step"])
@@ -1244,7 +1245,7 @@ class ProjectSession(OperationsMixin):
                     else:
                         changed, _ = core_adapter.edit_history("insert_step", steps, at, step)
                     self._prepare(frame, core_adapter.referenced_aliases(changed[at:]))
-                    with function_runner.time_limit(function_runner.PREVIEW_LIMIT):
+                    with function_runner.time_limit(function_runner.PREVIEW_LIMIT, cancellation):
                         data["later"] = core_adapter.check_steps(frame, changed, at, sample_rows)
             except CoreOperationError as exc:
                 raise project_error(exc) from exc
@@ -1603,7 +1604,7 @@ class ProjectSession(OperationsMixin):
         except CoreOperationError as exc:
             status = 400 if exc.code == "invalid_language" else 422
             raise ProjectError(exc.code, exc.message, status_code=status) from exc
-        data["spans"] = self._step_spans(dataset, at, data.get("spans"), data["history_steps"])
+        self._number_steps(data, dataset["steps"], at)
         data.update(self._shown(dataset, at))
         data["issue"] = issue
         data["sample"] = self._sample_now(dataset_id)
@@ -1625,18 +1626,18 @@ class ProjectSession(OperationsMixin):
         return dict(shown, steps=steps), run["recipe"].first(ran), run["issue"], source
 
     @staticmethod
-    def _step_spans(dataset: Dict[str, Any], at: Optional[int], spans: Optional[List[Dict[str, int]]],
-                    ran: int) -> Optional[List[Dict[str, int]]]:
-        """Core numbers the operations the frame ran (one per enabled step, in order): give each span the
-        position of its step in the dataset's history instead."""
-        if spans is None:
-            return None
-        steps = dataset["steps"] if at is None else dataset["steps"][:at]
-        enabled = [index for index, step in enumerate(steps) if step.get("enabled", True)]
-        if ran > len(enabled):  # the frame does not match the steps: no line is attributed
-            return []
-        return [{"index": enabled[span["step"] - 1], "first": span["first"], "last": span["last"]}
-                for span in spans if 1 <= span["step"] <= ran]
+    def _number_steps(data: Dict[str, Any], steps: List[Dict[str, Any]], at: Optional[int]) -> None:
+        """Core numbers the operations the frame ran (one per enabled step, in order): say the position (``index``)
+        in the dataset's history of the step of each span and of each problem."""
+        enabled = [index for index, step in enumerate(steps if at is None else steps[:at]) if step.get("enabled", True)]
+        ran = data["history_steps"]
+        positions = enabled[:ran] if ran <= len(enabled) else []  # the frame does not match the steps: unknown
+        for problem in data["problems"]:
+            number = problem["step"]
+            problem["index"] = positions[number - 1] if 1 <= number <= len(positions) else None
+        if data.get("spans") is not None:
+            data["spans"] = [{"index": positions[span["step"] - 1], "first": span["first"], "last": span["last"]}
+                             for span in data["spans"] if 1 <= span["step"] <= len(positions)]
 
     def export_notebook(self, dataset_id: str, language: str, at: Optional[int], name: str,
                         folder: Optional[str] = None, overwrite: bool = False) -> Dict[str, Any]:
@@ -1747,8 +1748,7 @@ class ProjectSession(OperationsMixin):
         except CoreOperationError as exc:
             status = 400 if exc.code == "invalid_language" else 422
             raise ProjectError(exc.code, exc.message, status_code=status) from exc
-        data["spans"] = self._step_spans({"steps": state["steps"]}, state["at"], data.get("spans"),
-                                         data["history_steps"])
+        self._number_steps(data, state["steps"], state["at"])
         data.update(self._pipeline_shown(state))
         return data
 
