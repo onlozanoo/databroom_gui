@@ -181,10 +181,13 @@ def read(folder: Path, validate_steps=None) -> Dict[str, Any]:
 
 
 def write(folder: Path, manifest: Dict[str, Any]) -> None:
-    """Write the manifest atomically: a temporary file in the same folder replaces the old one."""
-    target = folder / MANIFEST_NAME
-    text = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
-    fd, tmp = tempfile.mkstemp(prefix=".project.", suffix=".tmp", dir=folder)
+    write_json(folder / MANIFEST_NAME, manifest)
+
+
+def write_json(target: Path, document: Dict[str, Any]) -> None:
+    """Write a file atomically: a temporary file in the same folder replaces the old one."""
+    text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+    fd, tmp = tempfile.mkstemp(prefix=".project.", suffix=".tmp", dir=target.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)

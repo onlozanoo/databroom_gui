@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from databroom_gui.api.app import create_app
 from databroom_gui.projects import manifest as mf
-from databroom_gui.projects.session import TEMP_PREFIX
+from databroom_gui.projects.recovery import SESSION_PREFIX
 
 
 def create(api, parent, name="Ventas 2026", **extra):
@@ -154,7 +154,7 @@ def test_unsaved_changes_block_switching_until_discarded(api, tmp_path):
 def test_quick_session_lives_in_a_temp_folder_and_can_be_saved_as_project(api, tmp_path):
     body = api.post("/api/projects/quick-session", json={}).json()
     temp = Path(body["path"])
-    assert body["temporary"] is True and temp.name.startswith(TEMP_PREFIX)
+    assert body["temporary"] is True and temp.name.startswith(SESSION_PREFIX)
     assert api.post("/api/project/save").json()["detail"]["code"] == "temporary_project"
     assert api.get("/api/projects/recent").json() == []  # quick sessions are not recent projects
 

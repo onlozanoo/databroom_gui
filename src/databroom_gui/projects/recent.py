@@ -1,10 +1,11 @@
-"""Recently opened projects, stored in the user config dir (never inside a project)."""
+"""Recently opened projects, stored in the user config dir (never inside a project). Each one keeps where the user
+was (``ui``: active dataset, module and view), which is not a change of the project."""
 
 import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from databroom_gui.config import config_dir
 from databroom_gui.projects.manifest import MANIFEST_NAME, now_iso
@@ -39,19 +40,27 @@ def _save(items: List[Dict[str, Any]]) -> None:
     os.replace(tmp, _file())
 
 
-def touch(path: Path, name: str, datasets: int) -> None:
+def touch(path: Path, name: str, datasets: int, ui: Optional[Dict[str, Any]] = None) -> None:
     """Put a project at the top of the list."""
-    entry = {"path": str(path), "name": name, "datasets": datasets, "last_opened": now_iso()}
+    entry = {"path": str(path), "name": name, "datasets": datasets, "last_opened": now_iso(), "ui": dict(ui or {})}
     items = [item for item in load() if _key(item["path"]) != _key(str(path))]
     _save([entry] + items)
 
 
-def update(path: Path, name: str, datasets: int) -> None:
-    """Refresh name / dataset count of a listed project without reordering."""
+def ui_of(path: Path) -> Dict[str, Any]:
+    """Where the user was in a listed project."""
+    for item in load():
+        if _key(item["path"]) == _key(str(path)) and isinstance(item.get("ui"), dict):
+            return item["ui"]
+    return {}
+
+
+def update(path: Path, ui: Dict[str, Any], **values: Any) -> None:
+    """Refresh what is kept of a listed project (``name``, ``datasets``) without reordering."""
     items = load()
     for item in items:
         if _key(item["path"]) == _key(str(path)):
-            item.update(name=name, datasets=datasets)
+            item.update(values, ui=dict(ui))
     _save(items)
 
 

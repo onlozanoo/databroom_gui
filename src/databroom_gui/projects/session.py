@@ -4,7 +4,6 @@ import copy
 import json
 import re
 import shutil
-import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -13,14 +12,13 @@ from databroom_gui import __version__
 from databroom_gui.config import SAMPLE_ROWS, SAMPLE_THRESHOLD, state_memory_mb
 from databroom_gui.projects import datasets as ds
 from databroom_gui.projects import manifest as mf
-from databroom_gui.projects import recent
+from databroom_gui.projects import recent, recovery
 from databroom_gui.projects import snapshots as sn
 from databroom_gui.projects import trust
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.services import core_adapter, script_runner
 from databroom_gui.services.core_adapter import CoreOperationError
 
-TEMP_PREFIX = "databroom-session-"
 MAX_UNDO = 200  # history changes kept per dataset to be undone (this app session only)
 PREVIEW_SAMPLE_ROWS = 1000  # rows a disabled step is validated on when its parameters change
 MAX_COPY_CELLS = 1_000_000  # cells one copy to the clipboard may hold
@@ -63,6 +61,12 @@ class ProjectSession:
         self.manifest: Optional[Dict[str, Any]] = None
         self.temporary = False
         self.dirty = False
+        # Copy of the unsaved changes (see projects/recovery.py): the mark that the project is open here, the
+        # saved file the changes start from, and the last copy written
+        self._hold: Optional[recovery.Hold] = None
+        self._base: Optional[str] = None
+        self._copy_text: Optional[str] = None
+        self._copy_at: Optional[str] = None
         # dataset id -> Core frame of the current state (built on first use). When a step fails it holds the
         # last valid state (the state before that step) and the failing step is in _issues.
         self._frames: Dict[str, Any] = {}
@@ -90,10 +94,12 @@ class ProjectSession:
 
     # -- state --------------------------------------------------------------
     def state(self) -> Optional[Dict[str, Any]]:
+        """The open project for the interface. Every change ends here, so its recovery copy is written here too."""
         with self._lock:
             if self.manifest is None or self.folder is None:
                 return None
             return {
+                "autosave": self._keep_copy(),
                 "path": str(self.folder),
                 "temporary": self.temporary,
                 "dirty": self.dirty,
@@ -113,22 +119,62 @@ class ProjectSession:
             raise ProjectError("no_project", "No project is open", status_code=409)
         return self.manifest
 
+    def _keep_copy(self) -> Optional[Dict[str, Optional[str]]]:
+        """Keep the unsaved changes on disk, apart from the project file. A copy that cannot be written never stops
+        the work: it is reported. ``None``: nothing is unsaved. ``saved_at``: time of the last copy. ``problem``:
+        ``in_use`` (another window has the project open and the copy is its own) or ``failed``."""
+        if not self.dirty:
+            return None
+        if not self._hold.owned and not recovery.take_over(self._hold):
+            return {"saved_at": None, "problem": "in_use"}
+        text = json.dumps(self.manifest, ensure_ascii=False)
+        if text != self._copy_text:
+            try:
+                self._copy_at = recovery.write(self.folder, self.manifest, self._base)
+            except OSError:
+                return {"saved_at": self._copy_at, "problem": "failed"}
+            self._copy_text = text
+        return {"saved_at": self._copy_at, "problem": None}
+
+    def _drop_copy(self) -> None:
+        """The changes were saved or discarded."""
+        if self._hold is not None and self._hold.owned:
+            recovery.remove(self.folder)
+        self._copy_text = self._copy_at = None
+
+    @staticmethod
+    def _held(folder: Path) -> recovery.Hold:
+        hold = recovery.Hold(folder)
+        hold.take()
+        return hold
+
+    def _start(self, folder: Path, manifest: Dict[str, Any], hold: recovery.Hold) -> None:
+        """Make a project the open one (the previous one was released)."""
+        self.folder, self.manifest, self.temporary = folder, manifest, recovery.is_session(folder)
+        self._hold, self._base = hold, recovery.fingerprint(folder)
+
     def _guard_unsaved(self, discard: bool) -> None:
         if self.manifest is not None and self.dirty and not discard:
             raise ProjectError("unsaved_changes", "The open project has unsaved changes", str(self.folder), 409)
 
-    def _release(self) -> None:
-        """Forget the current project, deleting it when it is a temporary session. Snapshot files this
-        session wrote or stopped using are deleted unless the saved manifest references them."""
-        if self.temporary and self.folder is not None and self.folder.name.startswith(TEMP_PREFIX):
-            shutil.rmtree(self.folder, ignore_errors=True)
-        elif self.folder is not None and (self._created or self._orphans):
-            try:
-                saved = json.loads((self.folder / mf.MANIFEST_NAME).read_text(encoding="utf-8"))
-                keep = sn.referenced_files(saved.get("snapshots") or [])
-            except (OSError, ValueError, AttributeError):
-                keep = set(self._orphans)  # cannot tell: only drop what this session created
-            self._delete_files((self._created | self._orphans) - keep)
+    def _release(self, keep: bool = False) -> None:
+        """Forget the current project and its unsaved changes, deleting it when it is a temporary session. Snapshot
+        files this session wrote or stopped using are deleted unless the saved manifest references them. ``keep``:
+        nothing is deleted, so the changes can be recovered."""
+        if self.folder is not None and not keep:
+            self._drop_copy()
+            if self.temporary:
+                recovery.delete_session(self.folder)
+            elif self._created or self._orphans:
+                try:
+                    saved = json.loads((self.folder / mf.MANIFEST_NAME).read_text(encoding="utf-8"))
+                    used = sn.referenced_files(saved.get("snapshots") or [])
+                except (OSError, ValueError, AttributeError):
+                    used = set(self._orphans)  # cannot tell: only drop what this session created
+                self._delete_files((self._created | self._orphans) - used)
+        if self._hold is not None:
+            self._hold.release()
+        self._hold = self._base = self._copy_text = self._copy_at = None
         self.folder, self.manifest, self.temporary, self.dirty = None, None, False, False
         self._frames = {}
         self._issues = {}
@@ -170,41 +216,125 @@ class ProjectSession:
             except OSError as exc:
                 raise ProjectError("write_failed", f"Cannot create the project: {exc}", str(target)) from exc
             self._release()
-            self.folder, self.manifest = target, manifest
-            recent.touch(target, manifest["name"], 0)
+            self._start(target, manifest, self._held(target))
+            recent.touch(target, manifest["name"], 0, manifest["ui"])
             return self.state()
 
-    def open(self, path: str, discard: bool = False) -> Dict[str, Any]:
+    def open(self, path: str, discard: bool = False, recover: Optional[bool] = None) -> Dict[str, Any]:
+        """Open a project, or a quick session to recover. ``recover``: what to do with the unsaved changes of a
+        session that did not close: continue with them (``True``), delete them (``False``) or ask (``None``:
+        ``recovery_pending`` is raised)."""
         with self._lock:
             folder = Path(path or "").expanduser()
             if folder.name == mf.MANIFEST_NAME:
                 folder = folder.parent
             if not folder.is_dir():
                 raise ProjectError("not_found", "The folder does not exist", str(folder), 404)
-            if self.folder is not None and not self.temporary and folder.resolve() == self.folder.resolve():
+            if self.folder is not None and folder.resolve() == self.folder.resolve():
                 return self.state()
             self._guard_unsaved(discard)
-            manifest = mf.read(folder, core_adapter.validate_steps)
+            hold = self._held(folder)
+            try:
+                saved = mf.read(folder, core_adapter.validate_steps)
+                copy = self._pending_copy(folder, saved, recover, hold.owned)
+            except BaseException:
+                hold.release()
+                raise
             self._release()
-            self.folder, self.manifest = folder, manifest
-            recent.touch(folder, manifest["name"], len(manifest["datasets"]))
+            if copy is not None and recover:
+                self._start(folder, copy["manifest"], hold)
+                self.dirty = True
+                used, before = (sn.referenced_files(item["snapshots"]) for item in (copy["manifest"], saved))
+                self._created, self._orphans = used - before, before - used
+            else:
+                if copy is not None:
+                    recovery.discard(folder)
+                self._start(folder, saved, hold)
+                self._restore_ui()
+            if not self.temporary:
+                recent.touch(folder, self.manifest["name"], len(self.manifest["datasets"]), self.manifest["ui"])
             return self.state()
+
+    @staticmethod
+    def _pending_copy(folder: Path, saved: Dict[str, Any], recover: Optional[bool],
+                      owned: bool) -> Optional[Dict[str, Any]]:
+        """The unsaved changes of a session that did not close, once ``recover`` says what to do with them."""
+        copy = recovery.pending(folder, saved, core_adapter.validate_steps) if owned else None
+        if copy is None:
+            if recover and not owned:
+                raise ProjectError("project_in_use", "The project is open in another window", str(folder), 409)
+            if recover:
+                raise ProjectError("recovery_missing", "There are no unsaved changes to recover", str(folder), 404)
+        elif recover is None:
+            raise ProjectError("recovery_pending", "The project has unsaved changes from a session that did not close",
+                               str(folder), 409, details={"name": saved["name"], "saved_at": copy["saved_at"],
+                                                          "outdated": copy["outdated"],
+                                                          "readable": copy["error"] is None})
+        elif recover and copy["error"] is not None:
+            raise copy["error"]
+        return copy
+
+    def _restore_ui(self) -> None:
+        """Go back to the dataset, module and view in use when the project was closed, saved or not."""
+        ui, last = self.manifest["ui"], recent.ui_of(self.folder)
+        if last.get("active_dataset") in {item["id"] for item in self.manifest["datasets"]}:
+            ui["active_dataset"] = last["active_dataset"]
+        for key in ("active_module", "active_view"):
+            if isinstance(last.get(key), str) and MODULE_ID.fullmatch(last[key]):
+                ui[key] = last[key]
+
+    def _remember_ui(self) -> None:
+        if not self.temporary:
+            try:
+                recent.update(self.folder, self.manifest["ui"])
+            except OSError:  # only where to start next time
+                pass
+
+    def recoverable(self) -> List[Dict[str, Any]]:
+        """Recent projects and quick sessions with unsaved changes from a session that did not close."""
+        with self._lock:
+            return recovery.listing([item["path"] for item in recent.load()], self.folder)
+
+    def discard_recovery(self, path: str) -> List[Dict[str, Any]]:
+        """Delete the unsaved changes of a project that is not open, or a whole quick session."""
+        with self._lock:
+            folder = Path(path or "").expanduser()
+            hold = recovery.Hold(folder)
+            try:
+                if not hold.take():
+                    raise ProjectError("project_in_use", "The project is open in another window", str(folder), 409)
+                recovery.discard(folder)
+            finally:
+                hold.release()
+            return self.recoverable()
 
     def quick_session(self, discard: bool = False) -> Dict[str, Any]:
         with self._lock:
             self._guard_unsaved(discard)
-            folder = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX))
-            mf.create_layout(folder)
+            folder = recovery.new_session_folder()
+            hold = self._held(folder)  # before it exists: nobody takes it for a session to clean
             manifest = mf.new_manifest("Quick session", _written_by())
-            mf.write(folder, manifest)
+            try:
+                mf.create_layout(folder)
+                mf.write(folder, manifest)
+            except OSError as exc:
+                recovery.delete_session(folder)
+                hold.release()
+                raise ProjectError("write_failed", f"Cannot create the session: {exc}", str(folder)) from exc
             self._release()
-            self.folder, self.manifest, self.temporary = folder, manifest, True
+            self._start(folder, manifest, hold)
             return self.state()
 
     def close(self, discard: bool = False) -> None:
         with self._lock:
             self._guard_unsaved(discard)
             self._release()
+
+    def shutdown(self) -> None:
+        """The app stops: unsaved changes stay in their recovery copy, to be offered when it starts again."""
+        with self._lock:
+            self._keep_copy()
+            self._release(keep=self.dirty)
 
     # -- editing ----------------------------------------------------------------
     def rename(self, name: str) -> Dict[str, Any]:
@@ -228,8 +358,10 @@ class ProjectSession:
             except OSError as exc:
                 raise ProjectError("write_failed", f"Cannot save the project: {exc}", str(self.folder)) from exc
             self.dirty = False
+            self._drop_copy()
+            self._base = recovery.fingerprint(self.folder)
             self._clean_files()
-            recent.update(self.folder, manifest["name"], len(manifest["datasets"]))
+            recent.update(self.folder, manifest["ui"], name=manifest["name"], datasets=len(manifest["datasets"]))
             return self.state()
 
     def save_as(self, parent: str, name: str) -> Dict[str, Any]:
@@ -240,20 +372,27 @@ class ProjectSession:
                 raise ProjectError("not_temporary", "Only a quick session can be saved as a new project")
             target = _prepare_target(parent, name)
             try:
-                shutil.copytree(self.folder, target, dirs_exist_ok=True)
+                shutil.copytree(self.folder, target, dirs_exist_ok=True, ignore=self._not_the_copy)
                 manifest["name"] = target.name
                 manifest["updated_at"] = mf.now_iso()
                 manifest["written_by"] = _written_by()
                 mf.write(target, manifest)
             except OSError as exc:
                 raise ProjectError("write_failed", f"Cannot save the project: {exc}", str(target)) from exc
-            old = self.folder
-            self.folder, self.temporary, self.dirty = target, False, False
+            old, hold = self.folder, self._hold
+            self._drop_copy()
+            self._start(target, manifest, self._held(target))
+            self.dirty = False
             self._clean_files()
-            if old is not None and old.name.startswith(TEMP_PREFIX):
-                shutil.rmtree(old, ignore_errors=True)
-            recent.touch(target, manifest["name"], len(manifest["datasets"]))
+            recovery.delete_session(old)
+            if hold is not None:
+                hold.release()
+            recent.touch(target, manifest["name"], len(manifest["datasets"]), manifest["ui"])
             return self.state()
+
+    def _not_the_copy(self, folder: str, names: List[str]) -> List[str]:
+        """The recovery copy of a session is not a file of the project it becomes."""
+        return [recovery.FILE_NAME] if Path(folder) == self.folder / recovery.FOLDER else []
 
     # -- datasets -----------------------------------------------------------------
     def _engine(self) -> str:
@@ -1814,17 +1953,24 @@ class ProjectSession:
                 ds.find(manifest, dataset_id)
             manifest["ui"]["active_dataset"] = dataset_id
             self._limit_memory()
+            self._remember_ui()
             return self.state()
 
-    def select_module(self, module_id: str) -> Dict[str, Any]:
-        """Remember the module last used with the project (UI state: does not mark the project as changed).
+    def select_module(self, module_id: str, view: Optional[str] = None) -> Dict[str, Any]:
+        """Remember the module last used with the project and, when given, its view (UI state: does not mark the
+        project as changed).
 
-        The module ids belong to the frontend; an id the frontend does not know falls back to its default."""
+        The ids belong to the frontend; an id the frontend does not know falls back to its default."""
         with self._lock:
             manifest = self._require()
             if not isinstance(module_id, str) or not MODULE_ID.fullmatch(module_id):
                 raise ProjectError("invalid_module", "Invalid module id")
+            if view is not None and not MODULE_ID.fullmatch(view):
+                raise ProjectError("invalid_module", "Invalid view id")
             manifest["ui"]["active_module"] = module_id
+            if view is not None:
+                manifest["ui"]["active_view"] = view
+            self._remember_ui()
             return self.state()
 
     def remove_dataset(self, dataset_id: str) -> Dict[str, Any]:

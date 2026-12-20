@@ -24,6 +24,20 @@ def config_dir() -> Path:
     return base / APP_DIR_NAME
 
 
+def sessions_dir() -> Path:
+    """Folder of the quick sessions, on this computer. Not the system's temporary folder, which may be emptied: a
+    session with unsaved changes is kept until the user recovers or discards it."""
+    if os.environ.get("DATABROOM_GUI_CONFIG_DIR"):
+        return config_dir() / "sessions"
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+    return base / APP_DIR_NAME / "sessions"
+
+
 def state_memory_mb() -> float:
     """Memory for the earlier states of the dataset in use, besides its original data and its current state
     (``DATABROOM_GUI_STATE_MEMORY_MB`` overrides it; ``0`` keeps none). Results do not depend on it: a state

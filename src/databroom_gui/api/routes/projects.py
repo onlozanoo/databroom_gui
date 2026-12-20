@@ -22,6 +22,7 @@ class CreateBody(BaseModel):
 class OpenBody(BaseModel):
     path: str
     discard: bool = False
+    recover: Optional[bool] = None  # unsaved changes left by an unexpected close; None = ask (recovery_pending)
 
 
 class DiscardBody(BaseModel):
@@ -43,6 +44,7 @@ class PathBody(BaseModel):
 
 class ModuleBody(BaseModel):
     module_id: str
+    view: Optional[str] = None  # the module's view in use
 
 
 @router.get("/project")
@@ -58,7 +60,9 @@ def create(body: CreateBody, request: Request) -> Dict[str, Any]:
 
 @router.post("/projects/open")
 def open_project(body: OpenBody, request: Request) -> Dict[str, Any]:
-    return _session(request).open(body.path, body.discard)
+    """Open a project, or recover a quick session. One with unsaved changes from a session that did not close
+    answers 409 ``recovery_pending`` until ``recover`` says what to do: true = with them, false = delete them."""
+    return _session(request).open(body.path, body.discard, body.recover)
 
 
 @router.post("/projects/quick-session")
@@ -76,8 +80,8 @@ def patch(body: PatchBody, request: Request) -> Dict[str, Any]:
 
 @router.post("/project/active-module")
 def select_module(body: ModuleBody, request: Request) -> Dict[str, Any]:
-    """Remember the module last used with the project (the module picker preselects it)."""
-    return _session(request).select_module(body.module_id)
+    """Remember the module last used with the project (the module picker preselects it) and its view."""
+    return _session(request).select_module(body.module_id, body.view)
 
 
 @router.post("/project/save")
@@ -93,6 +97,18 @@ def save_as(body: SaveAsBody, request: Request) -> Dict[str, Any]:
 @router.post("/project/close")
 def close(body: DiscardBody, request: Request) -> None:
     _session(request).close(body.discard)
+
+
+@router.get("/projects/recovery")
+def recoverable(request: Request) -> List[Dict[str, Any]]:
+    """Projects and quick sessions with unsaved changes from a session that did not close."""
+    return _session(request).recoverable()
+
+
+@router.post("/projects/recovery/discard")
+def discard_recovery(body: PathBody, request: Request) -> List[Dict[str, Any]]:
+    """Delete the unsaved changes of a project, or a whole quick session, and return what is left to recover."""
+    return _session(request).discard_recovery(body.path)
 
 
 @router.get("/projects/recent")

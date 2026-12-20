@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from databroom_gui import __version__
 from databroom_gui.api.routes import code, datasets, fs, health, operations, pipelines, projects, runs, snapshots
 from databroom_gui.api.security import LOOPBACK_HOSTS, LocalOnlyMiddleware
+from databroom_gui.projects import recovery
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.session import ProjectSession
 from databroom_gui.services.script_runner import ScriptRunner
@@ -29,9 +30,10 @@ def create_app(static_dir: Optional[Path] = None, allowed_hosts: Iterable[str] =
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        recovery.clean_sessions()
         yield
         runner.shutdown()  # scripts still running stop with the app
-        session.close(discard=True)  # deletes the folder of an open quick session
+        session.shutdown()  # unsaved changes stay in their recovery copy
 
     app = FastAPI(title="Databroom GUI", version=__version__, docs_url="/api/docs",
                   openapi_url="/api/openapi.json", lifespan=lifespan)
