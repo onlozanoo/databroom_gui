@@ -314,7 +314,8 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   its current state; over that the oldest are released, and computed again if they are needed (same result,
   slower). The other datasets keep only their original data and current state. Nothing is written to disk:
   `.databroom/cache/` is not used. `databroom-gui` starts with `MIMALLOC_PURGE_DELAY=0` (unless it is already
-  set), so polars and pyarrow give freed memory back to the system at once.
+  set), so polars and pyarrow give freed memory back to the system sooner. After a whole dataset is processed the
+  process still keeps part of it for later use.
 - **Samples of large files (0.4.1):** a file with more than 1 000 000 rows opens with its first 100 000. The
   import dialog (files over 100 000 rows) and *Importar → Filas para trabajar…* choose how many, with a slider or
   by typing the number, and which: the first, the last or random ones, always in the order of the file. The
