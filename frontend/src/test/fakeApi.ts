@@ -134,6 +134,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       "C:\\Data": listing("C:\\Data", [], [
         { name: "ventas.csv", path: "C:\\Data\\ventas.csv", file_type: "csv", size: 2048 },
         { name: "libro.xlsx", path: "C:\\Data\\libro.xlsx", file_type: "excel", size: 4096 },
+        { name: "modelo.pkl", path: "C:\\Data\\modelo.pkl", file_type: "pickle", size: 1024 },
       ]),
     },
     calls: [],
@@ -738,6 +739,16 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             return json({ path: body.path, file_type: "excel", sheets: ["Ventas", "Notas"], sheet, columns,
               rows: sheet === "Ventas" ? [[1, 10.5], [2, null]] : [["revisar"]], shown_rows: sheet === "Ventas" ? 2 : 1, limit: 50 });
           }
+          if (String(body.path).endsWith(".pkl")) {
+            if (!body.trusted) return fail("untrusted_pickle", 409);
+            await state.own.running;
+            if (state.own.stopNext) {
+              state.own.stopNext = false;
+              return fail("function_cancelled", 409, { name: "modelo.pkl", seconds: 600 });
+            }
+            return json({ path: body.path, file_type: "pickle", as_text: ["mezcla"], columns: ["n", "mezcla", "clave"],
+              rows: [[1, "2", "x"], [2, "dos", "y"]], shown_rows: 2, limit: 50 });
+          }
           const sep = body.sep ?? ",";
           const split = sep === ";";
           return json({
@@ -748,13 +759,19 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           });
         }
         case "POST /api/datasets/count-rows":
+          if (String(body.path).endsWith(".pkl") && !body.trusted) return fail("untrusted_pickle", 409);
           await state.counting;
           return json(state.rowCounts[`${body.path}|${body.sheet}`] ?? state.rowCounts[body.path] ?? { rows: 12480, sample_rows: null });
         case "POST /api/datasets/import": {
           const id = `ds_${manifest!.datasets.length + 1}`;
           const alias = `${body.name}_${id}`;
-          manifest!.sources[alias] = { path: body.path, storage: body.copy ? "copied" : "linked", file_type: "csv" };
-          manifest!.datasets.push({ id, name: body.name, source: alias, steps: [] });
+          const pickled = String(body.path).endsWith(".pkl");
+          if (pickled && !body.trusted) return fail("untrusted_pickle", 409);
+          manifest!.sources[alias] = pickled
+            ? { path: "datasets/modelo.parquet", storage: "copied", file_type: "parquet", converted_from: body.path }
+            : { path: body.path, storage: body.copy ? "copied" : "linked", file_type: "csv" };
+          const engine = body.engine && body.engine !== "auto" ? { engine: body.engine } : {};
+          manifest!.datasets.push({ id, name: body.name, source: alias, steps: [], ...engine });
           manifest!.ui.active_dataset = id;
           state.previews[id] = makePreview(id);
           const samples = { ...state.project!.samples };

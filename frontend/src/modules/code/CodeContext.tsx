@@ -25,12 +25,20 @@ export function CodeContext() {
         <dl className={styles.source}>
           <dt>{t("modules.code.file")}</dt>
           <dd title={source.path}>{source.path}</dd>
+          {source.converted_from && (
+            <>
+              <dt>{t("modules.code.convertedFrom")}</dt>
+              <dd title={source.converted_from}>{source.converted_from}</dd>
+            </>
+          )}
           {source.file_type && (
             <>
               <dt>{t("modules.code.fileType")}</dt>
               <dd>{source.file_type}</dd>
             </>
           )}
+          <dt>{t("settings.engineShort")}</dt>
+          <dd>{t(`engine.${dataset?.engine ?? "auto"}`)}</dd>
           <dt>{t("modules.code.readOptions")}</dt>
           <dd>{options.length ? options.map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join(", ") : t("modules.code.defaults")}</dd>
         </dl>

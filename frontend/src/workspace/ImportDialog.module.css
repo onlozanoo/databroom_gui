@@ -10,6 +10,25 @@
   min-width: 0;
 }
 
+/* A pickle file can run code: what the user confirms before it is read */
+.trust {
+  margin-bottom: var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--warn);
+  background: var(--surface-alt);
+  color: var(--ink);
+}
+
+.trust p {
+  margin: 0;
+}
+
+.trust label {
+  margin: var(--space-2) 0 var(--space-1);
+  width: fit-content;
+  font-weight: 600;
+}
+
 .short {
   width: 80px;
 }
@@ -67,6 +86,24 @@
 .error {
   border-left: 3px solid var(--error);
   color: var(--error);
+}
+
+.error p {
+  margin: 0;
+}
+
+.error button {
+  margin-top: var(--space-2);
+}
+
+/* The pickle file being opened; it takes no room when there is none */
+.opening {
+  display: flex;
+  margin: 0;
+}
+
+.opening > :not(:empty) {
+  margin-bottom: var(--space-2);
 }
 
 .notice {

@@ -5,7 +5,7 @@ import { cancelFunction, useFunctionRuns } from "../api/custom";
 import buttons from "../ui/buttons.module.css";
 import styles from "./Code.module.css";
 
-/** The user's functions running now, for how long, and Cancel. In the status bar and in the dialogs over it. */
+/** The user's functions running now (and the pickle file being opened), for how long, and Cancel. In the status bar and in the dialogs over it. */
 export function RunningFunctions() {
   const { t, i18n } = useTranslation();
   const runs = useFunctionRuns();
@@ -15,14 +15,14 @@ export function RunningFunctions() {
       {runs.map((run) => (
         <span key={run.id} className={styles.running}>
           <LoaderCircle size={14} aria-hidden="true" className={styles.spin} />
-          {t("own.running", { name: run.name, elapsed: number.format(run.elapsed) })}
+          {t(run.kind === "pickle" ? "own.opening" : "own.running", { name: run.name, elapsed: number.format(run.elapsed) })}
           <button
             type="button"
             className={`${buttons.button} ${styles.small}`}
-            aria-label={t("own.cancelNamed", { name: run.name })}
+            aria-label={t(run.kind === "pickle" ? "own.cancelOpening" : "own.cancelNamed", { name: run.name })}
             onClick={() => void cancelFunction(run.id).catch(() => undefined)}
           >
-            {t("runs.cancel")}
+            {t(run.kind === "pickle" ? "common.cancel" : "runs.cancel")}
           </button>
         </span>
       ))}

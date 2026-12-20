@@ -57,7 +57,8 @@ describe("Data Cleaning", () => {
 
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const request = api.calls.find((call) => call.url === "/api/datasets/import");
-    expect(request?.body).toEqual({ path: "C:\\Data\\ventas.csv", copy: true, name: "ventas", sep: ";", encoding: "latin-1" });
+    expect(request?.body).toEqual({ path: "C:\\Data\\ventas.csv", copy: true, name: "ventas", engine: "auto",
+                                    sep: ";", encoding: "latin-1" });
     const previews = api.calls.filter((call) => call.url === "/api/datasets/import-preview");
     expect(previews.length).toBeLessThanOrEqual(3); // requested once the options settle
 

@@ -1,6 +1,14 @@
 import { create } from "zustand";
 
-import type { OwnKind, OwnScope, PipelineEntry } from "../api/types";
+import type { EngineChoice, OwnKind, OwnScope, PipelineEntry } from "../api/types";
+
+export const ENGINE_KEY = "databroom.engine";
+export const ENGINES: EngineChoice[] = ["auto", "pandas", "polars"];
+
+function initialEngine(): EngineChoice {
+  const saved = localStorage.getItem(ENGINE_KEY) as EngineChoice | null;
+  return saved && ENGINES.includes(saved) ? saved : "auto";
+}
 
 /** Changes to the user's operations that replace or delete code: they are confirmed first. */
 export type OwnAction = "replaceInLibrary" | "bringFromLibrary" | "deleteFromLibrary";
@@ -40,6 +48,9 @@ interface WorkspaceDialogsState {
   /** Folder last used to import a function (this app session only). */
   functionFolder: string | null;
   setFunctionFolder: (path: string) => void;
+  /** Engine offered first when importing a file (a preference, Home > Settings). */
+  defaultEngine: EngineChoice;
+  setDefaultEngine: (engine: EngineChoice) => void;
 }
 
 export const useWorkspaceDialogs = create<WorkspaceDialogsState>((set) => ({
@@ -53,4 +64,9 @@ export const useWorkspaceDialogs = create<WorkspaceDialogsState>((set) => ({
   setExportFolder: (exportFolder) => set({ exportFolder }),
   functionFolder: null,
   setFunctionFolder: (functionFolder) => set({ functionFolder }),
+  defaultEngine: initialEngine(),
+  setDefaultEngine: (defaultEngine) => {
+    localStorage.setItem(ENGINE_KEY, defaultEngine);
+    set({ defaultEngine });
+  },
 }));

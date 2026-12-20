@@ -352,7 +352,7 @@ describe("Own operations in Data Cleaning", () => {
     let finish = () => undefined as void;
     const running = new Promise<void>((resolve) => { finish = resolve; });
     const { api, user } = setup("/m/data-cleaning", {
-      own: { project: { prefijar: PREFIX }, running, runs: [{ id: "r1", name: "prefijar", limit: 600, elapsed: 12.4 }] },
+      own: { project: { prefijar: PREFIX }, running, runs: [{ id: "r1", name: "prefijar", kind: "function", limit: 600, elapsed: 12.4 }] },
       trusted: [PREFIX],
     });
     const dialog = await openFromMenu(user, "Prefijar");

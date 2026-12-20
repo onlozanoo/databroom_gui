@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 
 import { ENCODINGS, useImportDataset, useImportPreview, type ImportOptions } from "../api/datasets";
 import { useCountRows } from "../api/samples";
-import type { CellValue, DataFileEntry } from "../api/types";
+import type { CellValue, DataFileEntry, EngineChoice } from "../api/types";
+import { RunningFunctions } from "../code/RunningFunctions";
 import { errorText } from "../i18n/errors";
 import { FolderBrowser } from "../projects/FolderBrowser";
 import buttons from "../ui/buttons.module.css";
@@ -12,7 +13,7 @@ import forms from "../ui/forms.module.css";
 import styles from "./ImportDialog.module.css";
 import { newSeed, readDraft, type SampleDraft } from "./sampleDraft";
 import { SampleRows } from "./SampleRows";
-import { useWorkspaceDialogs } from "./store";
+import { ENGINES, useWorkspaceDialogs } from "./store";
 import workspace from "./Workspace.module.css";
 
 const SEPARATORS = [
@@ -46,11 +47,11 @@ function Cell({ value }: { value: CellValue }) {
  * Import a data file in two steps: choose it in the folder browser, then set how Core reads it (separator,
  * encoding, sheet) and which of its rows to work on (all of them unless the file is very large) while a preview of
  * its first rows shows the result. The rows are counted meanwhile; Import does not wait for it. Nothing is added
- * until Import.
+ * until Import. A pickle file can run code when it is opened: it is not read until the user says they trust it.
  */
 export function ImportDialog({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
-  const { importFolder, setImportFolder } = useWorkspaceDialogs();
+  const { importFolder, setImportFolder, defaultEngine } = useWorkspaceDialogs();
   const importDataset = useImportDataset();
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const headingId = useId();
@@ -63,17 +64,22 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const [customSep, setCustomSep] = useState("");
   const [encoding, setEncoding] = useState("");
   const [sheet, setSheet] = useState("");
+  const [engine, setEngine] = useState<EngineChoice>(defaultEngine);
+  const [trusted, setTrusted] = useState(false);
   const [draft, setDraft] = useState<SampleDraft | null>(null); // null = not touched: what the app suggests
   const [suggestedSeed] = useState(newSeed);
 
   const isText = file?.file_type === "csv";
   const isExcel = file?.file_type === "excel";
+  const isPickle = file?.file_type === "pickle";
   const separator = sepChoice === CUSTOM ? parseSeparator(customSep) : sepChoice;
   let options: ImportOptions | null = {};
   if (isText) {
     options = separator === null ? null : { ...(separator ? { sep: separator } : {}), ...(encoding ? { encoding } : {}) };
   } else if (isExcel && sheet) {
     options = { sheet };
+  } else if (isPickle) {
+    options = trusted ? { trusted } : null;
   }
   const preview = useImportPreview(configuring && file ? file.path : null, options);
   const data = options ? preview.data : undefined;
@@ -93,6 +99,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     setCustomSep("");
     setEncoding("");
     setSheet("");
+    setTrusted(false);
     setDraft(null);
     importDataset.reset();
   };
@@ -106,7 +113,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const submit = async () => {
     if (!file || !ready || importDataset.isPending) return;
     try {
-      await importDataset.mutateAsync({ path: file.path, copy, name: name.trim() || stem(file.name), ...options,
+      await importDataset.mutateAsync({ path: file.path, copy, name: name.trim() || stem(file.name), engine, ...options,
                                         // not touched: the backend opens the rows it suggested
                                         ...(draft && request ? { sample: request } : {}) });
       onClose();
@@ -164,7 +171,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const detected = data?.detected_separator;
   const suggest = isText && sepChoice === "" && detected && detected !== data?.separator;
   let status: string | null = null;
-  if (!options) status = t("import.previewWaiting");
+  if (!options) status = t(isPickle ? "import.previewUntrusted" : "import.previewWaiting");
   else if (!data && !preview.isError) status = t("import.previewLoading");
   else if (updating) status = t("import.previewUpdating");
 
@@ -194,6 +201,24 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         </>
       }
     >
+      {isPickle && (
+        <div className={styles.trust}>
+          <p>{t("import.pickleWarning")}</p>
+          <label className={workspace.check}>
+            <input
+              type="checkbox"
+              checked={trusted}
+              disabled={importDataset.isPending}
+              onChange={(event) => {
+                setTrusted(event.target.checked);
+                importDataset.reset();
+              }}
+            />
+            <span>{t("import.trust")}</span>
+          </label>
+          <p className={forms.hint}>{t("import.pickleHint")}</p>
+        </div>
+      )}
       <div className={styles.layout}>
         <form
           className={styles.options}
@@ -301,13 +326,34 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
 
           <SampleRows total={total} value={sample} onChange={setDraft} counting={counting} />
 
-          <label className={workspace.check}>
-            <input type="checkbox" checked={copy} onChange={(event) => setCopy(event.target.checked)} />
-            <span>
-              {t("import.copy")}
-              <span className={forms.hint}> {t(copy ? "import.copyHint" : "import.linkHint")}</span>
-            </span>
-          </label>
+          <div className={forms.field}>
+            <label className={forms.label} htmlFor="import-engine">
+              {t("settings.engineShort")}
+            </label>
+            <select
+              id="import-engine"
+              className={forms.input}
+              value={engine}
+              onChange={(event) => setEngine(event.target.value as EngineChoice)}
+            >
+              {ENGINES.map((value) => (
+                <option key={value} value={value}>
+                  {t(`engine.${value}`)}
+                </option>
+              ))}
+            </select>
+            <p className={forms.hint}>{t(`engine.hint_${engine}`)}</p>
+          </div>
+
+          {!isPickle && (
+            <label className={workspace.check}>
+              <input type="checkbox" checked={copy} onChange={(event) => setCopy(event.target.checked)} />
+              <span>
+                {t("import.copy")}
+                <span className={forms.hint}> {t(copy ? "import.copyHint" : "import.linkHint")}</span>
+              </span>
+            </label>
+          )}
         </form>
 
         <section className={styles.preview} aria-labelledby={headingId} aria-busy={updating}>
@@ -317,13 +363,40 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               {status}
             </span>
           </div>
-          {options && preview.isError && !updating && <p className={styles.error}>{errorText(t, preview.error)}</p>}
+          {isPickle && (
+            <p className={styles.opening}>
+              <RunningFunctions />
+            </p>
+          )}
+          {options && preview.isError && !updating && (
+            <div className={styles.error}>
+              <p>{errorText(t, preview.error)}</p>
+              {isPickle && (
+                <button
+                  type="button"
+                  className={buttons.button}
+                  onClick={() => {
+                    importDataset.reset();
+                    void preview.refetch();
+                    void count.refetch();
+                  }}
+                >
+                  {t("import.openAgain")}
+                </button>
+              )}
+            </div>
+          )}
           {suggest && (
             <p className={styles.notice}>
               {t("import.detected", { separator: separatorLabel(detected) })}{" "}
               <button type="button" className={buttons.button} onClick={() => applySeparator(detected)}>
                 {t("import.useDetected")}
               </button>
+            </p>
+          )}
+          {data?.as_text && data.as_text.length > 0 && (
+            <p className={styles.notice}>
+              {t("import.asText", { count: data.as_text.length, columns: data.as_text.join(", ") })}
             </p>
           )}
           {data && (

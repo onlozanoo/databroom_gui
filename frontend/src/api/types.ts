@@ -107,6 +107,8 @@ export interface MacroDraft {
 }
 
 export type Engine = "pandas" | "polars";
+/** ``auto``: Core chooses it from the size of the file. */
+export type EngineChoice = "auto" | Engine;
 /** The project's operations/ folder or the library on this computer. */
 export type OwnScope = "project" | "library";
 
@@ -173,6 +175,8 @@ export interface FunctionTry {
 export interface FunctionRun {
   id: string;
   name: string;
+  /** pickle: a file being opened, which can run code too. */
+  kind: "function" | "pickle";
   limit: number;
   elapsed: number;
 }
@@ -238,6 +242,8 @@ export interface DataSource {
   storage: "linked" | "copied";
   file_type?: string;
   read_options?: Record<string, unknown>;
+  /** The pickle file this Parquet copy was made from. */
+  converted_from?: string;
 }
 
 /** A history step: Core pipeline v2 fields plus GUI fields. */
@@ -258,6 +264,8 @@ export interface DatasetEntry {
   steps: Step[];
   /** Work on these rows of the source (absent: on all of them). */
   sample?: { rows: number; take: SampleTake; seed?: number };
+  /** Engine chosen when importing it (absent: automatic). */
+  engine?: EngineChoice;
 }
 
 export type CellValue = string | number | boolean | null;

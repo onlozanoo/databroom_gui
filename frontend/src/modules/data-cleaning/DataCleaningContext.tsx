@@ -343,9 +343,11 @@ export function DataCleaningContext() {
               >
                 <span className={styles.stepName}>{t("modules.dataCleaning.origin")}</span>
                 {source && (
-                  <span className={styles.stepDetail} title={source.path}>
+                  <span className={styles.stepDetail} title={source.converted_from ?? source.path}>
                     {fileName(source.path)}
-                    {source.storage === "copied" ? ` · ${t("modules.dataCleaning.copied")}` : ""}
+                    {source.converted_from
+                      ? ` · ${t("modules.dataCleaning.copiedFrom", { file: fileName(source.converted_from) })}`
+                      : source.storage === "copied" && ` · ${t("modules.dataCleaning.copied")}`}
                   </span>
                 )}
               </button>

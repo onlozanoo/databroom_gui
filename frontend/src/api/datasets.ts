@@ -8,6 +8,7 @@ import type {
   DatasetEntry,
   DatasetPreview,
   DatasetProfile,
+  EngineChoice,
   ProjectState,
   RowWindow,
   SampleStatus,
@@ -225,6 +226,8 @@ export interface ImportOptions {
   sep?: string;
   sheet?: string;
   encoding?: string;
+  /** Of a pickle file: the user said they trust it. Without it, it is not read. */
+  trusted?: boolean;
 }
 
 export interface ImportVariables extends ImportOptions {
@@ -233,6 +236,7 @@ export interface ImportVariables extends ImportOptions {
   name?: string;
   /** Rows to work on (``rows`` 0 = all); omitted = the backend decides from the size of the file. */
   sample?: { rows: number; take: SampleTake; seed?: number };
+  engine?: EngineChoice;
 }
 
 /** Encodings offered for delimited text (Core reads UTF-8 and falls back to latin-1 by default). */
@@ -255,6 +259,8 @@ export interface ImportPreview {
   /** Excel: sheet names and the sheet shown. */
   sheets?: string[];
   sheet?: string | null;
+  /** Pickle: columns stored as text, because Parquet cannot hold their values together. */
+  as_text?: string[];
 }
 
 /**
