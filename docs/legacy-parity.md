@@ -31,7 +31,7 @@ Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on p
 | Download cleaned data (CSV, Parquet) | ✅ written to a chosen folder as CSV, Excel, JSON or Parquet, current or viewed state | — |
 | Export code (Databroom, pandas, polars, R, T-SQL) | ✅ since 0.4: the **Código** module (same five languages, untranslatable steps listed, steps \| code \| preview with the chosen step's lines marked), editable, copied, saved as a project script or exported to another folder, exported as a Jupyter notebook, also for a saved pipeline applied to any dataset; project scripts run in their own process with a console and Cancel. It is a module of its own, not part of Data Cleaning (user decision 2026-12-18) | — |
 | Data info (ydata-profiling report) | ⚠️ since 0.4.1 the **Perfil** and **Esquema** tabs give types, missing, distinct and most frequent values, minimum, maximum and mean, on all the rows; no distributions, correlations or outliers | Data Profiling module 1.2.0 |
-| Convert to Parquet / Parquet bridge notice | ❌ (snapshots of join / concat inputs are Parquet since 0.3) | cache, v0.4.1 |
+| Convert to Parquet / Parquet bridge notice | ❌ (snapshots of join / concat inputs are Parquet since 0.3) | not part of the 0.4.1 states in memory; a cache on disk is pending a decision |
 | "Learn" tab (guided demo of every operation) | ⛔ out of scope (user decision 2026-12-18); the operation modals keep their descriptions and parameter help from Core's guides | — |
 | Spanish / English | ✅ plus light / dark / system theme | — |
 

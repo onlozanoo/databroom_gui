@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 APP_DIR_NAME = "databroom"
+STATE_MEMORY_MB = 512  # default of state_memory_mb()
 
 
 def config_dir() -> Path:
@@ -19,6 +20,17 @@ def config_dir() -> Path:
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     return base / APP_DIR_NAME
+
+
+def state_memory_mb() -> float:
+    """Memory for the earlier states of the dataset in use, besides its original data and its current state
+    (``DATABROOM_GUI_STATE_MEMORY_MB`` overrides it; ``0`` keeps none). Results do not depend on it: a state
+    that is not in memory is computed again."""
+    try:
+        value = float(os.environ.get("DATABROOM_GUI_STATE_MEMORY_MB", ""))
+    except ValueError:
+        return STATE_MEMORY_MB
+    return value if 0 <= value < float("inf") else STATE_MEMORY_MB
 
 
 def default_projects_dir() -> Path:

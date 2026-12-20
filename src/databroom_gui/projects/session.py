@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from databroom_gui import __version__
+from databroom_gui.config import state_memory_mb
 from databroom_gui.projects import datasets as ds
 from databroom_gui.projects import manifest as mf
 from databroom_gui.projects import recent
@@ -68,7 +69,7 @@ class ProjectSession:
         # Earlier step lists per dataset id, to undo / redo any history change (this app session only)
         self._undo: Dict[str, List[List[Dict[str, Any]]]] = {}
         self._redo: Dict[str, List[List[Dict[str, Any]]]] = {}
-        # The one earlier state being viewed: (dataset id, steps it was built from) -> frame
+        # The one earlier state being viewed: (dataset id, steps that give it, frame)
         self._view: Optional[Tuple[str, str, Any]] = None
         # The one pipeline result shown in the Code module: (what it was built from, frame, issue)
         self._pipeline_view: Optional[Tuple[str, Any, Optional[Dict[str, Any]]]] = None
@@ -296,8 +297,16 @@ class ProjectSession:
             manifest["datasets"].append(dataset)
             manifest["ui"]["active_dataset"] = dataset["id"]
             self._frames[dataset["id"]] = frame
+            self._limit_memory()
             self.dirty = True
             return self.state()
+
+    def _limit_memory(self) -> None:
+        """Only the active dataset keeps earlier states in memory, up to the limit. The others keep their
+        original data and their current state; an earlier one is computed again when it is needed."""
+        active = self.manifest["ui"].get("active_dataset")
+        for dataset_id, frame in self._frames.items():
+            core_adapter.limit_states(frame, state_memory_mb() if dataset_id == active else 0)
 
     def _frame(self, dataset: Dict[str, Any]):
         """The current state (the last valid one when a step fails), built from the source on first use."""
@@ -306,6 +315,7 @@ class ProjectSession:
             frame, issue = self._build(dataset, None)
             self._frames[dataset["id"]] = frame
             self._issues[dataset["id"]] = issue
+            self._limit_memory()
         return frame
 
     @staticmethod
@@ -318,19 +328,28 @@ class ProjectSession:
     def _frame_at(self, dataset: Dict[str, Any], at: Optional[int]):
         """The state after the first ``at`` steps (``None`` or ``at`` >= the step count: the current state).
 
-        Only one earlier state is kept in memory: viewing another one rebuilds it from the source.
-        When a step before ``at`` fails, it is the state before that step."""
-        if at is None or at >= len(dataset["steps"]):
-            return self._frame(dataset)
+        An earlier state comes from the history of the current one, and the last one viewed is kept. When a
+        step before ``at`` fails, it is the state before that step."""
+        current = self._frame(dataset)
+        issue = self._issues.get(dataset["id"])
+        if at is None or at >= len(dataset["steps"]) or (issue is not None and issue["index"] < at):
+            return current
         signature = self._signature(dataset["steps"], at)
         if self._view is not None and self._view[0] == dataset["id"] and self._view[1] == signature:
             return self._view[2]
-        self._view = None  # release the previous one before building the next
-        frame, issue = self._build(dataset, at)
-        if issue is not None:  # the same steps fail in the full history: report it
+        self._view = None  # release the previous one before getting the next
+        frame, issue = self._earlier(dataset, at)
+        if issue is not None:  # it ran before: the source changed meanwhile
             self._issues[dataset["id"]] = issue
+        core_adapter.limit_states(frame, 0)  # only shown: the current state keeps the others
         self._view = (dataset["id"], signature, frame)
         return frame
+
+    def _earlier(self, dataset: Dict[str, Any], at: int):
+        """``(frame, issue)``: an independent frame with the state after ``at`` steps, from the history of the
+        current state; from the source only if that history cannot give it."""
+        frame = core_adapter.state_at(self._frame(dataset), dataset["steps"], at)
+        return (frame, None) if frame is not None else self._build(dataset, at)
 
     def _build(self, dataset: Dict[str, Any], until: Optional[int], steps: Optional[List[Dict[str, Any]]] = None):
         """``(frame, issue)``: the state after ``steps[:until]`` (the dataset's steps by default) read from the
@@ -597,9 +616,6 @@ class ProjectSession:
         if frame is not None and issue is not None and issue["index"] < index:
             return frame, issue  # nothing before the failing step changes
         if frame is not None and core_adapter.rewind(frame, steps, index):
-            return frame, None
-        if self._view is not None and self._view[0] == dataset_id and self._view[1] == self._signature(steps, index):
-            frame, self._view = self._view[2], None
             return frame, None
         return self._build(dataset, index, steps)
 
@@ -890,9 +906,9 @@ class ProjectSession:
     def branch_dataset(self, dataset_id: str, at: int, name: Optional[str] = None, function: Optional[str] = None,
                        args: Optional[List[Any]] = None, kwargs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """A new, independent dataset from the state after ``at`` steps (decision D3): the same source and a
-        copy of ``steps[:at]`` (new step ids), plus one new step when ``function`` is given. It is built from
-        the source and placed after the original, which does not change; it becomes the active dataset. When
-        the new step fails nothing is added. Creating it is not undone with undo (remove the dataset)."""
+        copy of ``steps[:at]`` (new step ids), plus one new step when ``function`` is given. It is placed after
+        the original, which does not change; it becomes the active dataset. When the new step fails nothing is
+        added. Creating it is not undone with undo (remove the dataset)."""
         with self._lock:
             manifest = self._require()
             dataset = ds.find(manifest, dataset_id)
@@ -902,7 +918,7 @@ class ProjectSession:
             self._frame(dataset)
             self._guard_issue(dataset, at)
             new_steps = [dict(copy.deepcopy(step), id=mf.new_id("st")) for step in steps[:at]]
-            frame, issue = self._build(dataset, None, new_steps)
+            frame, issue = self._earlier(dataset, at)
             if issue is not None:  # the same steps run in the original: only if the source changed meanwhile
                 raise ProjectError("step_failing", issue["message"], status_code=409)
             if function is not None:
@@ -924,6 +940,7 @@ class ProjectSession:
             manifest["ui"]["active_dataset"] = branch["id"]
             self._frames[branch["id"]] = frame
             self._issues[branch["id"]] = None
+            self._limit_memory()
             self.dirty = True
             state = self.state()
             state["dataset_id"] = branch["id"]
@@ -1127,7 +1144,8 @@ class ProjectSession:
                 recorded = core_adapter.run_pipeline(frame, steps)
             except (CoreOperationError, ProjectError) as exc:
                 self._drop_snapshots(created)
-                self._frames.pop(dataset_id, None)  # partly changed: rebuilt from the recorded steps
+                if not core_adapter.rewind(frame, dataset["steps"], len(dataset["steps"])):
+                    self._frames.pop(dataset_id, None)  # partly changed: rebuilt from the recorded steps
                 if isinstance(exc, ProjectError):
                     raise
                 raise ProjectError(exc.code, exc.message, str(file), 422) from exc
@@ -1230,7 +1248,7 @@ class ProjectSession:
     # -- code of a project pipeline applied to a dataset's source (nothing is saved) --------------
     def _pipeline_state(self, pipeline_id: str, dataset_id: str, at: Optional[int]) -> Dict[str, Any]:
         """The project pipeline's steps (``steps[:at]``, all when ``at`` is ``None``) run on a temporary frame
-        read from the dataset's source, as applying the pipeline would (Core ``run_steps``). The dataset and
+        with the dataset's original data, as applying the pipeline would (Core ``run_steps``). The dataset and
         the project do not change.
 
         The pipeline's own datasets (join / concat inputs) are read from its file's folder; the others are the
@@ -1262,7 +1280,7 @@ class ProjectSession:
             frame, issue = self._pipeline_view[1], self._pipeline_view[2]
         else:
             self._pipeline_view = None  # release the previous one before building the next
-            frame, _ = self._build(dataset, None, [])
+            frame, _ = self._earlier(dataset, 0)
             selected = steps if at is None else steps[:at]
             try:
                 sources = core_adapter.pipeline_sources(document, str(file.parent),
@@ -1275,6 +1293,7 @@ class ProjectSession:
                 raise ProjectError("invalid_pipeline", f"Dataset '{alias}' of the pipeline: {message}", str(file),
                                    422, details={"alias": alias})
             issue = self._resume(frame, steps, 0, at)
+            core_adapter.limit_states(frame, 0)  # only the result is shown
             self._pipeline_view = (key, frame, issue)
         return {"entry": entry, "dataset": dataset, "steps": steps, "at": at, "frame": frame, "issue": issue}
 
@@ -1510,6 +1529,7 @@ class ProjectSession:
             if dataset_id is not None:
                 ds.find(manifest, dataset_id)
             manifest["ui"]["active_dataset"] = dataset_id
+            self._limit_memory()
             return self.state()
 
     def select_module(self, module_id: str) -> Dict[str, Any]:
@@ -1540,5 +1560,6 @@ class ProjectSession:
                 manifest["sources"].pop(alias, None)
             if manifest["ui"].get("active_dataset") == dataset_id:
                 manifest["ui"]["active_dataset"] = manifest["datasets"][0]["id"] if manifest["datasets"] else None
+            self._limit_memory()
             self.dirty = True
             return self.state()

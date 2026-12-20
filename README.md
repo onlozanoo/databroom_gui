@@ -10,8 +10,8 @@ code of saved pipelines) and the module picker; see *Code module* below. Before 
 (step management, work from historical states, grid selection and keyboard, direct editing and paste, combine
 datasets with snapshots, project format v2). Published on PyPI (`pip install databroom-gui`).
 **In development — v0.4.1** (needs Core 0.9.1, not released yet): the v0.4.0 roadmap items left out when 0.4.0
-was released early (user decision 2026-12-19). Done: **Schema and basic Profile**. Pending: cache, session
-restore, custom operations, pickle import, the remaining preferences and the final parity check. Parity with the
+was released early (user decision 2026-12-19). Done: **Schema and basic Profile**, **states in memory with a
+limit** (see *States in memory*). Pending: session restore, custom operations, pickle import, the remaining preferences and the final parity check. Parity with the
 legacy Streamlit GUI: [`docs/legacy-parity.md`](docs/legacy-parity.md).
 The planning documents (roadmap, design guide) live outside this repo in `../Base READMEs/`.
 
@@ -160,13 +160,13 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   even for the sampled rows). **Aplicar paso** still runs on the whole dataset.
 - **History:** the *Pasos* panel numbers the source 0 and the steps 1..n. Clicking a step shows the state after
   it in the table (banner *Viendo paso k de n · Nuevo dataset desde aquí… · Volver al final*; undo, redo and
-  applying pipelines wait until back at the end). That state is rebuilt with Core `run_steps(until=k)`; the
-  backend keeps only the current state and one viewed state in memory.
+  applying pipelines wait until back at the end). That state comes from Core's own history (`Broom.at`),
+  without reading the source again (see *States in memory*).
 - **From an earlier state (0.3):** while step k is viewed, Limpiar / Transformar open the operation on that
   state and the modal asks where the step goes: **Insertar como paso k+1** (the later steps run again and
   the preview checks them; the view moves to the new step), **Reemplazar los pasos siguientes** (they are named
   and a second click, *Sí, reemplazar*, confirms; one undoable change) or **Crear un dataset nuevo** (decision
-  D3: same source, a copy of steps 1..k with new ids plus this step, built from the source; the original does
+  D3: same source, a copy of steps 1..k with new ids plus this step; the original does
   not change and the new dataset becomes the active one). **Nuevo dataset desde aquí…** in the banner, or
   **Nuevo dataset hasta este paso…** in a step's menu, does the same without a new step. A new dataset shares
   the source entry (no data is copied); its creation is not undone with Deshacer (remove the dataset instead).
@@ -198,7 +198,7 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   existing file is replaced only after confirming. **Importar → Pipeline…** (a `.json` file, v1 or v2, migrated
   by Core) or a click on a project pipeline appends its steps to the active dataset and runs them on the full
   data with Core `run_steps`. All or nothing: when a step fails, the error names it (*Step k (function): …*),
-  no step is recorded and the dataset state is rebuilt from its recorded steps. Saving and applying are
+  no step is recorded and the dataset goes back to the state it had. Saving and applying are
   disabled while an earlier step is being viewed. Removing a project pipeline is not offered yet.
 - **Combine and snapshots (0.3):** the **Combinar** menu offers Core `join` and `concat`. Their dataset fields
   list the other datasets of the project (current state) and the project's snapshots; the key fields of the
@@ -306,8 +306,16 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   (`source_missing`) is reported in the table area, and a step that no longer applies is kept and marked as
   described above.
 
-Environment overrides (useful for tests): `DATABROOM_GUI_CONFIG_DIR`, `DATABROOM_GUI_PROJECTS_DIR`
-(default `Documents/Databroom`).
+- **States in memory (0.4.1):** Core keeps the state after each step, so viewing or changing an earlier step,
+  undo and a new dataset from a step start there; the source file is read once, when the dataset is opened.
+  States share the columns a step does not change (polars; pandas from version 3). The active dataset's earlier
+  states take at most 512 MB (`DATABROOM_GUI_STATE_MEMORY_MB`; `0` keeps none), besides its original data and
+  its current state; over that the oldest are released, and computed again if they are needed (same result,
+  slower). The other datasets keep only their original data and current state. Nothing is written to disk:
+  `.databroom/cache/` is not used yet.
+
+Environment overrides: `DATABROOM_GUI_STATE_MEMORY_MB` (above) and, useful for tests, `DATABROOM_GUI_CONFIG_DIR`
+and `DATABROOM_GUI_PROJECTS_DIR` (default `Documents/Databroom`).
 
 ### API
 

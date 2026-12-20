@@ -292,7 +292,7 @@ def test_changes_after_the_first_affected_step_do_not_read_the_source(api, datas
     api.post(step_url(dataset_id, steps[2]) + "/move", json={"to": 1})
     api.post(f"/api/datasets/{dataset_id}/undo")
     api.post(f"/api/datasets/{dataset_id}/redo")
-    assert calls == []  # brought back with Core's history (step_back), then resumed
+    assert calls == []  # brought back with Core's history (rewind), then resumed
 
 
 def test_saved_changes_survive_reopening(api, project, dataset_id):

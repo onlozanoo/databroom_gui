@@ -10,6 +10,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from databroom import i18n
 from databroom.core import registry
 
+from databroom_gui.config import state_memory_mb
+
 
 def core_version() -> str:
     try:
@@ -95,7 +97,8 @@ def file_type_of(path: str) -> Optional[str]:
 
 
 def load(path: str, file_type: str, read_options: Dict[str, Any], engine: str = "auto"):
-    """Read a file with Core (engine chosen by Core from the file size). Returns an opaque frame."""
+    """Read a file with Core (engine chosen by Core from the file size). Returns an opaque frame, with the
+    memory of its earlier states limited (``config.state_memory_mb``)."""
     import warnings
 
     from databroom.core.broom import Broom
@@ -105,9 +108,16 @@ def load(path: str, file_type: str, read_options: Dict[str, Any], engine: str = 
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return Broom.from_file(path, file_type=file_type, engine=engine, **read_options)
+            frame = Broom.from_file(path, file_type=file_type, engine=engine, **read_options)
     except Exception as exc:  # Core reports parser errors with many exception types
         raise CoreOperationError("load_failed", str(exc)) from exc
+    limit_states(frame, state_memory_mb())
+    return frame
+
+
+def limit_states(frame, max_mb: float) -> None:
+    """Limit the memory of the frame's earlier states (Core ``Broom.limit_states``)."""
+    frame.limit_states(max_mb)
 
 
 def apply_step(frame, function: str, args: List[Any], kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -153,22 +163,40 @@ def resume(frame, steps: List[Dict[str, Any]], start: int, until: Optional[int] 
     return None
 
 
-def rewind(frame, steps: List[Dict[str, Any]], count: int) -> bool:
-    """Bring ``frame`` (the state after the enabled steps of ``steps`` it has run) back to the state after
-    ``steps[:count]`` with Core's own history (``step_back``), without reading the source again.
-
-    Returns False, leaving ``frame`` unusable, when its history does not match those steps (the caller
-    then rebuilds from the source)."""
+def _position(frame, steps: List[Dict[str, Any]], count: int) -> Optional[int]:
+    """Steps of the frame's own history that give the state after ``steps[:count]`` (disabled steps are not in
+    it), or ``None`` when it did not run those steps."""
     expected = [step["function"] for step in steps[:count] if step.get("enabled", True)]
     history = [record.get("function") for record in frame.get_history()]
-    if history[: len(expected)] != expected:
+    return len(expected) if history[: len(expected)] == expected else None
+
+
+def rewind(frame, steps: List[Dict[str, Any]], count: int) -> bool:
+    """Bring ``frame`` (the state after the enabled steps of ``steps`` it has run) back to the state after
+    ``steps[:count]`` with Core's own history (``Broom.rewind``), without reading the source again.
+
+    Returns False, without changing ``frame``, when its history does not match those steps or the state cannot
+    be computed again (the caller then rebuilds from the source)."""
+    position = _position(frame, steps, count)
+    if position is None:
         return False
     try:
-        for _ in range(len(history) - len(expected)):
-            frame.step_back()
-    except ValueError:
+        frame.rewind(position)
+    except Exception:  # a step that ran before fails now
         return False
     return True
+
+
+def state_at(frame, steps: List[Dict[str, Any]], count: int):
+    """Like ``rewind``, but ``frame`` does not change: an independent frame with that state, which shares its
+    memory (Core ``Broom.at``), or ``None`` when it cannot be given."""
+    position = _position(frame, steps, count)
+    if position is None:
+        return None
+    try:
+        return frame.at(position)
+    except Exception:  # a step that ran before fails now
+        return None
 
 
 def edit_history(action: str, steps: List[Dict[str, Any]], *args) -> Tuple[List[Dict[str, Any]], int]:
