@@ -135,6 +135,65 @@
   color: var(--warn);
 }
 
+/* Changes that were not saved before the app closed */
+.recovery {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.recoveryTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font: var(--text-body-strong);
+}
+
+.recoveryTitle svg {
+  color: var(--warn);
+}
+
+.recoveryIntro {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+}
+
+.recoveryList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recoveryItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.recoveryItem > .currentText {
+  flex: 1 1 320px;
+}
+
+.recoveryFacts {
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.recoveryActions {
+  display: flex;
+  gap: var(--space-2);
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;

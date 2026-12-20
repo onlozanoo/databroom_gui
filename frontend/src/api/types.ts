@@ -64,7 +64,7 @@ export interface ProjectManifest {
   pipelines: PipelineEntry[];
   scripts: ScriptEntry[];
   snapshots: SnapshotEntry[];
-  ui: { active_dataset?: string | null; active_module?: string | null };
+  ui: { active_dataset?: string | null; active_module?: string | null; active_view?: string | null };
   [key: string]: unknown;
 }
 
@@ -293,10 +293,20 @@ export interface SampleStatus {
   full: FullRun | null;
 }
 
+/** The copy of the unsaved changes, apart from the project file, to recover them after an unexpected close. */
+export interface AutosaveStatus {
+  /** Time of the last copy (ISO). */
+  saved_at: string | null;
+  /** ``in_use``: another window has the project open and keeps its own copy; ``failed``: it cannot be written. */
+  problem: "in_use" | "failed" | null;
+}
+
 export interface ProjectState {
   path: string;
   temporary: boolean;
   dirty: boolean;
+  /** Null: nothing is unsaved. */
+  autosave?: AutosaveStatus | null;
   summary: ProjectSummary;
   manifest: ProjectManifest;
   /** History changes that can be undone, per dataset id (this app session only). */
@@ -311,6 +321,22 @@ export interface ProjectState {
   snapshot_undo?: Record<string, number>;
   /** Datasets that work on a sample, per dataset id. */
   samples?: Record<string, SampleStatus>;
+}
+
+/** A project or quick session with unsaved changes from a session that did not close. */
+export interface RecoverableProject {
+  path: string;
+  name: string;
+  temporary: boolean;
+  saved_at: string | null;
+  /** The project was saved afterwards somewhere else. */
+  outdated: boolean;
+  /** False: the copy is damaged and can only be discarded. */
+  readable: boolean;
+  /** Names of its datasets. */
+  datasets: string[];
+  /** Disk space of a quick session; null for a project. */
+  bytes: number | null;
 }
 
 export interface RecentProject {

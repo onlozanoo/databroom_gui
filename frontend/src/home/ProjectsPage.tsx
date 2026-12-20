@@ -1,23 +1,28 @@
 import { ArrowRight, FolderOpen, Plus, Trash2, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { useProject, useRecentProjects, useRemoveRecent } from "../api/projects";
+import { useProject, useRecentProjects, useRecoverable, useRemoveRecent } from "../api/projects";
 import { errorText } from "../i18n/errors";
 import { useProjectActions, useProjectDialogs } from "../projects/actions";
 import buttons from "../ui/buttons.module.css";
 import forms from "../ui/forms.module.css";
 import styles from "./Home.module.css";
+import { RecoverySection } from "./RecoverySection";
 
 export function ProjectsPage() {
   const { t, i18n } = useTranslation();
   const project = useProject();
   const recent = useRecentProjects();
+  const recoverable = useRecoverable();
   const removeRecent = useRemoveRecent();
   const actions = useProjectActions();
   const error = useProjectDialogs((state) => state.error);
   const dialog = useProjectDialogs((state) => state.dialog);
   const dateFormat = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
   const current = project.data;
+  // with nothing open, the last project can be continued where it was left (its unsaved changes are offered above)
+  const last = project.isSuccess && !current && recoverable.isSuccess ? recent.data?.[0] : undefined;
+  const lastProject = last?.available && !recoverable.data?.some((item) => item.path === last.path) ? last : null;
 
   return (
     <div className={styles.page}>
@@ -47,6 +52,22 @@ export function ProjectsPage() {
         <p role="alert" className={forms.error}>
           {errorText(t, error)}
         </p>
+      )}
+
+      <RecoverySection items={recoverable.data ?? []} />
+
+      {lastProject && (
+        <section className={styles.current} aria-label={t("home.lastProject")}>
+          <div className={styles.currentText}>
+            <span className={styles.label}>{t("home.lastProject")}</span>
+            <span className={styles.currentName}>{lastProject.name}</span>
+            <span className={forms.path}>{lastProject.path}</span>
+          </div>
+          <button type="button" className={buttons.primary} onClick={() => actions.openRecent(lastProject.path)}>
+            {t("home.continue")}
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        </section>
       )}
 
       {current && (

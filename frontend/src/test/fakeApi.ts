@@ -3,7 +3,7 @@ import { vi } from "vitest";
 import { OPERATIONS } from "./operations";
 import type {
   CodeLanguage, CodeLanguageId, RunInfo,
-  DatasetPreview, DatasetProfile, FolderListing, FullRun, ProjectState, RecentProject, RowCount, SnapshotStatus, StepIssue,
+  DatasetPreview, DatasetProfile, FolderListing, FullRun, ProjectState, RecentProject, RecoverableProject, RowCount, SnapshotStatus, StepIssue,
 } from "../api/types";
 
 type Steps = ProjectState["manifest"]["datasets"][0]["steps"];
@@ -82,6 +82,7 @@ interface FakeState {
   /** Preview per dataset id; a missing one answers like a moved source file. */
   previews: Record<string, DatasetPreview>;
   recent: RecentProject[];
+  recoverable: RecoverableProject[];
   folders: Record<string, FolderListing>;
   calls: { method: string; url: string; body: unknown }[];
   /** Earlier / undone step lists per dataset id (any history change can be undone). */
@@ -120,6 +121,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     project: null,
     previews: {},
     recent: [],
+    recoverable: [],
     folders: {
       default: listing("C:\\Docs\\Databroom", [
         { name: "Ventas", path: "C:\\Docs\\Databroom\\Ventas", is_project: true },
@@ -664,6 +666,11 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             ...(Object.keys(state.snapshots).length ? { snapshots: { ...state.snapshots } } : {}),
             ...(Object.keys(state.snapshotUndo).length ? { snapshot_undo: { ...state.snapshotUndo } } : {}),
           });
+        case "GET /api/projects/recovery":
+          return json(state.recoverable);
+        case "POST /api/projects/recovery/discard":
+          state.recoverable = state.recoverable.filter((item) => item.path !== body.path);
+          return json(state.recoverable);
         case "GET /api/projects/recent":
           return json(state.recent);
         case "GET /api/fs/folders": {
@@ -759,6 +766,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         case "POST /api/project/active-module":
           if (!/^[a-z][a-z0-9-]{0,39}$/.test(String(body.module_id))) return fail("invalid_module");
           manifest!.ui.active_module = body.module_id;
+          if (body.view) manifest!.ui.active_view = body.view;
           state.project = { ...state.project! };
           return json(state.project);
         case "POST /api/project/active-dataset":
@@ -770,10 +778,20 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           if (body.name.includes("/")) return fail("invalid_name");
           state.project = makeProject(body.name, { path: `${body.parent}\\${body.name}` });
           return json(state.project);
-        case "POST /api/projects/open":
+        case "POST /api/projects/open": {
           if (guard()) return fail("unsaved_changes", 409);
-          state.project = makeProject(body.path.split("\\").pop(), { path: body.path });
+          const copy = state.recoverable.find((item) => item.path === body.path);
+          if (copy && body.recover === undefined) {
+            const { name, saved_at, outdated, readable } = copy;
+            return json({ detail: { code: "recovery_pending", message: "pending", path: body.path,
+              details: { name, saved_at, outdated, readable } } }, 409);
+          }
+          state.recoverable = state.recoverable.filter((item) => item !== copy);
+          state.project = makeProject(body.path.split("\\").pop(), {
+            path: body.path, temporary: copy?.temporary ?? false, dirty: body.recover === true,
+            autosave: body.recover ? { saved_at: "2026-12-20T10:00:00Z", problem: null } : null });
           return json(state.project);
+        }
         case "POST /api/projects/quick-session":
           if (guard()) return fail("unsaved_changes", 409);
           state.project = makeProject("Quick session", { temporary: true, path: "C:\\Temp\\databroom-session-1" });

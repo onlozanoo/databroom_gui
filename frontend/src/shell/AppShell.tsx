@@ -34,7 +34,7 @@ function Shell({ project }: { project: ProjectState }) {
 
   // the module in use is remembered with the project, so the module picker preselects it next time
   useEffect(() => {
-    if (module && module.id !== lastModule) remember.current(module.id);
+    if (module && module.id !== lastModule) remember.current({ moduleId: module.id });
   }, [module, lastModule]);
 
   useEffect(() => {

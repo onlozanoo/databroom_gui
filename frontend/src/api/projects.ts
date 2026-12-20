@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { getJson, sendJson } from "./client";
-import type { FolderListing, ProjectState, RecentProject } from "./types";
+import type { FolderListing, ProjectState, RecentProject, RecoverableProject } from "./types";
 
 export const projectKey = ["project"] as const;
-export const recentKey = ["projects", "recent"] as const;
+/** What Home lists: recent projects and changes to recover. */
+const projectsKey = ["projects"] as const;
+export const recentKey = [...projectsKey, "recent"] as const;
+const recoverableKey = [...projectsKey, "recovery"] as const;
 
 export function useProject() {
   return useQuery({ queryKey: projectKey, queryFn: () => getJson<ProjectState | null>("/project") });
@@ -12,6 +15,20 @@ export function useProject() {
 
 export function useRecentProjects() {
   return useQuery({ queryKey: recentKey, queryFn: () => getJson<RecentProject[]>("/projects/recent") });
+}
+
+/** Projects and quick sessions with unsaved changes from a session that did not close. */
+export function useRecoverable() {
+  return useQuery({ queryKey: recoverableKey, queryFn: () => getJson<RecoverableProject[]>("/projects/recovery") });
+}
+
+/** Delete the unsaved changes of a project, or a whole quick session. */
+export function useDiscardRecovery() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (path: string) => sendJson<RecoverableProject[]>("POST", "/projects/recovery/discard", { path }),
+    onSuccess: (items) => queryClient.setQueryData(recoverableKey, items),
+  });
 }
 
 /** Subfolders of ``path``; with ``files`` also its data files (``kind`` "data") or pipeline files. */
@@ -45,7 +62,7 @@ export function useProjectMutation<V, R extends ProjectState | null = ProjectSta
     onSuccess: (state) => {
       if (switchesProject) queryClient.removeQueries({ queryKey: datasetsKey });
       queryClient.setQueryData(projectKey, state);
-      void queryClient.invalidateQueries({ queryKey: recentKey });
+      void queryClient.invalidateQueries({ queryKey: projectsKey });
     },
   });
 }
@@ -54,8 +71,12 @@ export const useCreateProject = () =>
   useProjectMutation((v: { parent: string; name: string; discard?: boolean }) =>
     sendJson<ProjectState>("POST", "/projects", v), true,
   );
+/** ``recover``: with the unsaved changes of a session that did not close, or without them (deleting them). When
+ *  there are some and it is not given, the backend answers ``recovery_pending``. */
 export const useOpenProject = () =>
-  useProjectMutation((v: { path: string; discard?: boolean }) => sendJson<ProjectState>("POST", "/projects/open", v), true);
+  useProjectMutation((v: { path: string; discard?: boolean; recover?: boolean }) =>
+    sendJson<ProjectState>("POST", "/projects/open", v), true,
+  );
 export const useQuickSession = () =>
   useProjectMutation((v: { discard?: boolean }) => sendJson<ProjectState>("POST", "/projects/quick-session", v), true);
 export const useSaveProject = () =>
@@ -64,10 +85,10 @@ export const useSaveProjectAs = () =>
   useProjectMutation((v: { parent: string; name: string }) => sendJson<ProjectState>("POST", "/project/save-as", v));
 export const useRenameProject = () =>
   useProjectMutation((v: { name: string }) => sendJson<ProjectState>("PATCH", "/project", v));
-/** Remember the module last used with the project (UI state: the project is not marked as changed). */
+/** Remember the module last used with the project and its view (UI state: the project is not marked as changed). */
 export const useSelectModule = () =>
-  useProjectMutation((moduleId: string) =>
-    sendJson<ProjectState>("POST", "/project/active-module", { module_id: moduleId }),
+  useProjectMutation(({ moduleId, view }: { moduleId: string; view?: string }) =>
+    sendJson<ProjectState>("POST", "/project/active-module", { module_id: moduleId, view }),
   );
 export const useCloseProject = () =>
   useProjectMutation<{ discard?: boolean }, null>(async (v) => {

@@ -15,9 +15,10 @@ import { errorText } from "../i18n/errors";
 import buttons from "../ui/buttons.module.css";
 import { Dialog } from "../ui/Dialog";
 import forms from "../ui/forms.module.css";
-import { useProjectActions, useProjectDialogs, type Proceed } from "./actions";
+import { recoveryDialog, useProjectActions, useProjectDialogs, type Proceed } from "./actions";
 import { FolderBrowser } from "./FolderBrowser";
 import { ModulePickerDialog } from "./ModulePickerDialog";
+import { DiscardRecoveryDialog, RecoverDialog } from "./RecoveryDialogs";
 
 function joinPath(parent: string, name: string): string {
   const separator = parent.includes("\\") ? "\\" : "/";
@@ -37,6 +38,8 @@ export function ProjectDialogs() {
       {dialog?.kind === "open" && <OpenProjectDialog discard={dialog.discard} onClose={close} />}
       {dialog?.kind === "rename" && <RenameDialog onClose={close} />}
       {dialog?.kind === "unsaved" && <UnsavedDialog proceed={dialog.proceed} onClose={close} />}
+      {dialog?.kind === "recover" && <RecoverDialog question={dialog.question} onClose={close} />}
+      {dialog?.kind === "discardRecovery" && <DiscardRecoveryDialog item={dialog.item} onClose={close} />}
       {dialog?.kind === "modules" && <ModulePickerDialog onClose={close} />}
       {error != null && dialog === null && (
         <Dialog
@@ -205,6 +208,7 @@ function ChooseFolderDialog({
 function OpenProjectDialog({ discard, onClose }: { discard: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const { enter } = useProjectActions();
+  const show = useProjectDialogs((state) => state.show);
   const open = useOpenProject();
   const [path, setPath] = useState<string | null>(null);
   const [listing, setListing] = useState<FolderListing | null>(null);
@@ -216,8 +220,9 @@ function OpenProjectDialog({ discard, onClose }: { discard: boolean; onClose: ()
       const state = await open.mutateAsync({ path: projectPath, discard });
       onClose();
       enter(state);
-    } catch {
-      // shown below from open.error
+    } catch (error) {
+      const ask = recoveryDialog(error, projectPath, discard);
+      if (ask) show(ask); // any other error is shown below from open.error
     }
   };
 

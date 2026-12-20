@@ -10,10 +10,14 @@ import { SettingsMenu } from "./SettingsMenu";
 import styles from "./TopBar.module.css";
 
 export function TopBar({ project }: { project: ProjectState }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const actions = useProjectActions();
   const name = project.temporary ? t("topbar.quickSession") : project.summary.name;
+  const { saved_at: copiedAt = null, problem = null } = project.autosave ?? {};
+  const copied =
+    copiedAt && new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(copiedAt));
+  const copyHint = problem ? t(`recovery.copy_${problem}`) : copied ? t("recovery.copied", { date: copied }) : undefined;
 
   return (
     <header className={styles.topbar}>
@@ -43,8 +47,9 @@ export function TopBar({ project }: { project: ProjectState }) {
           </button>
         )}
         {project.dirty && (
-          <span className={styles.unsaved} role="status">
+          <span className={styles.unsaved} role="status" title={copyHint}>
             <span aria-hidden="true">●</span> {t("topbar.unsaved")}
+            {problem && <> · {t("recovery.noCopy")}</>}
           </span>
         )}
       </div>

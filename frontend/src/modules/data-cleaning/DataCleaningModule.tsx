@@ -14,7 +14,7 @@ import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./DataCleaningModule.module.css";
 import { DataTable, type TableAction } from "./DataTable";
 import { BranchDialog } from "./BranchDialog";
-import { CLEANING_PANEL_ID, cleaningTabId, ModuleTabs, useCleaningTab } from "./ModuleTabs";
+import { CLEANING_PANEL_ID, cleaningTabId, ModuleTabs, useShownTab } from "./ModuleTabs";
 import profileStyles from "./Profile.module.css";
 import { ProfileView, SchemaView } from "./ProfileViews";
 import { SampleNotice } from "./SampleNotice";
@@ -84,7 +84,7 @@ export function DataCleaningModule() {
   const openBranch = useBranchDialog((state) => state.open);
   const closeBranch = useBranchDialog((state) => state.close);
 
-  const tab = useCleaningTab((state) => state.tab);
+  const tab = useShownTab();
 
   const viewing = viewed !== null;
   const busy = undo.isPending || redo.isPending;
