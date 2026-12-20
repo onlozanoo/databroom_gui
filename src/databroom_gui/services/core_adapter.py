@@ -75,6 +75,8 @@ class CoreOperationError(Exception):
         self.message = message
 
 
+PROFILE_TEXT_CHARS = 200  # longest text of a profile value sent to the interface
+
 # Pickle files can run code when they are loaded: not offered by the GUI.
 _EXCLUDED_TYPES = {"pickle"}
 
@@ -237,6 +239,35 @@ def preview(frame, limit: int) -> Dict[str, Any]:
         ],
         "rows": data,
     }
+
+
+def data_of(frame):
+    """The DataFrame a frame holds now. Core never changes it in place (a step makes another one), so it can
+    be read while the frame goes on changing."""
+    return frame.get_df()
+
+
+def _profile_value(value: Any) -> Any:
+    """A value for the screen: long texts are cut, and whole numbers JavaScript would round go as text."""
+    if isinstance(value, str) and len(value) > PROFILE_TEXT_CHARS:
+        return value[:PROFILE_TEXT_CHARS] + "…"
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) > 2**53 - 1:
+        return str(value)
+    return value
+
+
+def profile(df, top: int) -> Dict[str, Any]:
+    """Schema and basic statistics of every column, on all the rows (Core ``profile_data``)."""
+    from databroom.core.profiling import profile_data
+
+    try:
+        data = profile_data(df, top=top).to_dict()
+    except Exception as exc:  # engine errors on unusual column types
+        raise CoreOperationError("profile_failed", str(exc)) from exc
+    for column in data["columns"]:
+        column["min"], column["max"] = _profile_value(column["min"]), _profile_value(column["max"])
+        column["top"] = [dict(item, value=_profile_value(item["value"])) for item in column["top"]]
+    return data
 
 
 def rows(frame, offset: int, limit: int) -> Dict[str, Any]:

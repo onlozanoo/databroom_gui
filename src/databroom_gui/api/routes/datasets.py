@@ -12,6 +12,7 @@ MAX_PREVIEW_ROWS = 5000
 MAX_WINDOW_ROWS = 1000  # rows per request of the virtualized table
 PREVIEW_STEP_SAMPLE = 1000  # leading rows a step preview runs on
 PREVIEW_STEP_SHOWN = 100  # rows of the preview result sent to the modal
+PROFILE_TOP = 5  # most frequent values listed per column
 IMPORT_PREVIEW_ROWS = 50  # first rows read from a file before importing it
 
 
@@ -106,6 +107,13 @@ def preview(dataset_id: str, request: Request,
     """The first ``limit`` rows of the dataset's current state (or of the state after ``at`` steps),
     with its full shape and column info."""
     return _session(request).preview(dataset_id, limit, at)
+
+
+@router.get("/datasets/{dataset_id}/profile")
+def profile(dataset_id: str, request: Request, at: Optional[int] = Query(None, ge=0)) -> Dict[str, Any]:
+    """Schema and basic statistics of every column of the dataset's current state (or of the state after
+    ``at`` steps), computed on all its rows."""
+    return _session(request).profile(dataset_id, PROFILE_TOP, at)
 
 
 @router.get("/datasets/{dataset_id}/rows")

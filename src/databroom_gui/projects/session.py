@@ -668,6 +668,20 @@ class ProjectSession:
             data["issue"] = self._issues.get(dataset_id)  # a failing step: the data is the state before it
             return data
 
+    def profile(self, dataset_id: str, top: int, at: Optional[int] = None) -> Dict[str, Any]:
+        """Schema and statistics of the current state, or of the state after ``at`` steps, on all its rows.
+        Computed outside the lock: it can take seconds, and the table must keep working meanwhile."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            df = core_adapter.data_of(self._frame_at(dataset, at))
+            shown = self._shown(dataset, at)
+        try:
+            data = core_adapter.profile(df, top)
+        except CoreOperationError as exc:
+            raise ProjectError(exc.code, exc.message, status_code=422) from exc
+        data.update(shown)
+        return data
+
     def rows(self, dataset_id: str, offset: int, limit: int, at: Optional[int] = None) -> Dict[str, Any]:
         """A window of rows of the current state, or of the state after ``at`` steps (virtualized table)."""
         with self._lock:
