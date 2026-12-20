@@ -46,6 +46,7 @@ ALIAS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")  # Core dataset alias
 MANIFEST_NAME = "project.broom.json"
 PROJECT_DIRS = ("datasets", "pipelines", "scripts", "snapshots", ".databroom/cache")
 STORAGE_KINDS = ("linked", "copied")
+SAMPLE_KINDS = ("first", "last", "random")
 
 _LIST_SECTIONS = ("datasets", "pipelines", "scripts", "snapshots")
 
@@ -80,6 +81,16 @@ def new_manifest(name: str, written_by: Dict[str, str]) -> Dict[str, Any]:
 
 def _invalid(message: str, path: Optional[Path]) -> ProjectError:
     return ProjectError("invalid_manifest", message, str(path) if path else None)
+
+
+def _valid_sample(sample: Any) -> bool:
+    """``{"rows", "take", "seed"}``: the dataset works on some rows of its source. ``None``: on all of them."""
+    if sample is None:
+        return True
+    if not isinstance(sample, dict) or sample.get("take") not in SAMPLE_KINDS:
+        return False
+    numbers = [(sample.get("rows"), 1)] + ([(sample.get("seed"), 0)] if sample["take"] == "random" else [])
+    return all(isinstance(value, int) and not isinstance(value, bool) and value >= least for value, least in numbers)
 
 
 def validate(document: Any, path: Optional[Path] = None,
@@ -122,6 +133,9 @@ def validate(document: Any, path: Optional[Path] = None,
             raise _invalid(f"Dataset {index + 1} needs an 'id'", path)
         if dataset.get("source") is not None and dataset["source"] not in doc["sources"]:
             raise _invalid(f"Dataset '{dataset['id']}' references unknown source '{dataset['source']}'", path)
+        if not _valid_sample(dataset.get("sample")):
+            raise _invalid(f"Dataset '{dataset['id']}': 'sample' needs 'rows' (a positive integer), 'take' (one of "
+                           f"{SAMPLE_KINDS}) and, for random rows, 'seed' (an integer)", path)
         steps = dataset.setdefault("steps", [])
         if not isinstance(steps, list):
             raise _invalid(f"Dataset '{dataset['id']}': 'steps' must be a list", path)

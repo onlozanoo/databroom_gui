@@ -20,6 +20,11 @@ def _session(request: Request) -> ProjectSession:
     return request.app.state.session
 
 
+class SampleBody(BaseModel):
+    rows: int = Field(ge=0)  # 0 = every row
+    take: Literal["first", "last", "random"] = "first"
+
+
 class ImportBody(BaseModel):
     path: str
     copy_file: bool = Field(False, alias="copy")
@@ -27,6 +32,7 @@ class ImportBody(BaseModel):
     sep: Optional[str] = None
     sheet: Optional[str] = None
     encoding: Optional[str] = None
+    sample: Optional[SampleBody] = None  # rows to work on; None = the app decides from the size of the file
 
 
 class ImportPreviewBody(BaseModel):
@@ -91,7 +97,33 @@ class SelectBody(BaseModel):
 def import_dataset(body: ImportBody, request: Request) -> Dict[str, Any]:
     """Add a data file to the open project (linked, or copied into datasets/)."""
     return _session(request).import_dataset(body.path, body.copy_file, body.name, body.sep, body.sheet,
-                                            body.encoding)
+                                            body.encoding, body.sample.model_dump() if body.sample else None)
+
+
+@router.post("/datasets/count-rows")
+def count_rows(body: ImportPreviewBody, request: Request) -> Dict[str, Any]:
+    """Rows of a file before importing it (``rows``, ``None`` when only reading it whole would tell) and the
+    size of the sample it would open with (``sample_rows``, ``None``: whole)."""
+    return _session(request).count_rows(body.path, body.sep, body.sheet, body.encoding)
+
+
+@router.get("/datasets/{dataset_id}/source-rows")
+def source_rows(dataset_id: str, request: Request) -> Dict[str, Any]:
+    """Rows of the dataset's source file, like ``count-rows``."""
+    return _session(request).source_rows(dataset_id)
+
+
+@router.put("/datasets/{dataset_id}/sample")
+def set_sample(dataset_id: str, body: SampleBody, request: Request) -> Dict[str, Any]:
+    """Choose the rows of its source the dataset works on (``rows`` 0: all). Returns the project state."""
+    return _session(request).set_sample(dataset_id, body.rows or None, body.take)
+
+
+@router.post("/datasets/{dataset_id}/process-all")
+def process_all(dataset_id: str, request: Request) -> Dict[str, Any]:
+    """Run the steps of a dataset that works on a sample on every row of its source; the result is in the
+    ``samples`` of the project state returned. Nothing else changes."""
+    return _session(request).process_all(dataset_id)
 
 
 @router.post("/datasets/import-preview")

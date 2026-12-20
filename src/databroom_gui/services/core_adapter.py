@@ -4,6 +4,7 @@ Everything the GUI needs from the engine goes through these functions, so the
 rest of the backend depends on plain, JSON-serializable data.
 """
 
+from dataclasses import dataclass, replace
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -96,9 +97,18 @@ def file_type_of(path: str) -> Optional[str]:
     return importable_extensions().get(Path(path).suffix.lower())
 
 
-def load(path: str, file_type: str, read_options: Dict[str, Any], engine: str = "auto"):
+def count_rows(path: str, file_type: str, read_options: Dict[str, Any]) -> Optional[int]:
+    """Rows of a file without loading it (Core ``file_io.count_rows``); ``None`` when that is not possible."""
+    from databroom.core import file_io
+
+    return file_io.count_rows(path, file_type=file_type, **read_options)
+
+
+def load(path: str, file_type: str, read_options: Dict[str, Any], engine: str = "auto",
+         sample: Optional[Dict[str, Any]] = None):
     """Read a file with Core (engine chosen by Core from the file size). Returns an opaque frame, with the
-    memory of its earlier states limited (``config.state_memory_mb``)."""
+    memory of its earlier states limited (``config.state_memory_mb``). ``sample``: only those rows
+    (``{"rows", "take", "seed"}``)."""
     import warnings
 
     from databroom.core.broom import Broom
@@ -108,11 +118,33 @@ def load(path: str, file_type: str, read_options: Dict[str, Any], engine: str = 
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            frame = Broom.from_file(path, file_type=file_type, engine=engine, **read_options)
+            chosen = {"nrows": sample["rows"], "take": sample["take"], "seed": sample.get("seed", 0)} if sample else {}
+            frame = Broom.from_file(path, file_type=file_type, engine=engine, **read_options, **chosen)
     except Exception as exc:  # Core reports parser errors with many exception types
         raise CoreOperationError("load_failed", str(exc)) from exc
     limit_states(frame, state_memory_mb())
     return frame
+
+
+def source_rows(frame) -> int:
+    """Rows the frame read from its source, before any step."""
+    from databroom.core import engine as eng
+
+    return int(eng.shape(frame.pipeline.df_original)[0])
+
+
+def schema(frame) -> Dict[str, str]:
+    """Column name -> type of the frame's data."""
+    from databroom.core.history_tracker import schema_of
+
+    return dict(zip(*schema_of(frame.get_df())))
+
+
+def positions_match(steps: List[Dict[str, Any]]) -> bool:
+    """Whether row ``n`` after running ``steps`` on the first rows of a file is also row ``n`` after running them
+    on the whole file: every step works row by row (Core ``row_local``) or edits cells."""
+    return all(step["function"] == "edit_cells" or registry.get(step["function"]).row_local
+               for step in steps if step.get("enabled", True))
 
 
 def limit_states(frame, max_mb: float) -> None:
@@ -695,13 +727,34 @@ def code_languages() -> List[Dict[str, Any]]:
             for key, ext in CODE_LANGUAGES.items()]
 
 
-def _code_generator(frame, language: str, read_options: Dict[str, Any], file_type: Optional[str]):
-    """``(generator, render options, base fields)`` for the frame's history; no generator without a step."""
+@dataclass(frozen=True)
+class Recipe:
+    """What code is generated from: the operations a frame ran, as Core recorded them, without its data."""
+
+    history: List[Dict[str, Any]]
+    datasets: Dict[str, Any]  # named dataset -> where it is read from
+    engine: str
+    separator: Optional[str] = None
+    file_type: Optional[str] = None
+
+    def first(self, count: int) -> "Recipe":
+        return replace(self, history=self.history[:count])
+
+
+def recipe(frame) -> Recipe:
+    history = [record for record in frame.get_history() if isinstance(record, dict) and record.get("function")]
+    report = frame.load_report
+    return Recipe(history, frame.pipeline.datasets.sources(), frame.engine,
+                  report.separator if report is not None else None, report.file_type if report is not None else None)
+
+
+def _code_generator(source: Recipe, language: str, read_options: Dict[str, Any], file_type: Optional[str]):
+    """``(generator, render options, base fields)`` for the recipe's history; no generator without a step."""
     from databroom.generators.base import LANGUAGE_LABELS, CodeGenerator
 
     if language not in CODE_LANGUAGES:
         raise CoreOperationError("invalid_language", f"Unsupported language: {language}")
-    history = [record for record in frame.get_history() if isinstance(record, dict) and record.get("function")]
+    history = source.history
     base = {"language": language, "label": LANGUAGE_LABELS[language], "extension": CODE_LANGUAGES[language],
             "history_steps": len(history)}
     if not history:
@@ -711,13 +764,10 @@ def _code_generator(frame, language: str, read_options: Dict[str, Any], file_typ
         for alias in step_aliases(record["function"], record.get("kwargs") or {}):
             if alias not in used:
                 used.append(alias)
-    sources = frame.pipeline.datasets.sources()
-    datasets = {alias: sources[alias] for alias in used if alias in sources}
-    report = frame.load_report
-    csv_sep = read_options.get("sep") or (report.separator if report is not None else None)
-    options: Dict[str, Any] = {"csv_sep": csv_sep}
+    datasets = {alias: source.datasets[alias] for alias in used if alias in source.datasets}
+    options: Dict[str, Any] = {"csv_sep": read_options.get("sep") or source.separator}
     if "encoding" in _repeated_read_options():  # Core >= 0.9: the script reads the file like the GUI did
-        options["source"] = {"file_type": file_type or (report.file_type if report is not None else None),
+        options["source"] = {"file_type": file_type or source.file_type,
                              "read_options": {key: read_options[key] for key in _READ_OPTIONS
                                               if read_options.get(key) not in (None, "")}}
     generator = CodeGenerator(language)
@@ -725,11 +775,11 @@ def _code_generator(frame, language: str, read_options: Dict[str, Any], file_typ
     return generator, options, base
 
 
-def generate_code(frame, language: str, data_path: str, read_options: Dict[str, Any],
+def generate_code(source: Recipe, language: str, data_path: str, read_options: Dict[str, Any],
                   file_type: Optional[str] = None) -> Dict[str, Any]:
-    """The complete script that rebuilds ``frame``'s state from its source file (Core ``CodeGenerator``).
+    """The complete script that repeats a :class:`Recipe` from its source file (Core ``CodeGenerator``).
 
-    The script reads ``data_path`` and repeats the operations of the frame's history (the enabled steps it
+    The script reads ``data_path`` and repeats the operations of the recipe's history (the enabled steps that
     ran), with the named datasets those steps use. A step the language cannot express faithfully becomes an
     explicit stop in the script and is listed in ``problems`` (``{"step", "operation", "reason"}``, 1-based,
     Core's English reason); the script never does something different. ``notes`` names read options of the
@@ -737,11 +787,11 @@ def generate_code(frame, language: str, data_path: str, read_options: Dict[str, 
     since Core 0.9); ``history_steps`` counts the operations it repeats. ``spans`` gives the script lines each
     operation wrote (``{"step", "first", "last"}``, 1-based like ``problems``; ``None`` when the installed Core
     does not report them, before 0.9). With no step, ``code`` is ``""`` (Core needs a history)."""
-    generator, options, base = _code_generator(frame, language, read_options, file_type)
+    generator, options, base = _code_generator(source, language, read_options, file_type)
     if generator is None:
         return dict(base, code="", problems=[], notes=[], spans=[])
     try:
-        code = generator.render_script(data_filename=data_path, engine=frame.engine, strict=False, **options)
+        code = generator.render_script(data_filename=data_path, engine=source.engine, strict=False, **options)
     except Exception as exc:  # an operation the emitter cannot read (corrupt step), template errors
         raise CoreOperationError("code_failed", str(exc)) from exc
     problems = [{"step": index, "operation": operation, "reason": reason}
@@ -754,20 +804,20 @@ def generate_code(frame, language: str, data_path: str, read_options: Dict[str, 
     return dict(base, code=code, problems=problems, notes=notes, spans=spans)
 
 
-def generate_notebook(frame, language: str, data_path: str, read_options: Dict[str, Any],
+def generate_notebook(source: Recipe, language: str, data_path: str, read_options: Dict[str, Any],
                       file_type: Optional[str] = None, title: Optional[str] = None) -> str:
     """The script of :func:`generate_code` as a Jupyter notebook (nbformat 4 JSON text, Core 0.9
-    ``render_notebook``): a cell per step. T-SQL has none (``notebook_unavailable``); neither has a frame
+    ``render_notebook``): a cell per step. T-SQL has none (``notebook_unavailable``); neither has a recipe
     without steps (``no_steps``)."""
     if language not in CODE_LANGUAGES:
         raise CoreOperationError("invalid_language", f"Unsupported language: {language}")
     if language == "tsql" or not _notebooks():
         raise CoreOperationError("notebook_unavailable", f"No notebook can be written in {language}")
-    generator, options, _ = _code_generator(frame, language, read_options, file_type)
+    generator, options, _ = _code_generator(source, language, read_options, file_type)
     if generator is None:
         raise CoreOperationError("no_steps", "The dataset has no steps to write")
     try:
-        return generator.render_notebook(data_filename=data_path, engine=frame.engine, strict=False, title=title,
+        return generator.render_notebook(data_filename=data_path, engine=source.engine, strict=False, title=title,
                                          **options)
     except Exception as exc:  # an operation the emitter cannot read (corrupt step), template errors
         raise CoreOperationError("code_failed", str(exc)) from exc

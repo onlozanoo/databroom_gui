@@ -6,6 +6,8 @@ from pathlib import Path
 
 APP_DIR_NAME = "databroom"
 STATE_MEMORY_MB = 512  # default of state_memory_mb()
+SAMPLE_THRESHOLD = 1_000_000  # a file with more rows opens as a sample unless the user chooses otherwise
+SAMPLE_ROWS = 100_000  # its size then (the first rows)
 
 
 def config_dir() -> Path:

@@ -4,7 +4,12 @@ A dataset points to a source in ``manifest["sources"]``::
 
     "sources": {"sales": {"path": "C:/data/sales.csv", "storage": "linked",
                           "file_type": "csv", "read_options": {"sep": ";"}}}
-    "datasets": [{"id": "ds_…", "name": "sales", "source": "sales", "steps": [...]}]
+    "datasets": [{"id": "ds_…", "name": "sales", "source": "sales", "steps": [...],
+                  "sample": {"rows": 100000, "take": "first"}}]
+
+``sample`` (optional) makes the dataset work on some rows of a large source: the
+first, the last or random ones (``take``; ``seed`` gives the same random rows
+again). Exports and code always use every row.
 
 ``linked`` sources keep the absolute path of the user's file; ``copied`` sources
 were copied into the project's ``datasets/`` folder and keep a path relative to
@@ -12,6 +17,7 @@ the project, so the project folder can be moved.
 """
 
 import re
+import secrets
 import shutil
 import unicodedata
 from pathlib import Path
@@ -107,6 +113,11 @@ def source_path(folder: Path, source: Dict[str, Any]) -> Path:
     if source.get("storage") == "copied" and not path.is_absolute():
         return folder / path
     return path
+
+
+def new_sample(rows: int, take: str) -> Dict[str, Any]:
+    sample = {"rows": rows, "take": take}
+    return dict(sample, seed=secrets.randbelow(2 ** 31)) if take == "random" else sample
 
 
 def new_dataset(name: str, alias: str) -> Dict[str, Any]:

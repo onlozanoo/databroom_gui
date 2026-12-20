@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from databroom_gui import __version__
-from databroom_gui.config import state_memory_mb
+from databroom_gui.config import SAMPLE_ROWS, SAMPLE_THRESHOLD, state_memory_mb
 from databroom_gui.projects import datasets as ds
 from databroom_gui.projects import manifest as mf
 from databroom_gui.projects import recent
@@ -57,6 +57,8 @@ def _prepare_target(parent: str, name: str) -> Path:
 class ProjectSession:
     def __init__(self) -> None:
         self._lock = threading.RLock()
+        # One dataset is processed whole at a time (memory). Taken before _lock, never while holding it
+        self._full_lock = threading.Lock()
         self.folder: Optional[Path] = None
         self.manifest: Optional[Dict[str, Any]] = None
         self.temporary = False
@@ -71,8 +73,12 @@ class ProjectSession:
         self._redo: Dict[str, List[List[Dict[str, Any]]]] = {}
         # The one earlier state being viewed: (dataset id, steps that give it, frame)
         self._view: Optional[Tuple[str, str, Any]] = None
-        # The one pipeline result shown in the Code module: (what it was built from, frame, issue)
-        self._pipeline_view: Optional[Tuple[str, Any, Optional[Dict[str, Any]]]] = None
+        # The one pipeline result shown in the Code module: (what it was built from, frame, issue, its datasets)
+        self._pipeline_view: Optional[Tuple[str, Any, Optional[Dict[str, Any]], Dict[str, Any]]] = None
+        # Datasets that work on a sample -> the last time all their rows were processed (no data is kept)
+        self._full_runs: Dict[str, Dict[str, Any]] = {}
+        self._pipeline_run: Optional[Dict[str, Any]] = None  # the same for the pipeline in the Code module
+        self._row_counts: Dict[str, Optional[int]] = {}  # rows of a file, while it does not change
         # Snapshots: earlier versions of updated snapshots (snapshot id -> entries), to undo an update
         self._snapshot_undo: Dict[str, List[Dict[str, Any]]] = {}
         # Snapshot files written by this session and files no longer referenced (relative paths): deleted
@@ -98,6 +104,8 @@ class ProjectSession:
                 "issues": dict(self._issues),
                 "snapshots": self._snapshot_status(),
                 "snapshot_undo": {key: len(items) for key, items in self._snapshot_undo.items() if items},
+                "samples": {dataset["id"]: self._sample_status(dataset) for dataset in self.manifest["datasets"]
+                            if self._is_sample(dataset)},
             }
 
     def _require(self) -> Dict[str, Any]:
@@ -128,6 +136,8 @@ class ProjectSession:
         self._redo = {}
         self._view = None
         self._pipeline_view = None
+        self._full_runs = {}
+        self._pipeline_run = None
         self._snapshot_undo = {}
         self._created = set()
         self._orphans = set()
@@ -275,16 +285,23 @@ class ProjectSession:
 
     def import_dataset(self, path: str, copy: bool = False, name: Optional[str] = None,
                        sep: Optional[str] = None, sheet: Optional[str] = None,
-                       encoding: Optional[str] = None) -> Dict[str, Any]:
-        """Add a file as a new dataset (linked by default) and make it the active one."""
+                       encoding: Optional[str] = None, sample: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Add a file as a new dataset (linked by default) and make it the active one. ``sample``: the rows to
+        work on (``{"rows", "take"}``; ``rows`` 0 = all); without it, a file with more than SAMPLE_THRESHOLD
+        rows opens with its first SAMPLE_ROWS."""
         with self._lock:
             manifest = self._require()
             file, file_type = self._importable(path)
             options = ds.read_options(file_type, sep, sheet, encoding)
+            if sample is None:
+                sample = {"rows": self._count(file, file_type, options)["sample_rows"], "take": "first"}
+            chosen = ds.new_sample(sample["rows"], sample["take"]) if sample["rows"] else None
             try:  # read first: a file Core cannot read is never copied nor added
-                frame = core_adapter.load(str(file), file_type, options, self._engine())
+                frame = core_adapter.load(str(file), file_type, options, self._engine(), chosen)
             except CoreOperationError as exc:
                 raise ProjectError(exc.code, exc.message, str(file), 422) from exc
+            if self._has_every_row(frame, chosen, file, options):
+                chosen = None
             if copy:
                 stored, storage = ds.copy_into_project(self.folder, file), "copied"
             else:
@@ -294,12 +311,185 @@ class ProjectSession:
             manifest["sources"][alias] = {"path": stored, "storage": storage, "file_type": file_type,
                                           "read_options": options}
             dataset = ds.new_dataset(display, alias)
+            if chosen:
+                dataset["sample"] = chosen
             manifest["datasets"].append(dataset)
             manifest["ui"]["active_dataset"] = dataset["id"]
             self._frames[dataset["id"]] = frame
             self._limit_memory()
             self.dirty = True
             return self.state()
+
+    # -- samples: working on some rows of a large source --------------------------------------
+    @staticmethod
+    def _count_key(file: Path, options: Dict[str, Any]) -> str:
+        stat = file.stat()
+        return json.dumps([str(file), stat.st_mtime_ns, stat.st_size, options], sort_keys=True)
+
+    def _count(self, file: Path, file_type: str, options: Dict[str, Any]) -> Dict[str, Optional[int]]:
+        """``rows`` of a file (``None``: not known without reading it whole) and ``sample_rows``, the size of the
+        sample it opens with unless the user chooses (``None``: whole). Counted once while it does not change."""
+        key = self._count_key(file, options)
+        if key not in self._row_counts:
+            self._row_counts[key] = core_adapter.count_rows(str(file), file_type, options)
+        rows = self._row_counts[key]
+        return {"rows": rows, "sample_rows": SAMPLE_ROWS if rows is not None and rows > SAMPLE_THRESHOLD else None}
+
+    def count_rows(self, path: str, sep: Optional[str] = None, sheet: Optional[str] = None,
+                   encoding: Optional[str] = None) -> Dict[str, Optional[int]]:
+        """Rows of a file before importing it and the sample suggested. It may go through the whole file: the
+        lock is not held."""
+        file, file_type = self._importable(path)
+        return self._count(file, file_type, ds.read_options(file_type, sep, sheet, encoding))
+
+    def source_rows(self, dataset_id: str) -> Dict[str, Optional[int]]:
+        """:meth:`count_rows` of the source of a dataset."""
+        with self._lock:
+            file, file_type, options = self._source_file(ds.find(self._require(), dataset_id))
+        return self._count(file, file_type, options)
+
+    def _has_every_row(self, frame, sample: Optional[Dict[str, Any]], file: Path, options: Dict[str, Any]) -> bool:
+        """Whether a sample turned out to be the whole file."""
+        if not sample:
+            return True
+        loaded = core_adapter.source_rows(frame)
+        return loaded < sample["rows"] or loaded == self._row_counts.get(self._count_key(file, options))
+
+    def _is_sample(self, dataset: Dict[str, Any]) -> bool:
+        """Whether the dataset works on part of its source (not when the file has fewer rows than the sample)."""
+        sample = dataset.get("sample")
+        if not sample:
+            return False
+        frame = self._frames.get(dataset["id"])
+        return frame is None or core_adapter.source_rows(frame) >= sample["rows"]
+
+    def _cells_editable(self, dataset: Dict[str, Any]) -> bool:
+        """A cell edit names its row by position: in a sample, it has to be the same row of the whole data."""
+        return not self._is_sample(dataset) or (dataset["sample"]["take"] == "first"
+                                                and core_adapter.positions_match(dataset["steps"]))
+
+    def _sample_status(self, dataset: Dict[str, Any]) -> Dict[str, Any]:
+        """``rows`` and ``take`` of the sample, whether its cells can be edited, and ``full``: the result of
+        processing every row with the current steps (``None``: not done since they changed)."""
+        status = {"rows": dataset["sample"]["rows"], "take": dataset["sample"]["take"],
+                  "editable": self._cells_editable(dataset), "full": None}
+        run = self._full_runs.get(dataset["id"])
+        if run is None:
+            return status
+        try:
+            if run["key"] != self._full_key(self._full_inputs(dataset, dataset["steps"])):
+                return status
+        except (ProjectError, OSError):  # the source is missing
+            return status
+        status["full"] = {key: run[key] for key in ("rows", "columns", "source_rows", "issue")}
+        frame = self._frames.get(dataset["id"])
+        if frame is not None and run["issue"] is None and self._issues.get(dataset["id"]) is None:
+            here, there = core_adapter.schema(frame), run["schema"]
+            status["full"]["differences"] = {
+                "only_full": [name for name in there if name not in here],
+                "only_sample": [name for name in here if name not in there],
+                "types": [{"name": name, "sample": here[name], "full": there[name]}
+                          for name in there if name in here and here[name] != there[name]]}
+        return status
+
+    def set_sample(self, dataset_id: str, rows: Optional[int], take: str = "first") -> Dict[str, Any]:
+        """Work on other rows of the source (``rows`` ``None``: on all of them) and run the steps on them. Asking
+        for random rows again gives other rows. It is not a change of the history (undo does not apply)."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            sample = ds.new_sample(rows, take) if rows else None
+            file, _, options = self._source_file(dataset)
+            frame, issue = self._build(dict(dataset, sample=sample), None)  # when it fails nothing changes
+            if self._has_every_row(frame, sample, file, options):
+                dataset.pop("sample", None)
+            else:
+                dataset["sample"] = sample
+            self._frames[dataset_id] = frame
+            self._issues[dataset_id] = issue
+            if self._view is not None and self._view[0] == dataset_id:
+                self._view = None
+            self._pipeline_view = None
+            self._limit_memory()
+            self.dirty = True
+            return self.state()
+
+    # -- every row of a sampled dataset: exports, code, inputs of other datasets ----------------
+    def _full_inputs(self, dataset: Dict[str, Any], steps: List[Dict[str, Any]],
+                     sources: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """All that :meth:`_process` needs to run ``steps`` on the whole source, copied from the project.
+        ``sources``: named datasets that are not snapshots of the project (a pipeline's own)."""
+        file, file_type, options = self._source_file(dataset)
+        stat = file.stat()
+        return {"path": str(file), "stamp": [stat.st_mtime_ns, stat.st_size], "file_type": file_type,
+                "read_options": dict(options), "engine": self._engine(), "steps": copy.deepcopy(steps),
+                "sources": {**self._snapshot_sources(core_adapter.referenced_aliases(steps)), **(sources or {})}}
+
+    def _full_key(self, inputs: Dict[str, Any]) -> str:
+        steps = inputs["steps"]
+        return json.dumps(dict(inputs, steps=self._signature(steps, len(steps))), sort_keys=True, default=str)
+
+    def _process(self, inputs: Dict[str, Any]) -> Tuple[Any, Dict[str, Any]]:
+        """``(frame, run)``: the steps run on every row. It uses nothing of the project, so the lock is not
+        needed: the app keeps working meanwhile. ``run`` is what is kept of it, without the data."""
+        try:
+            frame = core_adapter.load(inputs["path"], inputs["file_type"], inputs["read_options"], inputs["engine"])
+        except CoreOperationError as exc:
+            raise ProjectError(exc.code, exc.message, inputs["path"], 422) from exc
+        core_adapter.limit_states(frame, 0)
+        broken = core_adapter.register_datasets(frame, inputs["sources"])
+        issue = self._explained(core_adapter.resume(frame, inputs["steps"], 0), inputs["steps"], broken,
+                                inputs["sources"])
+        rows, columns = core_adapter.shape(frame)
+        return frame, {"key": self._full_key(inputs), "steps": inputs["steps"], "rows": rows, "columns": columns,
+                       "source_rows": core_adapter.source_rows(frame), "issue": issue,
+                       "schema": core_adapter.schema(frame), "recipe": core_adapter.recipe(frame)}
+
+    def _full_run(self, dataset_id: str) -> Dict[str, Any]:
+        """The result of the dataset's steps on every row: the last one while nothing changed, or a new one."""
+        with self._full_lock:
+            with self._lock:
+                dataset = ds.find(self._require(), dataset_id)
+                inputs = self._full_inputs(dataset, dataset["steps"])
+                known = self._full_runs.get(dataset_id)
+                if known is not None and known["key"] == self._full_key(inputs):
+                    return known
+            run = self._process(inputs)[1]
+            self._remember_run(dataset_id, run)
+            return run
+
+    def _remember_run(self, dataset_id: str, run: Dict[str, Any]) -> None:
+        with self._lock:
+            if self.manifest is not None and any(item["id"] == dataset_id for item in self.manifest["datasets"]):
+                self._full_runs[dataset_id] = run
+
+    def process_all(self, dataset_id: str) -> Dict[str, Any]:
+        """Run the dataset's steps on every row of its source and report the result in ``state()["samples"]``.
+        The dataset keeps working on its sample."""
+        with self._lock:
+            sampled = self._is_sample(ds.find(self._require(), dataset_id))
+        if sampled:
+            self._full_run(dataset_id)
+        return self.state()
+
+    @staticmethod
+    def _full_error(name: str, issue: Dict[str, Any]) -> ProjectError:
+        return ProjectError("step_failing_full", f"Step {issue['index'] + 1} of '{name}' fails on the whole dataset: "
+                            f"{issue['message']}", status_code=409,
+                            details={"dataset": name, "step": issue["index"] + 1, "message": issue["message"]})
+
+    def _whole_frame(self, dataset: Dict[str, Any]):
+        """The current state on every row, to be frozen as the input of other datasets (lock held)."""
+        frame = self._frame(dataset)
+        if self._issues.get(dataset["id"]) is not None:
+            raise ProjectError("input_failing", f"A step of the dataset '{dataset['name']}' fails: fix it first",
+                               status_code=409, details={"dataset": dataset["name"]})
+        if not self._is_sample(dataset):
+            return frame
+        frame, run = self._process(self._full_inputs(dataset, dataset["steps"]))
+        self._full_runs[dataset["id"]] = run
+        if run["issue"] is not None:
+            raise self._full_error(dataset["name"], run["issue"])
+        return frame
 
     def _limit_memory(self) -> None:
         """Only the active dataset keeps earlier states in memory, up to the limit. The others keep their
@@ -351,18 +541,22 @@ class ProjectSession:
         frame = core_adapter.state_at(self._frame(dataset), dataset["steps"], at)
         return (frame, None) if frame is not None else self._build(dataset, at)
 
-    def _build(self, dataset: Dict[str, Any], until: Optional[int], steps: Optional[List[Dict[str, Any]]] = None):
-        """``(frame, issue)``: the state after ``steps[:until]`` (the dataset's steps by default) read from the
-        source; when a step fails, the state before it and that step as the issue."""
+    def _source_file(self, dataset: Dict[str, Any]) -> Tuple[Path, str, Dict[str, Any]]:
+        """Path, file type and read options of the dataset's source, which has to exist."""
         source = self.manifest["sources"].get(dataset.get("source"))
         if source is None:
             raise ProjectError("source_missing", "The dataset has no source file", status_code=409)
         path = ds.source_path(self.folder, source)
         if not path.is_file():
             raise ProjectError("source_missing", "The source file was not found", str(path), 409)
-        file_type = source.get("file_type") or core_adapter.file_type_of(str(path))
+        return path, source.get("file_type") or core_adapter.file_type_of(str(path)), source.get("read_options") or {}
+
+    def _build(self, dataset: Dict[str, Any], until: Optional[int], steps: Optional[List[Dict[str, Any]]] = None):
+        """``(frame, issue)``: the state after ``steps[:until]`` (the dataset's steps by default) read from the
+        source; when a step fails, the state before it and that step as the issue."""
+        path, file_type, options = self._source_file(dataset)
         try:
-            frame = core_adapter.load(str(path), file_type, source.get("read_options") or {}, self._engine())
+            frame = core_adapter.load(str(path), file_type, options, self._engine(), dataset.get("sample"))
         except CoreOperationError as exc:
             raise ProjectError(exc.code, exc.message, str(path), 422) from exc
         return frame, self._resume(frame, dataset["steps"] if steps is None else steps, 0, until)
@@ -374,26 +568,35 @@ class ProjectSession:
         selected = steps if until is None else steps[:until]
         self._prepare(frame, core_adapter.referenced_aliases(selected[start:]))
         issue = core_adapter.resume(frame, steps, start, until)
-        if issue is not None and 0 <= issue["index"] < len(steps):
-            step = steps[issue["index"]]
-            known = sn.by_alias(self.manifest)
-            for alias in core_adapter.step_aliases(step.get("function"), step.get("kwargs") or {}):
-                if alias in self._broken:
-                    issue = dict(issue, message=f"Snapshot '{alias}': {self._broken[alias]}", snapshot=alias)
-                    break
-                if alias not in known:
-                    issue = dict(issue, message=f"The snapshot '{alias}' is not in the project", snapshot=alias)
-                    break
+        return self._explained(issue, steps, self._broken, sn.by_alias(self.manifest))
+
+    @staticmethod
+    def _explained(issue: Optional[Dict[str, Any]], steps: List[Dict[str, Any]], broken: Dict[str, str],
+                   known: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The failing step, with the reason when it is one of the named datasets it uses: one that could not be
+        read (``broken``) or that does not exist (not in ``known``)."""
+        if issue is None or not 0 <= issue["index"] < len(steps):
+            return issue
+        step = steps[issue["index"]]
+        for alias in core_adapter.step_aliases(step.get("function"), step.get("kwargs") or {}):
+            if alias in broken:
+                return dict(issue, message=f"Snapshot '{alias}': {broken[alias]}", snapshot=alias)
+            if alias not in known:
+                return dict(issue, message=f"The snapshot '{alias}' is not in the project", snapshot=alias)
         return issue
+
+    def _snapshot_sources(self, aliases: List[str]) -> Dict[str, Dict[str, Any]]:
+        """How Core reads the project's snapshots among ``aliases``."""
+        known = sn.by_alias(self.manifest)
+        return {alias: {"path": str(self.folder / known[alias]["path"]), "file_type": "parquet",
+                        "read_options": {}, "sha256": known[alias]["sha256"]}
+                for alias in aliases if alias in known}
 
     def _prepare(self, frame, aliases: List[str]) -> None:
         """Register on ``frame`` the project snapshots among ``aliases`` it does not have yet (checked
         against their SHA-256). One that cannot be read is remembered in ``_broken``."""
         registered = set(core_adapter.registered_aliases(frame))
-        known = sn.by_alias(self.manifest)
-        sources = {alias: {"path": str(self.folder / known[alias]["path"]), "file_type": "parquet",
-                           "read_options": {}, "sha256": known[alias]["sha256"]}
-                   for alias in aliases if alias in known and alias not in registered}
+        sources = self._snapshot_sources([alias for alias in aliases if alias not in registered])
         if not sources:
             return
         errors = core_adapter.register_datasets(frame, sources)
@@ -436,10 +639,10 @@ class ProjectSession:
         return status
 
     def _take_snapshot(self, origin: Dict[str, Any], created: List[Dict[str, Any]]) -> str:
-        """The alias of a snapshot of ``origin``'s current state: an existing one taken from the same state,
-        or a new one (appended to ``created``, to be dropped if the change fails)."""
+        """The alias of a snapshot of ``origin``'s current state, always with every row: an existing one taken
+        from the same state, or a new one (appended to ``created``, to be dropped if the change fails)."""
         manifest = self.manifest
-        frame = self._frame(origin)
+        self._frame(origin)
         if self._issues.get(origin["id"]) is not None:
             raise ProjectError("input_failing", f"A step of the dataset '{origin['name']}' fails: fix it first",
                                status_code=409, details={"dataset": origin["name"]})
@@ -448,6 +651,7 @@ class ProjectSession:
             if ((entry.get("origin") or {}).get("dataset") == origin["id"] and entry["origin"].get("state") == state
                     and entry["alias"] not in self._broken and (self.folder / entry["path"]).is_file()):
                 return entry["alias"]
+        frame = self._whole_frame(origin)
         alias = sn.unique_alias(manifest, origin["name"])
         relative = sn.new_file(alias)
         (self.folder / sn.FOLDER).mkdir(parents=True, exist_ok=True)
@@ -526,10 +730,7 @@ class ProjectSession:
             if origin is None:
                 raise ProjectError("origin_missing", "The dataset this snapshot was taken from is no longer in "
                                    "the project", status_code=409)
-            frame = self._frame(origin)
-            if self._issues.get(origin["id"]) is not None:
-                raise ProjectError("input_failing", f"A step of the dataset '{origin['name']}' fails: fix it first",
-                                   status_code=409, details={"dataset": origin["name"]})
+            frame = self._whole_frame(origin)
             relative = sn.new_file(entry["alias"])
             (self.folder / sn.FOLDER).mkdir(parents=True, exist_ok=True)
             try:
@@ -743,6 +944,9 @@ class ProjectSession:
             dataset = ds.find(self._require(), dataset_id)
             self._guard_issue(dataset)
             frame = self._frame(dataset)
+            if not self._cells_editable(dataset):
+                raise ProjectError("sample_positions", "The rows of this sample are not at the same positions in the "
+                                   "whole dataset: load every row to edit cells", status_code=409)
             total_rows, total_columns = core_adapter.shape(frame)
             if mode not in ("edit", "paste", "clear") or min(row, column) < 0 or min(height, width) < 1 \
                     or row + height > total_rows or column + width > total_columns:
@@ -815,6 +1019,9 @@ class ProjectSession:
         replaced = {**ds.new_step(step), "id": last["id"], "source": GRID_EDIT}
         return self._commit(dataset, copy.deepcopy(steps[:index]) + [replaced], frame, None, copy.deepcopy(steps))
 
+    def _sample_shown(self, dataset: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        return {key: dataset["sample"][key] for key in ("rows", "take")} if self._is_sample(dataset) else None
+
     def preview_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any],
                      sample_rows: int, shown_rows: int, at: Optional[int] = None,
                      mode: str = "append") -> Dict[str, Any]:
@@ -862,6 +1069,9 @@ class ProjectSession:
             data["dataset_id"] = dataset_id
             data["at"] = None if mode == "append" else at
             data["mode"] = mode
+            # the rows it ran on are part of the source: the dataset's own sample, or the one of another dataset
+            data["dataset_sample"] = self._sample_shown(dataset)
+            data["inputs_sampled"] = any(self._is_sample(ds.find(self.manifest, item)) for item in inputs)
             return data
 
     def apply_step(self, dataset_id: str, function: str, args: List[Any], kwargs: Dict[str, Any],
@@ -936,6 +1146,8 @@ class ProjectSession:
             branch = ds.new_dataset(ds.unique_name(manifest, name or f"{dataset['name']} - step {at}"),
                                     dataset["source"])
             branch["steps"] = new_steps
+            if dataset.get("sample"):
+                branch["sample"] = dict(dataset["sample"])
             manifest["datasets"].insert(manifest["datasets"].index(dataset) + 1, branch)
             manifest["ui"]["active_dataset"] = branch["id"]
             self._frames[branch["id"]] = frame
@@ -1192,23 +1404,35 @@ class ProjectSession:
         The script reads the source by its absolute path and the snapshots its steps use by theirs. When a
         step fails the script covers the steps before it (``issue`` names the failing one). ``spans`` gives the
         script lines of each step (``{"index", "first", "last"}``, ``index`` = 0-based position in the dataset's
-        steps; disabled steps write no line); ``None`` when the installed Core does not report them."""
+        steps; disabled steps write no line); ``None`` when the installed Core does not report them.
+
+        Part of the script depends on the data (types, categories): a dataset that works on a sample is
+        processed whole first, see :meth:`_code_source`."""
+        dataset, recipe, issue, source = self._code_source(dataset_id, at)
+        try:
+            data = core_adapter.generate_code(recipe, language, *source)
+        except CoreOperationError as exc:
+            status = 400 if exc.code == "invalid_language" else 422
+            raise ProjectError(exc.code, exc.message, status_code=status) from exc
+        data["spans"] = self._step_spans(dataset, at, data.get("spans"), data["history_steps"])
+        data.update(self._shown(dataset, at))
+        data["issue"] = issue
+        return data
+
+    def _code_source(self, dataset_id: str, at: Optional[int]):
+        """``(dataset, recipe, issue, source args)`` to write the code of the state after ``at`` steps. ``dataset``
+        is the dataset as it was then (``id``, ``name``, ``steps``)."""
         with self._lock:
-            manifest = self._require()
-            dataset = ds.find(manifest, dataset_id)
-            frame = self._frame_at(dataset, at)
-            source = manifest["sources"].get(dataset.get("source")) or {}
-            path = ds.source_path(self.folder, source) if source else None
-            try:
-                data = core_adapter.generate_code(frame, language, str(path) if path else "",
-                                                  source.get("read_options") or {}, source.get("file_type"))
-            except CoreOperationError as exc:
-                status = 400 if exc.code == "invalid_language" else 422
-                raise ProjectError(exc.code, exc.message, status_code=status) from exc
-            data["spans"] = self._step_spans(dataset, at, data.get("spans"), data["history_steps"])
-            data.update(self._shown(dataset, at))
-            data["issue"] = self._issues.get(dataset_id)
-            return data
+            dataset = ds.find(self._require(), dataset_id)
+            source = self._source_args(dataset)
+            shown = {key: dataset.get(key) for key in ("id", "name", "steps")}
+            recipe = core_adapter.recipe(self._frame_at(dataset, at))
+            if not self._is_sample(dataset) or not recipe.history:
+                return shown, recipe, self._issues.get(dataset_id), source
+        run = self._full_run(dataset_id)
+        steps = run["steps"]
+        ran = sum(1 for step in (steps if at is None else steps[:at]) if step.get("enabled", True))
+        return dict(shown, steps=steps), run["recipe"].first(ran), run["issue"], source
 
     @staticmethod
     def _step_spans(dataset: Dict[str, Any], at: Optional[int], spans: Optional[List[Dict[str, int]]],
@@ -1229,19 +1453,14 @@ class ProjectSession:
         """Write the dataset's code (current state or after ``at`` steps) as a Jupyter notebook ``<name>.ipynb``
         in the project's scripts/ folder or in ``folder``. It is an export: the project's list of scripts and
         the project itself do not change. An existing file is replaced only with ``overwrite``."""
+        dataset, recipe, _, source = self._code_source(dataset_id, at)
+        try:
+            text = core_adapter.generate_notebook(recipe, language, *source, title=dataset.get("name"))
+        except CoreOperationError as exc:
+            status = 400 if exc.code in ("invalid_language", "notebook_unavailable") else 422
+            raise ProjectError(exc.code, exc.message, status_code=status) from exc
         with self._lock:
-            manifest = self._require()
-            dataset = ds.find(manifest, dataset_id)
-            frame = self._frame_at(dataset, at)
-            source = manifest["sources"].get(dataset.get("source")) or {}
-            path = ds.source_path(self.folder, source) if source else None
-            try:
-                text = core_adapter.generate_notebook(frame, language, str(path) if path else "",
-                                                      source.get("read_options") or {}, source.get("file_type"),
-                                                      title=dataset.get("name"))
-            except CoreOperationError as exc:
-                status = 400 if exc.code in ("invalid_language", "notebook_unavailable") else 422
-                raise ProjectError(exc.code, exc.message, status_code=status) from exc
+            self._require()
             target = self._write_code_file(name, ".ipynb", text, folder, overwrite)
             return {"written": str(target)}
 
@@ -1277,7 +1496,7 @@ class ProjectSession:
                           sorted((item["alias"], item.get("sha256")) for item in manifest["snapshots"])],
                          sort_keys=True, default=str)
         if self._pipeline_view is not None and self._pipeline_view[0] == key:
-            frame, issue = self._pipeline_view[1], self._pipeline_view[2]
+            _, frame, issue, sources = self._pipeline_view
         else:
             self._pipeline_view = None  # release the previous one before building the next
             frame, _ = self._earlier(dataset, 0)
@@ -1294,8 +1513,24 @@ class ProjectSession:
                                    422, details={"alias": alias})
             issue = self._resume(frame, steps, 0, at)
             core_adapter.limit_states(frame, 0)  # only the result is shown
-            self._pipeline_view = (key, frame, issue)
-        return {"entry": entry, "dataset": dataset, "steps": steps, "at": at, "frame": frame, "issue": issue}
+            self._pipeline_view = (key, frame, issue, sources)
+        return {"entry": entry, "dataset": dataset, "steps": steps, "at": at, "frame": frame, "issue": issue,
+                "sources": sources}
+
+    def _pipeline_code_source(self, pipeline_id: str, dataset_id: str, at: Optional[int]):
+        """``(state, recipe, source args)`` like :meth:`_code_source`, for a project pipeline."""
+        with self._lock:
+            state = self._pipeline_state(pipeline_id, dataset_id, at)
+            source, recipe = self._source_args(state["dataset"]), core_adapter.recipe(state["frame"])
+            if not self._is_sample(state["dataset"]) or not recipe.history:
+                return state, recipe, source
+            steps = state["steps"] if state["at"] is None else state["steps"][:state["at"]]
+            inputs = self._full_inputs(state["dataset"], steps, state["sources"])
+        with self._full_lock:
+            run = self._pipeline_run
+            if run is None or run["key"] != self._full_key(inputs):
+                run = self._pipeline_run = self._process(inputs)[1]
+        return dict(state, issue=run["issue"]), run["recipe"], source
 
     def _source_args(self, dataset: Dict[str, Any]) -> Tuple[str, Dict[str, Any], Optional[str]]:
         """Path, read options and file type of the dataset's source, as a generated script reads it."""
@@ -1316,17 +1551,16 @@ class ProjectSession:
         file, generated like a dataset's code (:meth:`generate_code`). ``spans`` index the pipeline's steps,
         ``pipeline_steps`` lists them (``function``, ``kwargs``; a pipeline file holds only steps that run).
         Nothing is saved."""
-        with self._lock:
-            state = self._pipeline_state(pipeline_id, dataset_id, at)
-            try:
-                data = core_adapter.generate_code(state["frame"], language, *self._source_args(state["dataset"]))
-            except CoreOperationError as exc:
-                status = 400 if exc.code == "invalid_language" else 422
-                raise ProjectError(exc.code, exc.message, status_code=status) from exc
-            data["spans"] = self._step_spans({"steps": state["steps"]}, state["at"], data.get("spans"),
-                                             data["history_steps"])
-            data.update(self._pipeline_shown(state))
-            return data
+        state, recipe, source = self._pipeline_code_source(pipeline_id, dataset_id, at)
+        try:
+            data = core_adapter.generate_code(recipe, language, *source)
+        except CoreOperationError as exc:
+            status = 400 if exc.code == "invalid_language" else 422
+            raise ProjectError(exc.code, exc.message, status_code=status) from exc
+        data["spans"] = self._step_spans({"steps": state["steps"]}, state["at"], data.get("spans"),
+                                         data["history_steps"])
+        data.update(self._pipeline_shown(state))
+        return data
 
     def pipeline_preview(self, pipeline_id: str, dataset_id: str, limit: int,
                          at: Optional[int] = None) -> Dict[str, Any]:
@@ -1343,14 +1577,14 @@ class ProjectSession:
                                  name: str, folder: Optional[str] = None, overwrite: bool = False) -> Dict[str, Any]:
         """:meth:`pipeline_code` as a Jupyter notebook ``<name>.ipynb`` (an export, like
         :meth:`export_notebook`: the project does not change)."""
+        state, recipe, source = self._pipeline_code_source(pipeline_id, dataset_id, at)
+        try:
+            text = core_adapter.generate_notebook(recipe, language, *source, title=state["entry"].get("name"))
+        except CoreOperationError as exc:
+            status = 400 if exc.code in ("invalid_language", "notebook_unavailable") else 422
+            raise ProjectError(exc.code, exc.message, status_code=status) from exc
         with self._lock:
-            state = self._pipeline_state(pipeline_id, dataset_id, at)
-            try:
-                text = core_adapter.generate_notebook(state["frame"], language, *self._source_args(state["dataset"]),
-                                                      title=state["entry"].get("name"))
-            except CoreOperationError as exc:
-                status = 400 if exc.code in ("invalid_language", "notebook_unavailable") else 422
-                raise ProjectError(exc.code, exc.message, status_code=status) from exc
+            self._require()
             target = self._write_code_file(name, ".ipynb", text, folder, overwrite)
             return {"written": str(target)}
 
@@ -1483,7 +1717,9 @@ class ProjectSession:
 
     def export_dataset(self, dataset_id: str, folder: str, name: str, fmt: str, at: Optional[int] = None,
                        overwrite: bool = False) -> Dict[str, Any]:
-        """Write the dataset's current state (or the state after ``at`` steps) to ``folder/name.<fmt>``.
+        """Write the dataset's current state (or the state after ``at`` steps) to ``folder/name.<fmt>``, always
+        with every row: a dataset that works on a sample is processed whole (the lock is not held meanwhile),
+        and when a step fails there nothing is written.
 
         The file is not added to the project and the project is not marked as changed. An existing file is
         replaced only with ``overwrite``, and never when it is the manifest or a source file of the project.
@@ -1491,36 +1727,62 @@ class ProjectSession:
         """
         with self._lock:
             dataset = ds.find(self._require(), dataset_id)
-            extension = core_adapter.EXPORT_FORMATS.get(fmt)
-            if extension is None:
-                raise ProjectError("invalid_format", f"Unsupported export format: {fmt}", status_code=422)
-            target_dir = Path(folder or "").expanduser()
-            if not folder or not target_dir.is_dir():
-                raise ProjectError("not_found", "The folder does not exist", str(target_dir), 404)
-            clean = (name or "").strip()
-            if clean.lower().endswith(extension):
-                clean = clean[: -len(extension)]
-            target = target_dir / f"{check_name(clean)}{extension}"
-            if target.resolve() in self._protected_files():
-                raise ProjectError("protected_file", "A project's source file or manifest cannot be replaced",
-                                   str(target), 409)
-            if target.exists() and not overwrite:
-                raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
+            target = self._export_target(folder, name, fmt, overwrite)
             frame = self._frame_at(dataset, at)
-            temporary = target_dir / f".{target.stem}.{mf.new_id('tmp')}{extension}"
-            try:
-                written = core_adapter.export(frame, str(temporary))
-                temporary.replace(target)
-            except CoreOperationError as exc:
-                raise ProjectError(exc.code, exc.message, str(target), 422) from exc
-            except OSError as exc:
-                raise ProjectError("write_failed", f"Cannot write the file: {exc}", str(target)) from exc
-            finally:
-                temporary.unlink(missing_ok=True)
             data = self._shown(dataset, at)
-            data.update(written)
-            data.update({"format": fmt, "written": str(target)})
-            return data
+            sampled = self._is_sample(dataset)
+            if not sampled:
+                data.update(self._write_export(frame, target))
+        if sampled:
+            del frame
+            with self._full_lock:
+                with self._lock:
+                    self._require()
+                    inputs = self._full_inputs(dataset, dataset["steps"] if at is None else dataset["steps"][:at])
+                frame, run = self._process(inputs)
+                if at is None:
+                    self._remember_run(dataset_id, run)
+                if run["issue"] is not None:
+                    raise self._full_error(dataset["name"], run["issue"])
+                with self._lock:
+                    self._require()
+                    self._export_target(folder, name, fmt, overwrite)  # it may exist now
+                data.update(self._write_export(frame, target))
+        data.update({"format": fmt, "written": str(target)})
+        return data
+
+    def _export_target(self, folder: str, name: str, fmt: str, overwrite: bool) -> Path:
+        """The file an export writes, checked."""
+        extension = core_adapter.EXPORT_FORMATS.get(fmt)
+        if extension is None:
+            raise ProjectError("invalid_format", f"Unsupported export format: {fmt}", status_code=422)
+        target_dir = Path(folder or "").expanduser()
+        if not folder or not target_dir.is_dir():
+            raise ProjectError("not_found", "The folder does not exist", str(target_dir), 404)
+        clean = (name or "").strip()
+        if clean.lower().endswith(extension):
+            clean = clean[: -len(extension)]
+        target = target_dir / f"{check_name(clean)}{extension}"
+        if target.resolve() in self._protected_files():
+            raise ProjectError("protected_file", "A project's source file or manifest cannot be replaced",
+                               str(target), 409)
+        if target.exists() and not overwrite:
+            raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
+        return target
+
+    @staticmethod
+    def _write_export(frame, target: Path) -> Dict[str, Any]:
+        temporary = target.parent / f".{target.stem}.{mf.new_id('tmp')}{target.suffix}"
+        try:
+            written = core_adapter.export(frame, str(temporary))
+            temporary.replace(target)
+            return written
+        except CoreOperationError as exc:
+            raise ProjectError(exc.code, exc.message, str(target), 422) from exc
+        except OSError as exc:
+            raise ProjectError("write_failed", f"Cannot write the file: {exc}", str(target)) from exc
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def select_dataset(self, dataset_id: Optional[str]) -> Dict[str, Any]:
         """Remember the active dataset (UI state: does not mark the project as changed)."""
@@ -1551,6 +1813,7 @@ class ProjectSession:
             manifest["datasets"].remove(dataset)
             self._frames.pop(dataset_id, None)
             self._issues.pop(dataset_id, None)
+            self._full_runs.pop(dataset_id, None)
             self._undo.pop(dataset_id, None)
             self._redo.pop(dataset_id, None)
             if self._view is not None and self._view[0] == dataset_id:
