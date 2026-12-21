@@ -50,7 +50,7 @@ def _run(folder: Path) -> dict:
     request = json.loads((folder / REQUEST).read_text(encoding="utf-8"))
     if "pickle" in request:
         return _convert(request["pickle"], folder / RESULT)
-    from databroom.core import custom
+    from databroom.core import custom, registry
     from databroom_gui.services import table_transfer
 
     if request["cwd"]:
@@ -64,7 +64,7 @@ def _run(folder: Path) -> dict:
         return {"ok": False, "message": exc.reason, "line": exc.line, "details": exc.details}
     except MemoryError:
         return {"ok": False, "message": "there is not enough memory"}
-    except (custom.OperationError, table_transfer.TransferError) as exc:
+    except (registry.OperationError, table_transfer.TransferError) as exc:
         return {"ok": False, "message": str(exc)}
     return {"ok": True}
 

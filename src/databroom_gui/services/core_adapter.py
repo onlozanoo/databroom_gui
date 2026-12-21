@@ -492,7 +492,7 @@ def load(path: str, file_type: str, read_options: Dict[str, Any], engine: str = 
     (``{"rows", "take", "seed"}``)."""
     import warnings
 
-    from databroom.core.broom import Broom
+    from databroom import Broom
 
     if file_type in _EXCLUDED_TYPES:
         raise CoreOperationError("unsupported_file", f"{file_type} files cannot be imported")
@@ -545,9 +545,9 @@ def source_rows(frame) -> int:
 
 def schema(frame) -> Dict[str, str]:
     """Column name -> type of the frame's data."""
-    from databroom.core.history_tracker import schema_of
+    from databroom.core import engine as eng
 
-    return dict(zip(*schema_of(frame.get_df())))
+    return eng.schema(frame.get_df())
 
 
 def positions_match(steps: List[Dict[str, Any]]) -> bool:
@@ -870,7 +870,7 @@ def parse_cells(frame, cells: List[Tuple[int, str, str]]) -> Tuple[List[Any], Li
 
     Returns ``(values, errors)``: ``errors`` lists the cells whose text does not fit the column type, as
     ``{"row", "column", "value", "category", "message"}`` (``message`` from Core, English)."""
-    from databroom.core.ops.editing import cell_parser
+    from databroom.core.cells import cell_parser
     from databroom.core.registry import OperationError
 
     df = frame.get_df()
@@ -892,7 +892,7 @@ def parse_cells(frame, cells: List[Tuple[int, str, str]]) -> Tuple[List[Any], Li
 
 def cell_value(frame, row: int, column: str) -> Any:
     """Exact value of one cell as a JSON scalar (Core ``cell_value``)."""
-    from databroom.core.ops.editing import cell_value as core_cell_value
+    from databroom.core.cells import cell_value as core_cell_value
 
     return core_cell_value(frame.get_df(), row, column)
 
@@ -972,7 +972,7 @@ def referenced_aliases(steps: List[Dict[str, Any]]) -> List[str]:
 
 
 def registered_aliases(frame) -> List[str]:
-    return list(frame.pipeline.datasets.aliases())
+    return list(frame.datasets)
 
 
 def register_datasets(frame, sources: Dict[str, Any]) -> Dict[str, str]:
@@ -1314,9 +1314,9 @@ def preview_file(path: str, file_type: str, read_options: Dict[str, Any], limit:
     """
     import warnings
 
+    from databroom import Broom
     from databroom.core import engine as eng
     from databroom.core import file_io
-    from databroom.core.broom import Broom
 
     if file_type in _EXCLUDED_TYPES:
         raise CoreOperationError("unsupported_file", f"{file_type} files cannot be imported")
