@@ -468,6 +468,7 @@ Cleaning logic belongs in Core: if the GUI needs an operation or a fix in one, i
 
 - [docs/reference.md](docs/reference.md): how every feature behaves, limits and edge cases
 - [docs/project-format.md](docs/project-format.md): the project folder and `project.broom.json`, and what stays compatible
+- [docs/modules.md](docs/modules.md): how a module plugs into the shell, and the rules a test enforces
 - [docs/api.md](docs/api.md): the HTTP API between the frontend and the backend
 - [docs/legacy-parity.md](docs/legacy-parity.md): comparison with Core's Streamlit interface
 
