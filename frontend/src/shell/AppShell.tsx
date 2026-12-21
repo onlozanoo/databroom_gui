@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useParams } from "react-router";
 
@@ -54,7 +54,10 @@ function Shell({ project }: { project: ProjectState }) {
       <SidePanel Context={module?.Context} />
       <main className={styles.main}>
         {module ? (
-          <module.Main />
+          // a module may load its code when it is first opened (docs/modules.md)
+          <Suspense fallback={<p role="status" className={styles.loading}>{t("common.loading")}</p>}>
+            <module.Main />
+          </Suspense>
         ) : (
           <p role="alert" className={styles.notFound}>
             {t("modules.notFound", { id: moduleId })}

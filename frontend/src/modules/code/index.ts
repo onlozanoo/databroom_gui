@@ -1,9 +1,12 @@
 import { FileCode2 } from "lucide-react";
+import { lazy } from "react";
 
 import { CODE_MODULE_ID } from "../../code/store";
 import type { ModuleDefinition } from "../types";
-import { CodeContext } from "./CodeContext";
-import { CodeModule } from "./CodeModule";
+
+// loaded the first time the module is opened (the shell shows them inside Suspense)
+const CodeModule = lazy(() => import("./CodeModule").then((module) => ({ default: module.CodeModule })));
+const CodeContext = lazy(() => import("./CodeContext").then((module) => ({ default: module.CodeContext })));
 
 export const codeModule: ModuleDefinition = {
   id: CODE_MODULE_ID,

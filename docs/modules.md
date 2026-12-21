@@ -64,7 +64,8 @@ State that a module and the shell, or two modules, both need goes to a shared se
 ## Adding a module
 
 1. `frontend/src/modules/<id>/index.ts` exporting its `ModuleDefinition`, with `Main` and, if it needs one,
-   `Context`.
+   `Context`. They may be `React.lazy` components, so the module's code loads the first time it is opened (Code
+   does): the shell shows them inside `Suspense` ("Loading…" in the central area, nothing in the panel meanwhile).
 2. Add it to `MODULES` in `registry.ts`.
 3. Its texts in `en.ts` and `es.ts` (`i18n.test.ts` fails when the two languages do not have the same keys and
    placeholders).

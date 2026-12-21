@@ -1,0 +1,17 @@
+/* The code as plain text while CodeMirror loads (CodeMirrorEditor.tsx draws the same font, colors and padding) */
+.loading {
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 6px 4px 31px; /* where the editor puts the text, after the line numbers (2 digits) */
+  overflow: auto;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--text-mono);
+  white-space: pre;
+}
+
+.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

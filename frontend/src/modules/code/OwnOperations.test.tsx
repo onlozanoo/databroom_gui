@@ -68,9 +68,10 @@ describe("A function in the Code module", () => {
   it("is written, shows its fields, is tried and is saved in the project", async () => {
     const { api, user } = setup("/m/code");
     await user.click(await screen.findByRole("button", { name: "Nueva operación" }));
-    // the template is written for the engine of the data and does not count as saved
-    expect(screen.getByRole("tab", { name: /Nueva operación.*cambios sin guardar/ })).toHaveAttribute("aria-selected", "true");
-    expect(editorText(/Código de/)).toContain("df: pl.DataFrame");
+    // the template is written for the engine of the data and does not count as saved (the module and CodeMirror load
+    // when first needed)
+    expect(await screen.findByRole("tab", { name: /Nueva operación.*cambios sin guardar/ })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(editorText(/Código de/)).toContain("df: pl.DataFrame"));
     await write(/Código de/, PREFIX);
     expect(await screen.findByText("Prefijar")).toBeInTheDocument(); // the title, read from the text
     const field = screen.getByRole("textbox", { name: /texto/ });
@@ -102,7 +103,8 @@ describe("A function in the Code module", () => {
     await user.click(await screen.findByRole("button", { name: "Abrir la operación prefijar" }));
     await user.click(await screen.findByRole("button", { name: "Probar" }));
     expect(await screen.findByText("Falló en la línea 5: KeyError: 'x'")).toBeInTheDocument();
-    expect(document.querySelectorAll(".cm-db-marked")).toHaveLength(1);
+    // marked in the editor, which may still be loading CodeMirror
+    await waitFor(() => expect(document.querySelectorAll(".cm-db-marked")).toHaveLength(1));
 
     await write(/Código de/, source("prefijar", { body: "random print" }));
     expect(await screen.findByText(/El código cambió después/)).toBeInTheDocument();
@@ -275,7 +277,7 @@ describe("Own operations in Data Cleaning", () => {
 
     const review = await screen.findByRole("dialog", { name: "¿Permitir que se ejecute el código de prefijar?" });
     expect(review).toHaveTextContent("no es una jaula");
-    expect(editorText("Código de prefijar")).toBe(PREFIX);
+    await waitFor(() => expect(editorText("Código de prefijar")).toBe(PREFIX)); // CodeMirror may still be loading
     expect(within(review).getByRole("button", { name: "Permitir y ejecutar" })).toBeDisabled();
     await user.click(within(review).getByRole("button", { name: "No ejecutar" }));
     expect((await within(dialog).findAllByText(/antes revisa su código/)).length).toBeGreaterThan(0);

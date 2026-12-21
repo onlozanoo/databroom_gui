@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { Suspense, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 
 import { DatasetsSection } from "../workspace/DatasetsSection";
@@ -20,7 +20,9 @@ export function SidePanel({ Context }: { Context?: ComponentType }) {
       <SnapshotsSection />
       {Context && (
         <div className={styles.context} data-testid="module-context">
-          <Context />
+          <Suspense fallback={null}>
+            <Context />
+          </Suspense>
         </div>
       )}
     </aside>

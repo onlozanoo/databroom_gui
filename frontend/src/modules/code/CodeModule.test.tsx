@@ -65,7 +65,8 @@ describe("Code module", () => {
     const modules = screen.getByRole("navigation", { name: "Módulos" });
     await user.click(within(modules).getByRole("link", { name: "Código" }));
     expect(await screen.findByRole("heading", { level: 1, name: "ventas" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Generado · ventas" })).toHaveAttribute("aria-selected", "true");
+    // the module and CodeMirror load when first needed
+    expect(await screen.findByRole("tab", { name: "Generado · ventas" })).toHaveAttribute("aria-selected", "true");
     await waitFor(() => expect(editorText(/Script Python/)).toContain("df.remove_empty_rows()"));
     expect(stepButtons().map((button) => button.textContent)).toHaveLength(3); // source + 2 steps
     expect(stepButtons()[2]).toHaveAttribute("aria-current", "step");
@@ -402,7 +403,8 @@ describe("Running scripts", () => {
     const { user } = setupScript("consulta.sql", "tsql");
     await openScript(user, "limpieza.sql"); // the script's name, with its file's extension
     expect(screen.getByRole("button", { name: "Ejecutar" })).toBeDisabled();
-    expect(screen.getByText("Los scripts de SQL Server se ejecutan en SQL Server, no desde la app.")).toBeInTheDocument();
+    // said once the languages that can run are known (GET /code/languages)
+    expect(await screen.findByText("Los scripts de SQL Server se ejecutan en SQL Server, no desde la app.")).toBeInTheDocument();
   });
 
   it("sets the time limit in Home > Settings", async () => {
