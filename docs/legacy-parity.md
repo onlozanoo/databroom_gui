@@ -2,28 +2,29 @@
 
 Inventory of what the Streamlit GUI shipped with Databroom Core (`databroom.gui`, Core 0.7.x) offers and where
 each feature stands in Databroom GUI. It backed the v0.2.0 closing criterion ("replace the basic cleaning tasks
-of Streamlit"), is kept up to date at each release and is the starting point of the full parity check, planned
-for v0.4.2 (0.4.0 and 0.4.1 were released before the rest of the v0.4 roadmap by the user's decisions of 2026-12-19
-and 2026-12-20).
+of Streamlit"), is kept up to date at each release and records the full parity check of v0.4.2, the last item of the
+v0.4 roadmap (0.4.0 and 0.4.1 were released before it by the user's decisions of 2026-12-19 and 2026-12-20).
 
-Last reviewed: 2026-12-20, for GUI 0.4.1 (Core 0.9.1).
+Last reviewed: 2026-12-21, for GUI 0.4.2 (Core 0.9.2): full check against the legacy code (`databroom/gui/app.py` and
+`components/`: import, controls, operations, catalog, additional datasets, tabs and the Learn tab).
 
 Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on purpose
 
 ## Inventory
 
-| Legacy feature (Streamlit) | Databroom GUI 0.4.1 | Planned |
+| Legacy feature (Streamlit) | Databroom GUI 0.4.2 | Planned |
 |---|---|---|
 | Import CSV / TSV / TXT, Excel (sheet), JSON, Parquet | ✅ in-app file browser, linked or copied into the project | — |
 | Separator presets and custom separator; encoding (utf-8, latin-1, cp1252) | ✅ any single symbol or `\t`; same encodings; automatic = UTF-8 with Core's latin-1 fallback | — |
 | Preview of the first rows before loading | ✅ first 50 rows, live while options change; detected separator suggested | — |
 | Excel sheet chosen from the workbook | ✅ | — |
-| Pickle with "I trust this file" | ❌ not offered yet (loading a pickle can run code) | v0.4.2, with a warning and an explicit "I trust this file" confirmation (user decision 2026-12-18) |
-| Engine choice on import (auto / pandas / polars) | ⚠️ always automatic (Core picks by file size); no control in the UI | preferences, v0.4.2 |
+| Re-configure the import of the loaded file (other separator or encoding; the steps are dropped) | ⚠️ the read options are chosen in the import preview and shown in the Code module's context; to change them, import the file again as another dataset and apply the steps with a pipeline | to decide (user) |
+| Pickle with "I trust this file" | ✅ since 0.4.2: a warning and an explicit "I trust this file" confirmation, nothing is read before it; the file is read once in a separate process and kept in the project as Parquet, columns of mixed types as text (with a notice) | — |
+| Engine choice on import (auto / pandas / polars) | ✅ since 0.4.2: in the import dialog, stored per dataset and shown in the Code module's context; the default is a preference in Settings | — |
 | Current data: table with dtype in headers, rows, columns, engine | ✅ virtualized full table, dtype and missing count per column, status bar; since 0.3 range selection, keyboard, copy, direct cell editing and paste (recorded as reproducible `edit_cells` steps) and context menus | — |
 | Metrics: missing %, memory usage | ✅ since 0.4.1: **Perfil** tab, plus duplicate rows | — |
 | Operations: Clean All (with confirmation), promote headers, rename, reorder (drag), drop / keep columns, clean columns / rows, remove empty rows | ✅ all transform operations of the Core catalog through declarative modals with step preview (column order via an ordered list, no drag of columns) | — |
-| Join / concat with additional datasets | ✅ **Combinar** menu with the other datasets of the project; the input is frozen as a Parquet snapshot (SHA-256 checked), *Snapshots* panel with outdated warning, update (undoable) and removal | — |
+| Join / concat with additional datasets (registered by alias, pickles with a confirmation) | ✅ **Combinar** menu with the other datasets of the project (any imported file, pickles included since 0.4.2); the input is frozen as a Parquet snapshot (SHA-256 checked), *Snapshots* panel with outdated warning, update (undoable) and removal | — |
 | Validation (validate, reconcile) and its results tab | ❌ | Data Validation module, 1.4.0 |
 | Step back (undo) | ✅ undo plus redo and non-destructive history navigation; since 0.3 steps are edited, reordered (drag or keyboard), disabled, removed and inserted, and a change that breaks a later step keeps and marks it | — |
 | Reset to original | ✅ from the source (step 0): **Reemplazar los pasos siguientes** with a new step (confirmed, undoable) or **Nuevo dataset desde aquí** (keeps the original history); no one-click destructive reset, on purpose | — |
@@ -32,7 +33,8 @@ Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on p
 | Download cleaned data (CSV, Parquet) | ✅ written to a chosen folder as CSV, Excel, JSON or Parquet, current or viewed state | — |
 | Export code (Databroom, pandas, polars, R, T-SQL) | ✅ since 0.4: the **Código** module (same five languages, untranslatable steps listed, steps \| code \| preview with the chosen step's lines marked), editable, copied, saved as a project script or exported to another folder, exported as a Jupyter notebook, also for a saved pipeline applied to any dataset; project scripts run in their own process with a console and Cancel. It is a module of its own, not part of Data Cleaning (user decision 2026-12-18) | — |
 | Data info (ydata-profiling report) | ⚠️ since 0.4.1 the **Perfil** and **Esquema** tabs give types, missing, distinct and most frequent values, minimum, maximum and mean, on all the rows loaded; no distributions, correlations or outliers | Data Profiling module 1.2.0 |
-| Convert to Parquet / Parquet bridge notice | ❌ (snapshots of join / concat inputs are Parquet since 0.3) | left out of 0.4.1, which keeps states in memory and opens large files as a sample |
+| Convert the original or the cleaned data to Parquet | ✅ **Exportar datos** writes Parquet of the source (step 0) or of any state; snapshots of join / concat inputs are Parquet since 0.3 and imported pickles since 0.4.2 | — |
+| Notice when polars cannot read a file directly (read with pandas through a temporary Parquet), with a download of that Parquet | ⚠️ the file is read the same way (Core's fallback), but the app does not say so; **Exportar datos** gives the Parquet | to decide (user) |
 | "Learn" tab (guided demo of every operation) | ⛔ out of scope (user decision 2026-12-18); the operation modals keep their descriptions and parameter help from Core's guides | — |
 | Spanish / English | ✅ plus light / dark / system theme | — |
 
@@ -64,3 +66,19 @@ Data Profiling module, 1.2.0). Large files, which the legacy GUI always loaded w
 presented as the full result. The user decided on 2026-12-20 to release v0.4.1 with this part: pickle import, engine
 choice and the full parity check move to v0.4.2. A cache on disk was left out of 0.4.1; files can be
 converted with `databroom convert` (Core).
+
+## Conclusion for v0.4.2 (full parity check)
+
+Every feature of the legacy code was checked against the app. Pickle import and the engine choice, the last gaps
+scheduled for 0.4.x, are closed, so the basic and advanced cleaning flows of the legacy GUI are covered. What remains:
+
+- Scheduled in the roadmap: validation and its results (Data Validation, 1.4.0) and the distributions, correlations
+  and outliers of the data info report (Data Profiling, 1.2.0).
+- Two small differences without a version, for the user to decide: changing the read options of a dataset already
+  imported, and a notice when polars cannot read a file directly.
+- Left out on purpose: the "Learn" tab and "Reload Broom".
+
+Beyond the legacy GUI: projects with a recovery copy of unsaved changes, a full editable table, editable history,
+snapshots, the Code module, project scripts and the user's own operations (Python functions and macros), which run in
+a separate process after a confirmation. This check is the parity verification that the v0.4 roadmap asks for; retiring
+Streamlit belongs to Core 1.0 and is not decided here.

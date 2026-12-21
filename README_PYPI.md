@@ -17,7 +17,9 @@ Python 3.10 or newer. The package ships the compiled web app: Node.js is not nee
 
 - **Projects**: a folder with a `project.broom.json` manifest that keeps references and steps, never copies
   of your data (unless you choose to copy the files in). Quick sessions for one-off work.
-- **Import** CSV / TSV / TXT (separator and encoding, with a preview), Excel (sheet), JSON and Parquet.
+- **Import** CSV / TSV / TXT (separator and encoding, with a preview), Excel (sheet), JSON, Parquet and (0.4.2)
+  pickle files, which are read only after you confirm that you trust the file, once, and kept in the project as
+  Parquet. Each dataset has its engine (automatic, pandas or polars); the default is in Settings.
 - **Explore** large tables (virtualized grid, type and missing values per column), select ranges, copy
   them to Excel or Sheets.
 - **Profile and Schema** (0.4.1): missing cells, duplicate rows and memory; per column, its distinct values and its
@@ -42,6 +44,11 @@ Python 3.10 or newer. The package ships the compiled web app: Node.js is not nee
   or export it as a Jupyter notebook. Generate the code of a saved pipeline applied to any dataset's source.
 - **Run scripts** of the project (Python, and R when Rscript is installed) as separate programs, after
   confirming you trust them: their output in a console, a time limit, and Cancel.
+- **Your own operations** (0.4.2): write a Python function in the Code module (its parameters make the form), try it
+  on up to 1,000 rows and use it in Data Cleaning like any operation; its code goes into the Python scripts. Or save
+  several steps as one **macro**, without code. Keep them in the project and in your personal library.
+- **Recovery** (0.4.2): changes not yet saved go to a recovery copy, and after an unexpected close Home offers to
+  recover or discard them. **Continue** opens the last project where you left it.
 - Opening a project asks which module to open (Data Cleaning or Code).
 - Spanish and English, light and dark themes.
 
@@ -49,6 +56,7 @@ Python 3.10 or newer. The package ships the compiled web app: Node.js is not nee
 
 | databroom-gui | databroom (Core) |
 |---|---|
+| 0.4.2 | `>=0.9.2,<0.10` |
 | 0.4.1 | `>=0.9.1,<0.10` |
 | 0.4.0 | `>=0.9,<0.10` |
 | 0.3.x | `>=0.8,<0.9` |
@@ -60,7 +68,9 @@ GUI 0.3 and later write projects in format v2 (projects from 0.1 / 0.2 open and 
 The server binds to `127.0.0.1` only, accepts loopback `Host` headers only (blocks DNS rebinding) and
 requires a custom header on every write, so other web pages cannot drive it. No telemetry. Project scripts run
 only after you confirm that you trust them on this computer; a project received from someone else carries no
-trust, and a script changed outside the app asks again.
+trust, and a script changed outside the app asks again. The same goes for an own operation whose code was not
+written in the app on this computer; it runs in a separate process, which is not a sandbox. Pickle files are read only
+after you confirm that you trust them.
 
 ## Links
 

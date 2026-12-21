@@ -267,12 +267,12 @@ falla si el wheel no contiene `static/index.html` y los assets que referencia:
 .\.venv\Scripts\python tools\build_dist.py
 ```
 
-Para probarlo en un entorno limpio (sin Node ni código fuente), con el wheel de Core 0.9.1 construido desde
+Para probarlo en un entorno limpio (sin Node ni código fuente), con el wheel de Core 0.9.2 construido desde
 `../databroom_core` mientras no esté publicado en PyPI:
 
 ```powershell
 .\.venv\Scripts\python -m build --wheel --outdir $env:TEMP\databroom-wheels ..\databroom_core
 python -m venv $env:TEMP\databroom-clean
-& "$env:TEMP\databroom-clean\Scripts\python" -m pip install $env:TEMP\databroom-wheels\databroom-0.9.1-py3-none-any.whl (Get-ChildItem dist\*.whl).FullName
+& "$env:TEMP\databroom-clean\Scripts\python" -m pip install $env:TEMP\databroom-wheels\databroom-0.9.2-py3-none-any.whl (Get-ChildItem dist\*.whl).FullName
 & "$env:TEMP\databroom-clean\Scripts\databroom-gui"     # abre http://127.0.0.1:8765/
 ```

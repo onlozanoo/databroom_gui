@@ -156,7 +156,7 @@ sessions. After a normal close, **Continue** takes you back to the dataset and v
 
 ### Import data
 
-CSV, TXT, TSV, Excel, JSON and Parquet. The dialog shows the first 50 rows and updates as you change the options:
+CSV, TXT, TSV, Excel, JSON, Parquet and pickle. The dialog shows the first 50 rows and updates as you change the options:
 
 - **Delimited text**: separator (the likely one is suggested) and encoding.
 - **Excel**: which sheet.
@@ -168,7 +168,7 @@ CSV, TXT, TSV, Excel, JSON and Parquet. The dialog shows the first 50 rows and u
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/import-dark.png">
     <img src="assets/import-light.png" width="860"
-         alt="Import dialog: separator, encoding, the rows to work on with a slider, a number box and the choice First, Last or Random, and a preview of the file">
+         alt="Import dialog: separator, encoding, the rows to work on with a slider, a number box and the choice First, Last or Random, the engine, and a preview of the file">
   </picture>
 </p>
 
@@ -410,6 +410,7 @@ Each minor version of the GUI works with one minor version of Core. `pip` instal
 
 | databroom-gui | databroom (Core) |
 |---|---|
+| 0.4.2 | `>=0.9.2,<0.10` |
 | 0.4.1 | `>=0.9.1,<0.10` |
 | 0.4.0 | `>=0.9,<0.10` |
 | 0.3.x | `>=0.8,<0.9` |
