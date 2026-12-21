@@ -249,11 +249,37 @@ La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs
 cd frontend
 npm run typecheck                         # TypeScript
 npm test                                  # Vitest + Testing Library (backend simulado)
+npm run e2e                               # Playwright: la app compilada contra el servidor real
 ```
 
 `tests/test_old_projects.py` abre los proyectos que guardó cada versión publicada (`tests/fixtures/projects/`). Al
 publicar una versión, añade su tag a `TAGS` en `tools/project_fixtures.py` y genera sus proyectos con un entorno
 desechable: `python tools/project_fixtures.py --python <entorno>\Scripts\python.exe --tags databroom-gui-vX.Y.Z`.
+
+### Pruebas end-to-end (Playwright)
+
+`npm run e2e` compila la app en `frontend/e2e/.app` y recorre la interfaz en Chromium contra el servidor de verdad.
+La primera vez hay que descargar el navegador; basta el de sin ventana: `npx playwright install --only-shell chromium`
+(en Linux, con `--with-deps`).
+
+- **Seis recorridos** (`frontend/e2e/*.spec.ts`): proyecto nuevo con CSV, hoja de Excel y pickle, pasos, deshacer,
+  rehacer, guardar y reabrir; opciones de lectura y el aviso de Polars con su copia Parquet; el módulo Código (código
+  en varios lenguajes, notebook y un script guardado que se ejecuta); una macro y una función propia escrita en
+  Código; recuperar los cambios de un servidor que se cerró de golpe; un archivo de 1,2 millones de filas con una
+  muestra, Procesar todo y la exportación completa.
+- **En los dos idiomas y los dos temas**: cada recorrido corre cuatro veces (`en-light`, `en-dark`, `es-light`,
+  `es-dark`), con el idioma y el esquema de color del navegador. Los textos salen de `src/i18n/locales`, así que
+  las pruebas leen lo mismo que el usuario.
+- **Un servidor por worker** (`e2e/server.py`, en un puerto libre), con su configuración, proyectos y carpeta
+  temporal propios: nunca toca tus carpetas ni la GUI que tengas abierta. `e2e/data.py` escribe una vez los archivos
+  que importan los recorridos en `frontend/e2e/.data`.
+- Fallan si la página lanza un error o el servidor responde con un 5xx.
+- Opciones: `DATABROOM_E2E_PYTHON` (el intérprete con la GUI y Core; por defecto `.venv`),
+  `DATABROOM_E2E_WORKERS` (3 por defecto). Un solo recorrido: `npx playwright test e2e/code.spec.ts --project es-dark`
+  (tras `npm run e2e`, que compila). Si uno falla, `frontend/e2e/.results` guarda la captura y la traza
+  (`npx playwright show-trace <traza.zip>`).
+
+Con 3 workers los 24 recorridos tardan alrededor de un minuto.
 
 ## 6. Problemas frecuentes
 

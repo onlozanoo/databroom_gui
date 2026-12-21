@@ -1,5 +1,5 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 // The FastAPI server (databroom-gui --no-browser) listens on 8765 during development
 const API_URL = process.env.DATABROOM_API_URL ?? "http://127.0.0.1:8765";
@@ -17,6 +17,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    exclude: [...configDefaults.exclude, "e2e/**"], // Playwright's (npm run e2e)
     css: { modules: { classNameStrategy: "non-scoped" } },
   },
 });
