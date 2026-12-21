@@ -517,7 +517,11 @@ def test_a_preview_nobody_waits_for_is_stopped(tmp_path):
             return connection
 
         def call(path, body):
-            return json.loads(send(path, body).getresponse().read())
+            connection = send(path, body)
+            try:
+                return json.loads(connection.getresponse().read())
+            finally:
+                connection.close()
 
         (tmp_path / "data.csv").write_text("n\n1\n", encoding="utf-8")
         call("/projects", {"parent": str(tmp_path / "work"), "name": "Own"})

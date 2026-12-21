@@ -30,6 +30,7 @@ DEFAULT_LIMIT = 600    # seconds, when the request does not say (a preference of
 PREVIEW_LIMIT = 30     # seconds of a preview or a try
 OUTPUT_CHARS = 20_000  # last part of what a function prints that is kept
 SPARE_IDLE = 600       # seconds a waiting process is kept without any use
+REAP_WAIT = 10         # seconds a closed process has to end (one that waits ends at once) before it is killed
 
 
 class Cancellation:
@@ -125,11 +126,23 @@ class _Worker:
         return self._text.replace("\r\n", "\n")
 
     def close(self) -> None:
-        """Free what it holds; a process that still waits ends by itself."""
+        """Free what it holds; a process that still waits ends by itself (a thread waits for it)."""
         try:
             self.process.stdin.close()
         except OSError:
             pass
+        threading.Thread(target=self._reap, daemon=True, name="function-reap").start()
+
+    def _reap(self) -> None:
+        """Wait for the process to end, killing it when it does not, and close its output once it is read."""
+        try:
+            self.process.wait(timeout=REAP_WAIT)
+        except subprocess.TimeoutExpired:
+            kill_tree(self.process)
+            self.process.wait()
+        self._reader.join(timeout=REAP_WAIT)
+        if not self._reader.is_alive():  # a process the function left behind may still hold the output
+            self.process.stdout.close()
 
 
 class _RunFolder(tempfile.TemporaryDirectory):
