@@ -543,7 +543,8 @@ interface EditorTab {
 }
 
 /** Editor tabs: the generated code of the target (``name``; none without data), the open scripts and the functions of
- *  the user (arrow keys move between them). */
+ *  the user. Arrow keys move between them and Delete closes one (WAI-ARIA's tabs pattern): the tablist holds only tabs,
+ *  so each tab's X is for the mouse. */
 function EditorTabs({ name }: { name: string | null }) {
   const { t } = useTranslation();
   const scripts = useCodeWorkspace((state) => state.scripts);
@@ -566,6 +567,22 @@ function EditorTabs({ name }: { name: string | null }) {
     })),
   ];
   const domId = (id: CodeTabId) => `code-tab-${id.replace(":", "-")}`;
+  // the tab to focus once the one closed with Delete has left the page
+  const focusNext = useRef<CodeTabId | null>(null);
+  useEffect(() => {
+    if (focusNext.current === null) return;
+    document.getElementById(domId(focusNext.current))?.focus();
+    focusNext.current = null;
+  });
+  const closeWithKey = (tab: EditorTab) => {
+    const index = tabs.findIndex((item) => item.id === tab.id);
+    const next = tabs[index + 1] ?? tabs[index - 1];
+    tab.close!();
+    if (next) {
+      activate(next.id);
+      focusNext.current = next.id;
+    }
+  };
   const move = (from: CodeTabId, step: number) => {
     const index = tabs.findIndex((tab) => tab.id === from);
     const next = tabs[(index + step + tabs.length) % tabs.length];
@@ -588,10 +605,16 @@ function EditorTabs({ name }: { name: string | null }) {
               tabIndex={selected ? 0 : -1}
               className={styles.tab}
               title={tab.path}
+              aria-keyshortcuts={tab.close ? "Delete" : undefined}
+              aria-describedby={tab.close ? (dirty ? "code-tab-close-dirty" : "code-tab-close") : undefined}
               onClick={() => activate(tab.id)}
               onKeyDown={(event) => {
                 if (event.key === "ArrowRight") move(tab.id, 1);
                 else if (event.key === "ArrowLeft") move(tab.id, -1);
+                else if (event.key === "Delete" && tab.close) {
+                  event.preventDefault();
+                  closeWithKey(tab);
+                }
               }}
             >
               <FileCode2 size={14} aria-hidden="true" />
@@ -609,6 +632,8 @@ function EditorTabs({ name }: { name: string | null }) {
               <button
                 type="button"
                 className={styles.tabClose}
+                tabIndex={-1}
+                aria-hidden="true"
                 aria-label={t("modules.code.closeTab", { name: tab.label })}
                 title={dirty ? t("modules.code.closeDirty") : t("modules.code.closeTab", { name: tab.label })}
                 onClick={tab.close}
@@ -619,6 +644,12 @@ function EditorTabs({ name }: { name: string | null }) {
           </div>
         );
       })}
+      <span id="code-tab-close" hidden>
+        {t("modules.code.closeKey")}
+      </span>
+      <span id="code-tab-close-dirty" hidden>
+        {t("modules.code.closeKeyDirty")}
+      </span>
     </div>
   );
 }

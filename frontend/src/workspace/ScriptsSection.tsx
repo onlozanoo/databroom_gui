@@ -60,7 +60,7 @@ export function ScriptsSection() {
                 <button
                   type="button"
                   className={styles.itemButton}
-                  aria-label={t("code.openScript", { name })}
+                  aria-label={t("code.openScript", { name: `${name}${extension}` })} // with the text it shows
                   aria-current={current ? "true" : undefined}
                   title={canOpen ? script.path : t("code.openInCodeModule")}
                   disabled={!canOpen}

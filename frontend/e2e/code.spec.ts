@@ -55,7 +55,7 @@ test("Code: the steps' code in several languages, a notebook, and a saved script
   await save.getByRole("button", { name: t("code.save"), exact: true }).click();
   await expect(save.getByRole("status")).toHaveText(t("code.saved"));
   await save.getByRole("button", { name: t("common.close") }).first().click();
-  await workspace(page, t).getByRole("button", { name: t("code.openScript", { name: "limpiar" }) }).click();
+  await workspace(page, t).getByRole("button", { name: t("code.openScript", { name: "limpiar.py" }) }).click();
   await page.getByRole("button", { name: t("runs.run"), exact: true }).click();
   const trust = page.getByRole("dialog", { name: t("runs.trustTitle", { name: "limpiar" }) });
   await trust.getByRole("checkbox", { name: t("runs.trustCheck") }).check();

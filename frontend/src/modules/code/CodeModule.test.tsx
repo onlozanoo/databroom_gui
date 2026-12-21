@@ -172,7 +172,7 @@ describe("Scripts in the Code module", () => {
     await user.click(within(again).getByText("Cerrar"));
 
     const list = screen.getByRole("list", { name: "Scripts" });
-    await user.click(within(list).getByRole("button", { name: "Abrir el script ventas" }));
+    await user.click(within(list).getByRole("button", { name: "Abrir el script ventas.py" }));
     const tab = await screen.findByRole("tab", { name: "ventas" });
     expect(tab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("scripts/ventas.py")).toBeInTheDocument();
@@ -193,10 +193,24 @@ describe("Scripts in the Code module", () => {
     expect(screen.getByRole("tab", { name: "Generado · ventas" })).toHaveFocus();
     expect(screen.getByRole("tab", { name: "Generado · ventas" })).toHaveAttribute("aria-selected", "true");
 
-    await user.click(screen.getByRole("button", { name: "Cerrar ventas" }));
+    // the X is for the mouse (found by its tooltip): the tablist holds only tabs
+    expect(screen.queryByRole("button", { name: "Cerrar ventas" })).not.toBeInTheDocument();
+    await user.click(screen.getByTitle("Cerrar ventas"));
     expect(screen.queryByRole("tab", { name: "ventas" })).not.toBeInTheDocument();
 
-    await user.click(within(list).getByRole("button", { name: "Abrir el script ventas" }));
+    // the keyboard closes the focused tab with Delete, and focus goes to the tab beside it
+    await user.click(within(list).getByRole("button", { name: "Abrir el script ventas.py" }));
+    const reopened = await screen.findByRole("tab", { name: "ventas" });
+    expect(reopened).toHaveAccessibleDescription("Supr la cierra.");
+    expect(reopened).toHaveAttribute("aria-keyshortcuts", "Delete");
+    expect(screen.getByRole("tab", { name: "Generado · ventas" })).not.toHaveAttribute("aria-keyshortcuts");
+    reopened.focus();
+    await user.keyboard("{Delete}");
+    expect(screen.queryByRole("tab", { name: "ventas" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Generado · ventas" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Generado · ventas" })).toHaveAttribute("aria-selected", "true");
+
+    await user.click(within(list).getByRole("button", { name: "Abrir el script ventas.py" }));
     expect(await screen.findByRole("tab", { name: "ventas" })).toBeInTheDocument();
     await user.click(within(list).getByRole("button", { name: "Quitar ventas de la lista (el archivo se conserva)" }));
     await waitFor(() => expect(screen.queryByRole("tab", { name: "ventas" })).not.toBeInTheDocument());
@@ -208,7 +222,7 @@ describe("Scripts in the Code module", () => {
     installFakeApi({ project, previews: { ds_1: makePreview("ds_1") } });
     renderAt("/m/data-cleaning");
     const list = await screen.findByRole("list", { name: "Scripts" });
-    expect(within(list).getByRole("button", { name: "Abrir el script limpieza" })).toBeDisabled();
+    expect(within(list).getByRole("button", { name: "Abrir el script limpieza.py" })).toBeDisabled();
     expect(screen.getByText("Abre el módulo Código desde Módulos para editar los scripts.")).toBeInTheDocument();
   });
 });
@@ -303,9 +317,9 @@ describe("Running scripts", () => {
     return { api, user };
   }
 
-  async function openScript(user: ReturnType<typeof userEvent.setup>) {
+  async function openScript(user: ReturnType<typeof userEvent.setup>, file = "limpieza.py") {
     const list = await screen.findByRole("list", { name: "Scripts" });
-    await user.click(within(list).getByRole("button", { name: "Abrir el script limpieza" }));
+    await user.click(within(list).getByRole("button", { name: `Abrir el script ${file}` }));
     await waitFor(() => expect(screen.getByRole("tab", { name: "limpieza" })).toHaveAttribute("aria-selected", "true"));
   }
 
@@ -386,7 +400,7 @@ describe("Running scripts", () => {
 
   it("says why a SQL Server script cannot run", async () => {
     const { user } = setupScript("consulta.sql", "tsql");
-    await openScript(user);
+    await openScript(user, "limpieza.sql"); // the script's name, with its file's extension
     expect(screen.getByRole("button", { name: "Ejecutar" })).toBeDisabled();
     expect(screen.getByText("Los scripts de SQL Server se ejecutan en SQL Server, no desde la app.")).toBeInTheDocument();
   });

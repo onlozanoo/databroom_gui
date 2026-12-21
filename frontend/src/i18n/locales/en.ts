@@ -519,6 +519,8 @@ const en: Messages = {
       generatedTab: "Generated · {{dataset}}",
       closeTab: "Close {{name}}",
       closeDirty: "Close and discard the unsaved changes",
+      closeKey: "Delete closes it.",
+      closeKeyDirty: "Delete closes it and discards the unsaved changes.",
       steps: "Steps",
       source: "Source",
       disabledStep: "disabled step: the code leaves it out",

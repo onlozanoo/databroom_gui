@@ -169,6 +169,9 @@ export function CodeEditor({
           wrap ? EditorView.lineWrapping : [],
           languageSlot.of(languageSupport(language)),
           accessSlot.of(access(readOnly)),
+          // the code takes focus, read-only too, so the keyboard can read and scroll it (editable content is in the
+          // tab order anyway; the attribute says so to checkers such as axe)
+          EditorView.contentAttributes.of({ tabindex: "0" }),
           labelSlot.of(labelled(label)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.every((tr) => tr.annotation(external))) {

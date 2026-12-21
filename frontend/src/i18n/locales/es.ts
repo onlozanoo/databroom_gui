@@ -517,6 +517,8 @@ const es = {
       generatedTab: "Generado · {{dataset}}",
       closeTab: "Cerrar {{name}}",
       closeDirty: "Cerrar y descartar los cambios sin guardar",
+      closeKey: "Supr la cierra.",
+      closeKeyDirty: "Supr la cierra y descarta los cambios sin guardar.",
       steps: "Pasos",
       source: "Origen",
       disabledStep: "paso desactivado: el código no lo incluye",
