@@ -1,8 +1,10 @@
+from pathlib import PurePath
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
+from databroom_gui.api.routes.tasks import as_task, dataset_name
 from databroom_gui.api.waiting import while_wanted
 from databroom_gui.projects.session import ProjectSession
 
@@ -111,10 +113,11 @@ class SelectBody(BaseModel):
 @router.post("/datasets/import")
 def import_dataset(body: ImportBody, request: Request) -> Dict[str, Any]:
     """Add a data file to the open project (linked, or copied into datasets/; of a pickle file, its table as a Parquet
-    file)."""
-    return _session(request).import_dataset(body.path, body.copy_file, body.name, body.sep, body.sheet,
-                                            body.encoding, body.sample.model_dump() if body.sample else None,
-                                            body.engine, body.trusted)
+    file). A task when the interface asks for one (see api/routes/tasks.py)."""
+    sample = body.sample.model_dump() if body.sample else None
+    return as_task(request, "import", PurePath(body.path or "").name or body.path, None,
+                   lambda: _session(request).import_dataset(body.path, body.copy_file, body.name, body.sep, body.sheet,
+                                                            body.encoding, sample, body.engine, body.trusted))
 
 
 @router.post("/datasets/count-rows")
@@ -134,30 +137,36 @@ def source_rows(dataset_id: str, request: Request) -> Dict[str, Any]:
 @router.put("/datasets/{dataset_id}/sample")
 def set_sample(dataset_id: str, body: SampleBody, request: Request) -> Dict[str, Any]:
     """Choose the rows of its source the dataset works on (``rows`` 0: all). Random rows with the
-    same ``seed`` are the same ones. Returns the project state."""
-    return _session(request).set_sample(dataset_id, body.rows or None, body.take, body.seed)
+    same ``seed`` are the same ones. Returns the project state. A task when the interface asks for one."""
+    return as_task(request, "sample", dataset_name(request, dataset_id), dataset_id,
+                   lambda: _session(request).set_sample(dataset_id, body.rows or None, body.take, body.seed))
 
 
 @router.post("/datasets/{dataset_id}/parquet-copy")
 def save_parquet_copy(dataset_id: str, request: Request) -> Dict[str, Any]:
     """Keep the source polars cannot read directly as a Parquet file in the project; it is read directly from then
-    on. The steps run again; it can be undone. Returns the project state."""
-    return _session(request).save_parquet_copy(dataset_id)
+    on. The steps run again; it can be undone. Returns the project state. A task when the interface asks for one."""
+    return as_task(request, "parquet", dataset_name(request, dataset_id), dataset_id,
+                   lambda: _session(request).save_parquet_copy(dataset_id))
 
 
 @router.put("/datasets/{dataset_id}/source")
 def set_read(dataset_id: str, body: ReadBody, request: Request) -> Dict[str, Any]:
     """Read the dataset's source with other options, rows or engine. The steps are kept and run again (one that
-    fails now is kept and marked); the change can be undone. Returns the project state."""
-    return _session(request).set_read(dataset_id, body.sep, body.sheet, body.encoding,
-                                      body.sample.model_dump() if body.sample else None, body.engine)
+    fails now is kept and marked); the change can be undone. Returns the project state. A task when the interface
+    asks for one."""
+    sample = body.sample.model_dump() if body.sample else None
+    return as_task(request, "read", dataset_name(request, dataset_id), dataset_id,
+                   lambda: _session(request).set_read(dataset_id, body.sep, body.sheet, body.encoding, sample,
+                                                      body.engine))
 
 
 @router.post("/datasets/{dataset_id}/process-all")
 def process_all(dataset_id: str, request: Request) -> Dict[str, Any]:
     """Run the steps of a dataset that works on a sample on every row of its source; the result is in the
-    ``samples`` of the project state returned. Nothing else changes."""
-    return _session(request).process_all(dataset_id)
+    ``samples`` of the project state returned. Nothing else changes. A task when the interface asks for one."""
+    return as_task(request, "process", dataset_name(request, dataset_id), dataset_id,
+                   lambda: _session(request).process_all(dataset_id))
 
 
 @router.post("/datasets/import-preview")
@@ -287,9 +296,10 @@ def redo(dataset_id: str, request: Request) -> Dict[str, Any]:
 @router.post("/datasets/{dataset_id}/export")
 def export(dataset_id: str, body: ExportBody, request: Request) -> Dict[str, Any]:
     """Write the dataset's current state (or the state after ``at`` steps) to a file with Core: csv, xlsx,
-    json or parquet. The file is not added to the project."""
-    return _session(request).export_dataset(dataset_id, body.folder, body.name, body.format, body.at,
-                                            body.overwrite)
+    json or parquet. The file is not added to the project. A task when the interface asks for one."""
+    return as_task(request, "export", dataset_name(request, dataset_id), dataset_id,
+                   lambda: _session(request).export_dataset(dataset_id, body.folder, body.name, body.format, body.at,
+                                                            body.overwrite))
 
 
 @router.post("/project/active-dataset")

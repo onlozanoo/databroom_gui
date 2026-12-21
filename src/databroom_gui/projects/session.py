@@ -518,9 +518,12 @@ class ProjectSession(OperationsMixin):
             own_engine = {"engine": engine} if engine and engine != self._engine() else {}
             try:  # read first: a file Core cannot read is never copied nor added
                 frame = core_adapter.load(str(file), file_type, options, self._engine(own_engine), chosen)
-            except CoreOperationError as exc:
+                self._check_cancelled()
+            except (CoreOperationError, ProjectError) as exc:
                 if pickled is not None:
                     file.unlink(missing_ok=True)
+                if isinstance(exc, ProjectError):
+                    raise
                 raise ProjectError(exc.code, exc.message, str(pickled or file), 422) from exc
             if self._has_every_row(frame, chosen, file, options):
                 chosen = None
@@ -647,6 +650,7 @@ class ProjectSession(OperationsMixin):
             sample = ds.new_sample(rows, take, seed) if rows else None
             file, _, options = self._source_file(dataset)
             frame, issue = self._build(dict(dataset, sample=sample), None)  # when it fails nothing changes
+            self._check_cancelled()
             if self._has_every_row(frame, sample, file, options):
                 dataset.pop("sample", None)
             else:
@@ -689,6 +693,7 @@ class ProjectSession(OperationsMixin):
                 dataset[key] = copy.deepcopy(setup[key])
         try:
             frame, issue = self._build(dataset, None)
+            self._check_cancelled()
             if dataset.get("sample"):
                 file, _, options = self._source_file(dataset)
                 if self._has_every_row(frame, dataset["sample"], file, options):
@@ -788,6 +793,7 @@ class ProjectSession(OperationsMixin):
         with self._lock:
             stored = None
             try:
+                self._check_cancelled()
                 if self.folder != folder or self.manifest is None:
                     raise ProjectError("no_project", "The project was closed while the file was written", status_code=409)
                 dataset = ds.find(self.manifest, dataset_id)
@@ -963,6 +969,12 @@ class ProjectSession(OperationsMixin):
             raise ProjectError(exc.code, exc.message, str(path), 422) from exc
         return frame, self._resume(frame, dataset["steps"] if steps is None else steps, 0, until, stop)
 
+    @staticmethod
+    def _check_cancelled() -> None:
+        """A task that was cancelled stops here, before it changes anything (see services/tasks.py)."""
+        if function_runner.cancelled():
+            raise ProjectError(core_adapter.CANCELLED, "The task was cancelled", status_code=409)
+
     # -- snapshots: inputs of join / concat steps ----------------------------------------
     @staticmethod
     def _stopped(issue: Dict[str, Any]) -> ProjectError:
@@ -979,8 +991,9 @@ class ProjectSession(OperationsMixin):
         selected = steps if until is None else steps[:until]
         self._prepare(frame, core_adapter.referenced_aliases(selected[start:]))
         issue = core_adapter.resume(frame, steps, start, until)
-        if stop and issue is not None and issue.get("code") in core_adapter.STOPPED:
-            raise self._stopped(issue)
+        if issue is not None and (issue.get("code") == core_adapter.CANCELLED
+                                  or stop and issue.get("code") in core_adapter.STOPPED):
+            raise self._stopped(issue)  # a cancelled task never leaves a failing step behind
         return self._explained(issue, steps, self._broken, sn.by_alias(self.manifest))
 
     @staticmethod
@@ -2195,6 +2208,7 @@ class ProjectSession(OperationsMixin):
                     raise self._full_error(dataset, run["issue"])
                 with self._lock:
                     self._require()
+                    self._check_cancelled()
                     self._export_target(folder, name, fmt, overwrite)  # it may exist now
                 data.update(self._write_export(frame, target))
         data.update({"format": fmt, "written": str(target), "sample": self._sample_now(dataset_id)})

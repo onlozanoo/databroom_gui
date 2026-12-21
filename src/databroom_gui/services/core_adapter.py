@@ -95,7 +95,8 @@ class CoreOperationError(Exception):
 
 OWN_FUNCTION = "custom_function"  # Core's operation: the step carries the name, the code and the values
 UNTRUSTED = "untrusted_code"
-STOPPED = ("function_cancelled", "function_timed_out")
+CANCELLED = "task_cancelled"  # the task that ran the steps was cancelled: it stopped between two of them
+STOPPED = ("function_cancelled", "function_timed_out", CANCELLED)
 
 
 def read_function(source: str) -> Dict[str, Any]:
@@ -601,11 +602,23 @@ def replay(path: str, file_type: str, read_options: Dict[str, Any], steps: List[
 def resume(frame, steps: List[Dict[str, Any]], start: int, until: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """Run ``steps[start:until]`` on ``frame``, which holds the state after ``steps[:start]`` (Core
     ``run_steps(start=)``). Returns the failing step as an issue (``frame`` then holds the state before
-    it), or ``None``."""
+    it), or ``None``.
+
+    Work that can be given up (a task: :func:`function_runner.cancellable`) runs the steps one at a time and stops
+    before the next one once it is given up: the issue of that step then has the code ``CANCELLED``."""
     from databroom.core.execution import StepExecutionError, run_steps
 
     try:
-        run_steps(frame, steps, until=until, start=start)
+        if not function_runner.cancellable() or not isinstance(start, int) or start < 0:
+            run_steps(frame, steps, until=until, start=start)
+            return None
+        selected = list(steps) if until is None else list(steps)[:until]
+        for index in range(start, len(selected)):
+            if function_runner.cancelled():
+                step = selected[index]
+                return {"index": index, "function": step.get("function") if isinstance(step, dict) else None,
+                        "message": "The task was cancelled", "code": CANCELLED, "details": {}}
+            run_steps(frame, selected, until=index + 1, start=index)
     except StepExecutionError as exc:
         return _issue(exc)
     return None

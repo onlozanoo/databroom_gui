@@ -59,6 +59,17 @@ def time_limit(seconds: Optional[int], cancellation: Optional[Cancellation] = No
         _limit.reset(token)
 
 
+def cancellable() -> bool:
+    """Whether who asked for the work of this block can give it up: a task, or a request the interface may abandon."""
+    return _cancellation.get() is not None
+
+
+def cancelled() -> bool:
+    """Whether who asked for the work of this block gave it up. What runs many steps stops before the next one."""
+    cancellation = _cancellation.get()
+    return cancellation is not None and cancellation.given_up
+
+
 class FunctionFailed(Exception):
     """The function ended with an error. ``line`` is the line of its text, ``details`` the traceback."""
 

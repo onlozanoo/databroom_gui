@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
+from databroom_gui.api.routes.tasks import as_task, dataset_name
 from databroom_gui.projects.session import ProjectSession
 from databroom_gui.services import core_adapter, script_runner
 
@@ -45,15 +46,19 @@ def languages() -> List[Dict[str, Any]]:
 def generate(dataset_id: str, request: Request, language: str = Query("broom"),
              at: Optional[int] = Query(None, ge=0)) -> Dict[str, Any]:
     """The script that rebuilds the dataset's current state (or the state after ``at`` steps) from its
-    source file, with the steps the language cannot express listed in ``problems``."""
-    return _session(request).generate_code(dataset_id, language, at)
+    source file, with the steps the language cannot express listed in ``problems``. A task when the interface asks for
+    one (a dataset that works on a sample is processed whole first)."""
+    return as_task(request, "code", dataset_name(request, dataset_id), dataset_id,
+                   lambda: _session(request).generate_code(dataset_id, language, at))
 
 
 @router.post("/datasets/{dataset_id}/notebook")
 def notebook(dataset_id: str, body: NotebookBody, request: Request) -> Dict[str, Any]:
-    """Write the dataset's code as a Jupyter notebook (one cell per step) and return the path written."""
-    return _session(request).export_notebook(dataset_id, body.language, body.at, body.name, body.folder,
-                                             body.overwrite)
+    """Write the dataset's code as a Jupyter notebook (one cell per step) and return the path written. A task when the
+    interface asks for one."""
+    return as_task(request, "notebook", dataset_name(request, dataset_id), dataset_id,
+                   lambda: _session(request).export_notebook(dataset_id, body.language, body.at, body.name,
+                                                             body.folder, body.overwrite))
 
 
 class PipelineNotebookBody(NotebookBody):
@@ -64,8 +69,9 @@ class PipelineNotebookBody(NotebookBody):
 def pipeline_code(pipeline_id: str, request: Request, dataset: str = Query(...), language: str = Query("broom"),
                   at: Optional[int] = Query(None, ge=0)) -> Dict[str, Any]:
     """The script that applies a project pipeline (its first ``at`` steps, or all) to a dataset's source file.
-    Nothing is saved: the dataset and the project do not change."""
-    return _session(request).pipeline_code(pipeline_id, dataset, language, at)
+    Nothing is saved: the dataset and the project do not change. A task when the interface asks for one."""
+    return as_task(request, "code", dataset_name(request, dataset), dataset,
+                   lambda: _session(request).pipeline_code(pipeline_id, dataset, language, at))
 
 
 @router.get("/pipelines/{pipeline_id}/preview")
@@ -77,9 +83,12 @@ def pipeline_preview(pipeline_id: str, request: Request, dataset: str = Query(..
 
 @router.post("/pipelines/{pipeline_id}/notebook")
 def pipeline_notebook(pipeline_id: str, body: PipelineNotebookBody, request: Request) -> Dict[str, Any]:
-    """Write the code of a project pipeline applied to a dataset's source as a Jupyter notebook."""
-    return _session(request).export_pipeline_notebook(pipeline_id, body.dataset_id, body.language, body.at,
-                                                      body.name, body.folder, body.overwrite)
+    """Write the code of a project pipeline applied to a dataset's source as a Jupyter notebook. A task when the
+    interface asks for one."""
+    return as_task(request, "notebook", dataset_name(request, body.dataset_id), body.dataset_id,
+                   lambda: _session(request).export_pipeline_notebook(pipeline_id, body.dataset_id, body.language,
+                                                                      body.at, body.name, body.folder,
+                                                                      body.overwrite))
 
 
 @router.post("/scripts")
