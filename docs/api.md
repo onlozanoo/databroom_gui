@@ -57,6 +57,7 @@ automate a cleaning, use [Databroom Core](https://github.com/onlozanoo/databroom
 | `POST /api/datasets/{id}/undo` · `/redo` | undo the last history change (kept to be redone) · redo it; `nothing_to_undo` / `nothing_to_redo` (409) |
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `POST /api/project/active-module` | remember the module last used and its view `{module_id, view?}` (UI state, not marked as a change; `invalid_module` 400) |
+| `GET /api/tasks` · `GET /api/tasks/{id}` · `POST /api/tasks/{id}/cancel` | long requests run as tasks, running and ended lately `[{id, kind: import \| sample \| read \| parquet \| process \| export \| code \| notebook, name, dataset_id, status: running \| cancelling \| done \| failed \| cancelled, elapsed}]` · one task, with `result` (the answer of the request) once `done`, or `error` `{status, detail}` once `failed` or `cancelled` (`task_cancelled`, 409) · cancel it (it stops as soon as it can and changes nothing); `task_not_found` (404) |
 | `GET /api/docs` | OpenAPI UI |
 
 Errors are `{"detail": {"code", "message", "path", "details"}}`; the frontend translates `code` (`errors.<code>`).
@@ -65,6 +66,14 @@ Any request that needs to run a function of the user can answer `untrusted_code`
 `[{name, source, sha256}]`: review it, `POST /api/custom/trust` and send the request again), `function_failed` (422,
 `details`: `reason`, `line`, `traceback`), `function_cancelled` or `function_timed_out` (409). The optional header
 `X-Databroom-Function-Limit` gives the seconds a function may take when the steps run.
+
+**Tasks (1.0).** With the header `X-Databroom-Task: 1`, these requests run as tasks: `POST /api/datasets/import`,
+`PUT /api/datasets/{id}/sample`, `PUT /api/datasets/{id}/source`, `POST /api/datasets/{id}/parquet-copy`,
+`POST /api/datasets/{id}/process-all`, `POST /api/datasets/{id}/export`, `GET /api/datasets/{id}/code`,
+`POST /api/datasets/{id}/notebook`, `GET /api/pipelines/{id}/code` and `POST /api/pipelines/{id}/notebook`. One that
+ends within 2 seconds answers as without the header. Otherwise the answer is 202 `{"task": {...}}`, and
+`GET /api/tasks/{id}` gives its outcome once it ends. Without the header they answer as before, however long they
+take.
 
 ## Local-only protections
 

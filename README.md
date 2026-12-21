@@ -256,6 +256,10 @@ A sample is never presented as the full result:
 - **Process all** runs the steps on the whole file and reports its real size, the columns that differ from the sample
   and the step that fails there, if any.
 
+Work on a large file (importing, processing every row, exporting) shows in the status bar while it runs, with its
+time and a **Cancel** button. Cancelling leaves the project as it was. However long the work takes, the browser does
+not give up on it.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/large-file-dark.png">

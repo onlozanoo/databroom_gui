@@ -379,3 +379,15 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   - Cells are edited by position, so only where a sample's rows are at the same positions as in the whole dataset:
     the first rows, with steps that work row by row (a filter; not a sort).
   - Files whose rows cannot be counted without reading them whole (a JSON list) open whole.
+- **Long tasks (1.0):** importing (pickles too), loading other rows, reading a source again, saving a Parquet copy,
+  **Process all**, exporting data, and generating code and notebooks from every row run as tasks. One that ends
+  within 2 seconds answers as before. A longer one answers at once and the app asks about it every second, so no
+  request waits longer than a browser allows (Firefox gives up after 5 minutes). The status bar lists the running
+  tasks, with their time and **Cancel**, also the ones started before the window was reloaded. When one that this
+  window did not start ends, the project is read again.
+  - **Cancel** stops what it can stop. The user's functions and an opened pickle are killed at once (they run in
+    other processes), and the steps stop before the next one. A file being read or written, or a single step, runs
+    to its end first. The task then ends as cancelled, having changed nothing: no dataset added, no file copied or
+    written, the rows and read options as they were, no failing step left behind. A task that ended before it
+    could stop keeps its result.
+  - The answer of a task is kept 10 minutes after it ends (the last 50).
