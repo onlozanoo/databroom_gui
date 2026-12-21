@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "../i18n";
-import { useHistoryView } from "../modules/data-cleaning/history";
+import { useHistoryView } from "./historyView";
 import { useProjectDialogs } from "../projects/actions";
 import { installFakeApi, makePreview, makeProjectWithDataset } from "../test/fakeApi";
 import { renderAt } from "../test/render";

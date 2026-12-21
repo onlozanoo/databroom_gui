@@ -6,7 +6,7 @@ import { useHealth } from "../api/queries";
 import { useRuns } from "../api/runs";
 import { useSample } from "../api/samples";
 import { RunningFunctions } from "../code/RunningFunctions";
-import { useViewedStep } from "../modules/data-cleaning/history";
+import { useViewedStep } from "../workspace/historyView";
 import { RunningTasks } from "./RunningTasks";
 import { useSampleText } from "../workspace/sampleDraft";
 import styles from "./StatusBar.module.css";

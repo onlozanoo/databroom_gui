@@ -6,7 +6,7 @@ import i18n from "../../i18n";
 import { installFakeApi, makePreview, makeProjectWithDataset } from "../../test/fakeApi";
 import { renderAt } from "../../test/render";
 import { useWorkspaceDialogs } from "../../workspace/store";
-import { useHistoryView } from "./history";
+import { useHistoryView } from "../../workspace/historyView";
 
 const REASON = "ComputeError: could not parse `n/d` as dtype `i64` at column 'code'";
 

@@ -7,7 +7,7 @@ import type { FullRun, ProjectState, SampleStatus } from "../api/types";
 import { useCodeWorkspace } from "../code/store";
 import i18n from "../i18n";
 import { useCleaningTab } from "../modules/data-cleaning/ModuleTabs";
-import { useHistoryView } from "../modules/data-cleaning/history";
+import { useHistoryView } from "./historyView";
 import { installFakeApi, makePreview, makeProject, makeProjectWithDataset } from "../test/fakeApi";
 import { renderAt } from "../test/render";
 import { nearestStop, newSeed, parseRows, parseSeed, readDraft, sliderStops, type SampleDraft } from "./sampleDraft";

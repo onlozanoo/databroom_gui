@@ -10,7 +10,8 @@ import { installFakeApi, makePreview, makeProjectWithDataset } from "../../test/
 import { source, type FakeOwn } from "../../test/fakeOwn";
 import { renderAt } from "../../test/render";
 import { useWorkspaceDialogs } from "../../workspace/store";
-import { useHistoryView, useStepEditor } from "./history";
+import { useStepEditor } from "./history";
+import { useHistoryView } from "../../workspace/historyView";
 
 const step = (id: string, operation: string, kwargs: Record<string, unknown>): Step => ({
   id, enabled: true, function: operation, args: [], kwargs,

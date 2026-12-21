@@ -6,7 +6,7 @@ import i18n from "../../i18n";
 import { installFakeApi, makePreview, makeProjectWithDataset } from "../../test/fakeApi";
 import { renderAt } from "../../test/render";
 import { formatPercent, formatSize } from "../../ui/format";
-import { useHistoryView } from "./history";
+import { useHistoryView } from "../../workspace/historyView";
 import { useCleaningTab } from "./ModuleTabs";
 
 const STEP = { id: "st_1", enabled: true, function: "clean_columns", args: [], kwargs: {} };

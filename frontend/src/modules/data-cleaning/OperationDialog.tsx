@@ -14,7 +14,7 @@ import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
 import { branchName } from "./BranchDialog";
-import { useHistoryView } from "./history";
+import { useHistoryView } from "../../workspace/historyView";
 import { inputChoices, inputColumns } from "./inputs";
 import { buildKwargs, initialValues, valuesFromKwargs, type FieldValue, type FormValues } from "../../operations/form";
 import styles from "../../operations/OperationForm.module.css";

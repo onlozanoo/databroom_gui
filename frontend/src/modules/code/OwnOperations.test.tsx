@@ -12,7 +12,8 @@ import { installFakeApi, makePreview, makeProjectWithDataset } from "../../test/
 import { digest, source, type FakeOwn } from "../../test/fakeOwn";
 import { renderAt } from "../../test/render";
 import { useWorkspaceDialogs } from "../../workspace/store";
-import { useHistoryView, useStepEditor } from "../data-cleaning/history";
+import { useStepEditor } from "../data-cleaning/history";
+import { useHistoryView } from "../../workspace/historyView";
 
 const PREFIX = source("prefijar", { title: "Prefijar", params: 'columna: Column, texto: str = "+57"' });
 const PREFIX_2 = source("prefijar", { title: "Prefijar", params: 'columna: Column, texto: str = "+57", veces: int = 1' });

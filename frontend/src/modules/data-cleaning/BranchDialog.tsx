@@ -8,7 +8,7 @@ import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
-import { useHistoryView } from "./history";
+import { useHistoryView } from "../../workspace/historyView";
 
 /** The suggested name of a dataset made from the state after ``at`` steps of ``dataset``. */
 export function branchName(t: TFunction, dataset: DatasetEntry, at: number) {

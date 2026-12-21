@@ -7,7 +7,8 @@ import { useProjectDialogs } from "../../projects/actions";
 import { installFakeApi, makePreview, makeProjectWithDataset } from "../../test/fakeApi";
 import { renderAt } from "../../test/render";
 import { useWorkspaceDialogs } from "../../workspace/store";
-import { useHistoryView, useStepEditor } from "./history";
+import { useStepEditor } from "./history";
+import { useHistoryView } from "../../workspace/historyView";
 
 beforeEach(async () => {
   await i18n.changeLanguage("es");

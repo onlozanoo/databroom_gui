@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { useActiveDataset } from "../api/datasets";
 import { useProject } from "../api/projects";
-import { useViewedStep } from "../modules/data-cleaning/history";
+import { useViewedStep } from "./historyView";
 import panel from "../shell/SidePanel.module.css";
 import { useWorkspaceDialogs } from "./store";
 import styles from "./Workspace.module.css";

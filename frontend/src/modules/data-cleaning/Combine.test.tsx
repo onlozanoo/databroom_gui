@@ -9,7 +9,7 @@ import { installFakeApi, makePreview, makeProjectWithDataset } from "../../test/
 import { OPERATIONS } from "../../test/operations";
 import { renderAt } from "../../test/render";
 import { useWorkspaceDialogs } from "../../workspace/store";
-import { useHistoryView } from "./history";
+import { useHistoryView } from "../../workspace/historyView";
 import { buildKwargs, initialValues, valuesFromKwargs } from "../../operations/form";
 
 beforeEach(async () => {

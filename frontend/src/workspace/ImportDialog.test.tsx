@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCodeWorkspace } from "../code/store";
 import i18n from "../i18n";
-import { useHistoryView } from "../modules/data-cleaning/history";
+import { useHistoryView } from "./historyView";
 import { useCleaningTab } from "../modules/data-cleaning/ModuleTabs";
 import { installFakeApi, makeProject } from "../test/fakeApi";
 import { renderAt } from "../test/render";
