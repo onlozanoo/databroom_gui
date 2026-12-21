@@ -231,6 +231,12 @@
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
+/* the column's type is muted, which is below 4.5:1 on these backgrounds (theme/contrast.test.ts) */
+.table thead th.headerMarked .dtype,
+.table thead th.headerFull .dtype {
+  color: var(--ink);
+}
+
 .table th.indexFull {
   box-shadow: inset -2px 0 0 var(--accent);
 }

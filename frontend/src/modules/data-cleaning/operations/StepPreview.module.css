@@ -83,10 +83,13 @@
   line-height: 16px;
 }
 
-/* An answer for older parameters stays visible, dimmed, while the new one loads or when it was stopped */
+/* An answer for older parameters stays visible, dimmed, while the new one loads or when it was stopped: its text in
+   muted, which keeps 4.5:1 on every background (an opacity would not; theme/contrast.test.ts) */
 .stale {
-  opacity: 0.55;
-  transition: opacity 120ms ease;
+  --ink: var(--muted);
+  --warn: var(--muted);
+  --error: var(--muted);
+  color: var(--muted);
 }
 
 .scroll {
