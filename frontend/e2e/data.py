@@ -1,13 +1,19 @@
-"""Writes the files the end-to-end tests import into the folder given. Files already there are kept."""
+"""Writes the files the end-to-end tests import into the folder given. Files already there are kept.
+
+With ``--million`` it also writes ``millon.csv``, the 1,000,000 rows of the measurements (``npm run perf``).
+"""
 
 import sys
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
 import pandas as pd
 
 #: Rows of the large file: more than the 1,000,000 above which the app proposes working on the first 100,000.
 LARGE_ROWS = 1_200_000
+#: Rows of the measurements: all of them are worked on (not more than 1,000,000).
+MILLION = 1_000_000
 
 
 def sales() -> pd.DataFrame:
@@ -20,6 +26,22 @@ def sales() -> pd.DataFrame:
     })
 
 
+def million() -> pd.DataFrame:
+    """A million sales with seven columns of several types. One row in a hundred repeats the one before it, so
+    removing duplicates leaves 990,000."""
+    i = np.arange(MILLION)
+    source = np.where(i % 100 == 99, i - 1, i)  # the row each one copies
+    return pd.DataFrame({
+        "id": source,
+        "fecha": (np.datetime64("2020-01-01") + (source % 1461)).astype(str),
+        "cliente": np.char.add("cliente_", (source % 20_000).astype(str)),
+        "ciudad": np.array(["Cali", "Bogotá", "Medellín", "Pasto", "Neiva", "Tunja", "Ibagué", "Cúcuta"])[source % 8],
+        "monto": ((source * 7919) % 100_000) / 100,
+        "cantidad": source % 50 + 1,
+        "activo": source % 3 != 0,
+    })
+
+
 def write(folder: Path, name: str, make: Callable[[Path], None]) -> None:
     path = folder / name
     if path.exists():
@@ -29,7 +51,7 @@ def write(folder: Path, name: str, make: Callable[[Path], None]) -> None:
     partial.replace(path)
 
 
-def main(folder: Path) -> None:
+def main(folder: Path, measurements: bool = False) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     data = sales()
     write(folder, "ventas.csv", lambda path: data.to_csv(path, index=False))
@@ -55,7 +77,9 @@ def main(folder: Path) -> None:
         "grupo": [("a", "b", "c", "d")[i % 4] for i in range(LARGE_ROWS)],
         "valor": [i % 100 for i in range(LARGE_ROWS)],
     }).to_csv(path, index=False))
+    if measurements:
+        write(folder, "millon.csv", lambda path: million().to_csv(path, index=False))
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), "--million" in sys.argv[2:])

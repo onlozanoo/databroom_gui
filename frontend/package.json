@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "vite build --outDir e2e/.app --emptyOutDir && playwright test",
+    "perf": "vite build --outDir e2e/.app --emptyOutDir && playwright test -c playwright.perf.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {

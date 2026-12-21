@@ -287,6 +287,48 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
 
 Con 3 workers los 28 recorridos tardan entre 1 y 1,5 minutos.
 
+### Rendimiento con un millón de filas
+
+`npm run perf` compila la app y mide (`frontend/e2e/million.perf.ts`, fuera de `npm run e2e`) lo que cuesta un CSV de
+1.000.000 filas y 7 columnas de varios tipos (54 MB, `e2e/.data/millon.csv`, que `data.py --million` escribe la
+primera vez). Con cada motor, en un servidor recién arrancado y un solo worker: abrir el archivo en el diálogo
+(contar sus filas y mostrar las primeras), importarlo entero, desplazar la tabla a la mitad y al final, aplicar un
+paso a todas las filas («Quitar duplicados»: quedan 990.000), el Perfil de todos los datos, el módulo Código abierto
+por primera vez (con CodeMirror), guardar, y reabrir el proyecto desde Home después de reiniciar la app (se lee el
+archivo y se aplica el paso). Falla si algo pasa de los límites aceptados.
+
+Medido el 2026-12-21 (mediana de 3 ejecuciones; AMD Ryzen 5 5600G, 16 GB, Windows 11, datos en un disco duro;
+Python 3.11, pandas 3.1.2, polars 2.2.0, pyarrow 26.0.1; Chromium de Playwright a 1280×800):
+
+| Segundos | pandas | polars | Límite aceptado |
+|---|---|---|---|
+| Abrir el archivo en el diálogo | 0,6 | 0,6 | 10 |
+| Importarlo | 0,2 | 0,2 | 10 |
+| Desplazar la tabla a la mitad / al final | 0,2 / 0,2 | 0,1 / 0,1 | 2 / 2 |
+| Aplicar un paso a todas las filas | 1,0 | 0,3 | 15 |
+| Perfil de todos los datos | 0,9 | 0,4 | 15 |
+| Código, abierto por primera vez | 0,9 | 0,9 | 10 |
+| Guardar | 0,1 | 0,1 | 5 |
+| Reabrir tras reiniciar la app | 1,0 | 0,5 | 15 |
+
+Los límites son diez veces lo medido o más, para que un equipo más lento también pase. La memoria del servidor (MB,
+el proceso y los que cuelgan de él; arranca en 126):
+
+| MB | pandas | polars |
+|---|---|---|
+| Tras importar (pico hasta ahí) | 221 (325) | 275 (275) |
+| Tras el paso | 315 | 520 |
+| Tras el Perfil (pico de la sesión) | 315 (397) | 609 (609) |
+| Reabierto tras reiniciar | 307 | 517 |
+
+El límite aceptado es un pico de 1 GB por millón de filas. Con polars el servidor ocupa más memoria y los pasos y el
+Perfil son más rápidos. Como reabrir un proyecto así tarda un segundo, la caché en disco sigue fuera.
+
+**Lo que carga la página.** CodeMirror (429 kB) y el módulo Código (33 kB) se cargan la primera vez que hacen falta
+(`ui/CodeEditor.tsx`, `modules/code/index.ts`); mientras tanto el código se ve como texto, en su sitio. Las librerías
+de la primera pantalla van en dos bloques propios (`react` y `libs`, en `vite.config.ts`). Al abrir la app se cargan
+901 kB de JavaScript (276 kB comprimidos) en vez de 1.360 kB (431 kB), y ningún bloque pasa de 500 kB.
+
 ## 6. Problemas frecuentes
 
 | Síntoma | Causa y solución |

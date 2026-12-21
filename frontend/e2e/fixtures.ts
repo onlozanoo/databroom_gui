@@ -46,6 +46,11 @@ export class Server {
     this.url = `http://127.0.0.1:${port}`;
   }
 
+  /** The process id of the running server (for its memory in the measurements), if it runs. */
+  get pid(): number | undefined {
+    return this.child?.pid;
+  }
+
   get projects(): string {
     return join(this.dir, "projects");
   }
