@@ -46,6 +46,11 @@ export class Server {
     this.url = `http://127.0.0.1:${port}`;
   }
 
+  /** What the server wrote since it started (stdout and stderr). */
+  get log(): string {
+    return this.output;
+  }
+
   /** The process id of the running server (for its memory in the measurements), if it runs. */
   get pid(): number | undefined {
     return this.child?.pid;
@@ -175,14 +180,26 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     { auto: true },
   ],
   pageErrors: [
-    async ({ page }, use) => {
+    async ({ page, server }, use, testInfo) => {
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       // a 4xx can be part of a journey (a script not trusted yet); a 5xx is a server error
       page.on("response", (response) => {
         if (response.status() >= 500) errors.push(`${response.status()} ${response.request().method()} ${response.url()}`);
       });
+      // requests with no answer (the recovery journey stops the server on purpose): told when a test fails
+      const unanswered: string[] = [];
+      page.on("requestfailed", (request) => {
+        const reason = request.failure()?.errorText ?? "";
+        if (!reason.includes("ERR_ABORTED")) unanswered.push(`${new Date().toISOString()} ${request.method()} ${request.url()} ${reason}`);
+      });
       await use(errors);
+      if (testInfo.status !== testInfo.expectedStatus) {
+        if (unanswered.length > 0) {
+          await testInfo.attach("requests with no answer", { body: unanswered.join("\n"), contentType: "text/plain" });
+        }
+        await testInfo.attach("server log (end)", { body: server.log.slice(-20_000) || "(empty)", contentType: "text/plain" });
+      }
       expect(errors, "errors thrown in the page, and server errors").toEqual([]);
     },
     { auto: true },
