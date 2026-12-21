@@ -40,6 +40,7 @@ refuses a version 2 project with ``unsupported_version``.
 import json
 import os
 import re
+import shutil
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -52,6 +53,7 @@ FORMAT_NAME = "databroom-project"
 FORMAT_VERSION = 2
 ALIAS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")  # Core dataset alias
 MANIFEST_NAME = "project.broom.json"
+BACKUP_NAME = ".databroom/project.broom.json.bak"  # the manifest as it was before the last save
 PROJECT_DIRS = ("datasets", "pipelines", "scripts", "snapshots", "operations", ".databroom/cache")
 STORAGE_KINDS = ("linked", "copied")
 SAMPLE_KINDS = ("first", "last", "random")
@@ -190,7 +192,17 @@ def read(folder: Path, validate_steps=None) -> Dict[str, Any]:
 
 
 def write(folder: Path, manifest: Dict[str, Any]) -> None:
-    write_json(folder / MANIFEST_NAME, manifest)
+    """Save the manifest. The one it replaces is kept as ``.databroom/project.broom.json.bak`` (only the last one):
+    a copy to go back to by hand. A backup that cannot be written does not stop the save."""
+    current = folder / MANIFEST_NAME
+    if current.is_file():
+        backup = folder / BACKUP_NAME
+        try:
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            copy_file(current, backup)
+        except OSError:
+            pass
+    write_json(current, manifest)
 
 
 def write_json(target: Path, document: Dict[str, Any]) -> None:
@@ -202,6 +214,20 @@ def write_json(target: Path, document: Dict[str, Any]) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def copy_file(source: Path, target: Path, metadata: bool = False) -> None:
+    """Copy a file atomically: the copy is written next to ``target`` and replaces it in one step, so ``target`` is
+    never left half written. ``metadata``: keep the times and permissions of ``source`` too."""
+    fd, tmp = tempfile.mkstemp(prefix=".copy.", suffix=".tmp", dir=target.parent)
+    os.close(fd)
+    try:
+        (shutil.copy2 if metadata else shutil.copyfile)(source, tmp)
         os.replace(tmp, target)
     except BaseException:
         if os.path.exists(tmp):

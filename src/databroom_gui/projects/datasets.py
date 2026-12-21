@@ -21,7 +21,6 @@ the pickle file a copied Parquet source was made from.
 import os
 import re
 import secrets
-import shutil
 import unicodedata
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -108,7 +107,7 @@ def copy_into_project(folder: Path, source: Path, move: bool = False, name: Opti
         counter += 1
     try:
         if not (move and _moved(source, target)):
-            shutil.copy2(source, target)
+            mf.copy_file(source, target, metadata=True)
     except OSError as exc:
         raise ProjectError("write_failed", f"Cannot copy the file into the project: {exc}", str(target)) from exc
     return target.relative_to(folder).as_posix()

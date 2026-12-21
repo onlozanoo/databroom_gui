@@ -7,9 +7,12 @@ rest of the backend depends on plain, JSON-serializable data.
 import functools
 import hashlib
 import json
+import os
+import tempfile
 import time
 from dataclasses import dataclass, replace
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from databroom import i18n
@@ -1252,15 +1255,23 @@ EXPORT_FORMATS = {"csv": ".csv", "xlsx": ".xlsx", "json": ".json", "parquet": ".
 def export(frame, path: str) -> Dict[str, Any]:
     """Write the frame's data to ``path`` with Core ``file_io.write_file`` (format from the extension).
 
-    Returns the shape written."""
+    The file is written next to ``path`` and then takes its place, so a failed export never leaves a half-written file
+    (nor damages the one already there). Returns the shape written."""
     from databroom.core import engine as eng
     from databroom.core import file_io
 
     df = frame.get_df()
+    target = Path(path)
+    fd, partial = tempfile.mkstemp(prefix=f".{target.stem}.", suffix=f".partial{target.suffix}", dir=target.parent)
+    os.close(fd)
     try:
-        file_io.write_file(df, path)
-    except Exception as exc:  # engine writers raise many exception types (Excel row limit, types...)
-        raise CoreOperationError("export_failed", str(exc)) from exc
+        file_io.write_file(df, partial)
+        os.replace(partial, target)
+    except BaseException as exc:
+        Path(partial).unlink(missing_ok=True)
+        if isinstance(exc, Exception):  # engine writers raise many exception types (Excel row limit, types...)
+            raise CoreOperationError("export_failed", str(exc)) from exc
+        raise
     rows, cols = eng.shape(df)
     return {"rows": rows, "columns": cols}
 

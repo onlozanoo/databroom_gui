@@ -1743,8 +1743,8 @@ class ProjectSession(OperationsMixin):
             try:
                 for entry, relative in copies:
                     (target_dir / relative).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(self.folder / entry["path"], target_dir / relative)
-                target.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    mf.copy_file(self.folder / entry["path"], target_dir / relative)
+                mf.write_json(target, document)
             except OSError as exc:
                 raise ProjectError("write_failed", f"Cannot write the pipeline: {exc}", str(target)) from exc
             warnings = []
