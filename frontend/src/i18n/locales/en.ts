@@ -280,6 +280,16 @@ const en: Messages = {
     copyHint: "A copy is kept in the project's datasets/ folder.",
     linkHint: "Otherwise the project uses the file where it is now.",
   },
+  fallback: {
+    notice: "Read with pandas",
+    title: "Polars could not read this file directly",
+    text: "It was read with pandas and passed to Polars through a temporary Parquet file, which is slower. A Parquet copy in the project is read directly, with the same data.",
+    reason: "Reason: {{reason}}",
+    save: "Save a Parquet copy in the project",
+    saving: "Saving the Parquet copy…",
+    codeTitle: "Reading",
+    code: "Polars could not read this file directly ({{reason}}): it is read with pandas and passed to Polars through a temporary Parquet file. Data Cleaning can save a Parquet copy in the project.",
+  },
   readOptions: {
     menu: "Read options…",
     title: "Read options of “{{dataset}}”",

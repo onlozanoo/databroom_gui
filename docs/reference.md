@@ -75,6 +75,15 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   dataset from here*) is not changed: the dataset gets a source entry of its own for the same file. Snapshots made from
   the dataset show that they are out of date. When the file cannot be read that way nothing changes. The old Streamlit
   GUI dropped the steps when the import was set again.
+- **Polars fallback (0.4.3):** when polars cannot read a source directly, Core reads it with pandas and passes it to
+  polars through a temporary Parquet file (Core `LoadReport.fallback_used`, `fallback_reason`). Data Cleaning shows a
+  notice with the reason over the views of that dataset, and the Code module's *Source file* section says it too
+  (state `fallbacks`, from its current state or, for a sample, from its run on every row). **Save a Parquet copy in the
+  project** writes `datasets/<file>.parquet` (Core's temporary Parquet when it read the whole file, otherwise Core
+  `convert_to_parquet` with pandas and the same read options: the same data) without holding the project, then points
+  the dataset at it (`storage: copied`, `converted_from`: the file it was made from) and keeps the polars engine (stored
+  in the dataset when the project's is automatic). The steps run again; it is undoable (the file stays in `datasets/`).
+  A source that other datasets also read is not changed for them.
 - **Pickle files** can run code when they are read (user decision 2026-12-20). The dialog reads nothing until the user
   ticks *I trust this file*; then the file is opened once, in the same kind of process as the user's functions (its
   time limit and *Cancel* apply), and its table is kept as a temporary Parquet file that the preview, the row count and

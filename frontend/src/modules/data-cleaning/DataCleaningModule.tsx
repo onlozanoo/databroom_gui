@@ -22,6 +22,7 @@ import { BranchDialog } from "./BranchDialog";
 import { CLEANING_PANEL_ID, cleaningTabId, ModuleTabs, useShownTab } from "./ModuleTabs";
 import profileStyles from "./Profile.module.css";
 import { ProfileView, SchemaView } from "./ProfileViews";
+import { FallbackNotice } from "./FallbackNotice";
 import { SampleNotice } from "./SampleNotice";
 import { useBranchDialog, useHistoryView, useStepEditor, useViewedStep } from "./history";
 import type { DatasetEntry, DatasetPreview, Operation, Step, StepIssue } from "../../api/types";
@@ -378,6 +379,7 @@ export function DataCleaningModule() {
 
       <ModuleTabs />
       <SampleNotice key={dataset.id} dataset={dataset} />
+      <FallbackNotice key={`fallback-${dataset.id}`} dataset={dataset} />
       {viewing && (
         <div className={styles.viewing} role="status">
           <span className={styles.viewingTitle}>

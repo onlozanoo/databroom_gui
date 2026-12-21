@@ -302,6 +302,22 @@ function invalidateSource(queryClient: ReturnType<typeof useQueryClient>, datase
   return queryClient.invalidateQueries({ queryKey: previewKey(datasetId) });
 }
 
+/** Keep the source polars could not read directly as a Parquet file in the project (undoable). */
+export function useSaveParquetCopy() {
+  const queryClient = useQueryClient();
+  const mutation = useProjectMutation((datasetId: string) =>
+    sendJson<ProjectState>("POST", `/datasets/${encodeURIComponent(datasetId)}/parquet-copy`),
+  );
+  return {
+    ...mutation,
+    run: async (datasetId: string) => {
+      const state = await mutation.mutateAsync(datasetId);
+      await invalidateSource(queryClient, datasetId);
+      return state;
+    },
+  };
+}
+
 /** Read a dataset's source with other options, rows or engine; its steps are kept and run again (undoable). */
 export function useSetRead() {
   const queryClient = useQueryClient();

@@ -228,6 +228,11 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     actuales; elige *Punto y coma (;)*: la vista previa cambia. **Aplicar**: el paso se conserva y ahora funciona.
     **Deshacer** vuelve a la lectura anterior y **Rehacer** a la nueva. Con *Nuevo dataset desde aquí* y otra
     codificación en el segundo, el primero no cambia.
+30. Aviso de Polars (0.4.3): crea un CSV cuya columna tenga números hasta la fila 12.000 y después un texto, por ejemplo
+    `python -c "import pandas as pd; pd.DataFrame({'code': [str(i % 7) for i in range(12000)] + ['n/d'] * 100}).to_csv('codigos.csv', index=False)"`,
+    e impórtalo con el motor *Polars*. Data Cleaning dice *Polars no pudo leer este archivo directamente* con el motivo,
+    y Código → *Archivo de origen* también. **Guardar una copia Parquet en el proyecto**: el aviso desaparece, el origen
+    es `datasets/codigos.parquet` y los datos no cambian. **Deshacer** vuelve al CSV.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.

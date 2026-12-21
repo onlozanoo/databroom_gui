@@ -168,6 +168,11 @@ To read an imported dataset in another way, use **Import → Read options…**: 
 how it is read now. Its steps are kept and run again on the data read; a step that fails is kept and marked, and
 **Undo** puts the earlier way back.
 
+When polars cannot read a file directly (for example a column with numbers and, far down, a text), Core reads it with
+pandas and passes it to polars through a temporary Parquet file, which is slower. Data Cleaning says so, with the
+reason, and **Save a Parquet copy in the project** keeps that Parquet in `datasets/`: from then on it is read directly,
+with the same data and still with polars. It can be undone.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/import-dark.png">

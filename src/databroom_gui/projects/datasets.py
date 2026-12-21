@@ -96,13 +96,15 @@ def read_options(file_type: str, sep: Optional[str], sheet: Optional[str],
     return options
 
 
-def copy_into_project(folder: Path, source: Path, move: bool = False) -> str:
-    """Copy ``source`` (or ``move`` it) into ``<project>/datasets/`` without overwriting; return the relative path."""
+def copy_into_project(folder: Path, source: Path, move: bool = False, name: Optional[str] = None) -> str:
+    """Copy ``source`` (or ``move`` it) into ``<project>/datasets/`` without overwriting, as ``name`` (by default
+    its own); return the relative path."""
     target_dir = folder / "datasets"
     target_dir.mkdir(parents=True, exist_ok=True)
-    target, counter = target_dir / source.name, 2
+    wanted = Path(name or source.name)
+    target, counter = target_dir / wanted.name, 2
     while target.exists():
-        target = target_dir / f"{source.stem} ({counter}){source.suffix}"
+        target = target_dir / f"{wanted.stem} ({counter}){wanted.suffix}"
         counter += 1
     try:
         if not (move and _moved(source, target)):

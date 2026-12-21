@@ -138,6 +138,13 @@ def set_sample(dataset_id: str, body: SampleBody, request: Request) -> Dict[str,
     return _session(request).set_sample(dataset_id, body.rows or None, body.take, body.seed)
 
 
+@router.post("/datasets/{dataset_id}/parquet-copy")
+def save_parquet_copy(dataset_id: str, request: Request) -> Dict[str, Any]:
+    """Keep the source polars cannot read directly as a Parquet file in the project; it is read directly from then
+    on. The steps run again; it can be undone. Returns the project state."""
+    return _session(request).save_parquet_copy(dataset_id)
+
+
 @router.put("/datasets/{dataset_id}/source")
 def set_read(dataset_id: str, body: ReadBody, request: Request) -> Dict[str, Any]:
     """Read the dataset's source with other options, rows or engine. The steps are kept and run again (one that

@@ -278,6 +278,16 @@ const es = {
     copyHint: "Se guarda una copia en la carpeta datasets/ del proyecto.",
     linkHint: "Si no, el proyecto usa el archivo en su ubicación actual.",
   },
+  fallback: {
+    notice: "Lectura con pandas",
+    title: "Polars no pudo leer este archivo directamente",
+    text: "Se leyó con pandas y se pasó a Polars a través de un Parquet temporal, que es más lento. Una copia Parquet en el proyecto se lee directamente, con los mismos datos.",
+    reason: "Motivo: {{reason}}",
+    save: "Guardar una copia Parquet en el proyecto",
+    saving: "Guardando la copia Parquet…",
+    codeTitle: "Lectura",
+    code: "Polars no pudo leer este archivo directamente ({{reason}}): se lee con pandas y pasa a Polars a través de un Parquet temporal. Data Cleaning puede guardar una copia Parquet en el proyecto.",
+  },
   readOptions: {
     menu: "Opciones de lectura…",
     title: "Opciones de lectura de «{{dataset}}»",

@@ -503,6 +503,35 @@ def load(path: str, file_type: str, read_options: Dict[str, Any], engine: str = 
     return frame
 
 
+def load_fallback(frame) -> Optional[str]:
+    """Why polars could not read the frame's source directly, so Core read it with pandas and passed it to polars
+    through a Parquet file (Core ``LoadReport``); ``None`` when the file was read directly."""
+    report = getattr(frame, "load_report", None)
+    if report is None or not report.fallback_used:
+        return None
+    return str(report.fallback_reason or "")
+
+
+def load_temp_parquet(frame) -> Optional[str]:
+    """The Parquet file Core made of the whole source when polars could not read it, while it still exists."""
+    from pathlib import Path
+
+    report = getattr(frame, "load_report", None)
+    path = report.temp_parquet_path if report is not None and report.fallback_used else None
+    return path if path and Path(path).is_file() else None
+
+
+def convert_to_parquet(path: str, read_options: Dict[str, Any], target: str) -> None:
+    """Write the file read with ``read_options`` as Parquet at ``target`` (Core ``convert_to_parquet``). It is read
+    with pandas, as Core does when polars cannot read it, so the data is the same as through that bridge."""
+    from databroom.core import convert_to_parquet as convert
+
+    try:
+        convert(path, target, engine="pandas", **read_options)
+    except Exception as exc:  # Core reports parser errors with many exception types
+        raise CoreOperationError("convert_failed", str(exc)) from exc
+
+
 def source_rows(frame) -> int:
     """Rows the frame read from its source, before any step."""
     from databroom.core import engine as eng

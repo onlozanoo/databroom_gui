@@ -238,7 +238,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/source-rows|\/source|\/sample|\/process-all|\/retry|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/source-rows|\/source|\/parquet-copy|\/sample|\/process-all|\/retry|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview", "count-rows"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -290,6 +290,18 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           state.project = { ...state.project!,
             samples: sample ? { ...others, [id]: { ...sample, editable: sample.take === "first", full: null } } : others };
           state.previews[id] = { ...state.previews[id], total_rows: sample?.rows || 12480 };
+          remember(id, dataset.steps);
+          return changed();
+        }
+        if (route === "POST /parquet-copy") {
+          // like the backend: the source becomes a Parquet copy in the project read with polars (undoable)
+          const { [id]: reason, ...others } = state.project!.fallbacks ?? {};
+          if (!reason) return fail("no_fallback", 409);
+          const entry = manifest.sources[dataset.source!];
+          manifest.sources[dataset.source!] = { path: "datasets/ventas.parquet", storage: "copied", file_type: "parquet",
+                                                converted_from: entry.path };
+          dataset.engine = "polars";
+          state.project = { ...state.project!, fallbacks: others };
           remember(id, dataset.steps);
           return changed();
         }

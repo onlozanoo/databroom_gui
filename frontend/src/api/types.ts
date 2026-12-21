@@ -465,6 +465,8 @@ export interface ProjectState {
   snapshot_undo?: Record<string, number>;
   /** Datasets that work on a sample, per dataset id. */
   samples?: Record<string, SampleStatus>;
+  /** Datasets whose source polars could not read directly (Core read it with pandas), per dataset id. */
+  fallbacks?: Record<string, { reason: string }>;
 }
 
 /** A project or quick session with unsaved changes from a session that did not close. */

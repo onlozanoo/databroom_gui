@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import threading
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -106,6 +107,7 @@ class ProjectSession(OperationsMixin):
                 "snapshot_undo": {key: len(items) for key, items in self._snapshot_undo.items() if items},
                 "samples": {dataset["id"]: self._sample_status(dataset) for dataset in self.manifest["datasets"]
                             if self._is_sample(dataset)},
+                "fallbacks": self._fallbacks(),
             }
 
     def _require(self) -> Dict[str, Any]:
@@ -681,10 +683,81 @@ class ProjectSession(OperationsMixin):
             if wanted == before:
                 return self.state()
             self._apply_read(dataset, wanted)
-            stack = self._undo.setdefault(dataset_id, [])
-            stack.append({"read": before})
-            del stack[:-MAX_UNDO]
-            self._redo.pop(dataset_id, None)
+            self._remember_read(dataset_id, before)
+            return self.state()
+
+    def _remember_read(self, dataset_id: str, before: Dict[str, Any]) -> None:
+        """The earlier way of reading the source can be undone; what was undone is dropped."""
+        stack = self._undo.setdefault(dataset_id, [])
+        stack.append({"read": before})
+        del stack[:-MAX_UNDO]
+        self._redo.pop(dataset_id, None)
+
+    # -- sources polars cannot read directly: Core reads them with pandas ----------------------
+    def _fallbacks(self) -> Dict[str, Dict[str, str]]:
+        """Per dataset id: why polars could not read its source directly, so Core read it with pandas and passed it
+        to polars through a Parquet file (slower). From the last read of it: its current state or, for a sample, its
+        run on every row."""
+        found: Dict[str, Dict[str, str]] = {}
+        for dataset in self.manifest["datasets"]:
+            frame = self._frames.get(dataset["id"])
+            reason = core_adapter.load_fallback(frame) if frame is not None else None
+            if reason is None:
+                reason = (self._full_runs.get(dataset["id"]) or {}).get("fallback")
+            if reason is not None:
+                found[dataset["id"]] = {"reason": reason}
+        return found
+
+    def save_parquet_copy(self, dataset_id: str) -> Dict[str, Any]:
+        """Keep the source of a dataset that polars cannot read directly as a Parquet file in the project's
+        ``datasets/`` (``converted_from``: the file it was made from), so it is read directly from then on. The data
+        is the same (Core makes it with pandas, as it did) and the dataset keeps the polars engine. Its steps run
+        again; it can be undone. A large file takes a while: it is written without holding the lock."""
+        with self._lock:
+            manifest = self._require()
+            folder = self.folder
+            dataset = ds.find(manifest, dataset_id)
+            if dataset_id not in self._fallbacks():
+                raise ProjectError("no_fallback", "Polars reads the source of this dataset directly", status_code=409)
+            file, _, options = self._source_file(dataset)
+            before = self._read_setup(dataset)
+            frame = self._frames.get(dataset_id)
+            made = core_adapter.load_temp_parquet(frame) if frame is not None else None
+        part = folder / recovery.FOLDER / f"parquet-{uuid.uuid4().hex}.parquet"
+        try:
+            part.parent.mkdir(parents=True, exist_ok=True)
+            if made:  # Core made it of the whole file with these options when it read it
+                shutil.copyfile(made, part)
+            else:
+                core_adapter.convert_to_parquet(str(file), options, str(part))
+        except CoreOperationError as exc:
+            part.unlink(missing_ok=True)
+            raise ProjectError(exc.code, exc.message, str(file), 422) from exc
+        except OSError as exc:
+            part.unlink(missing_ok=True)
+            raise ProjectError("write_failed", f"Cannot write the Parquet file: {exc}", str(part)) from exc
+        with self._lock:
+            stored = None
+            try:
+                if self.folder != folder or self.manifest is None:
+                    raise ProjectError("no_project", "The project was closed while the file was written", status_code=409)
+                dataset = ds.find(self.manifest, dataset_id)
+                if self._read_setup(dataset) != before:
+                    raise ProjectError("source_changed", "How the dataset reads its source changed meanwhile",
+                                       status_code=409)
+                stored = ds.copy_into_project(folder, part, move=True, name=f"{file.stem}.parquet")
+                entry = {"path": stored, "storage": "copied", "file_type": "parquet",
+                         "converted_from": before["entry"]["path"]}
+                # polars read it before (that is when Core goes through pandas): the dataset keeps it
+                engine = before["engine"] or (None if self._engine() == "polars" else "polars")
+                self._apply_read(dataset, dict(before, entry=entry, engine=engine))
+            except BaseException:
+                if stored is not None:
+                    (folder / stored).unlink(missing_ok=True)
+                raise
+            finally:
+                part.unlink(missing_ok=True)
+            self._remember_read(dataset_id, before)
             return self.state()
 
     # -- every row of a sampled dataset: exports, code, inputs of other datasets ----------------
@@ -718,6 +791,7 @@ class ProjectSession(OperationsMixin):
         rows, columns = core_adapter.shape(frame)
         return frame, {"key": self._full_key(inputs), "steps": inputs["steps"], "rows": rows, "columns": columns,
                        "source_rows": core_adapter.source_rows(frame), "issue": issue,
+                       "fallback": core_adapter.load_fallback(frame),
                        "schema": core_adapter.schema(frame), "recipe": core_adapter.recipe(frame)}
 
     def _full_run(self, dataset_id: str) -> Dict[str, Any]:
