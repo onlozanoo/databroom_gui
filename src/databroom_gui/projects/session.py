@@ -6,6 +6,7 @@ import re
 import shutil
 import threading
 import uuid
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -398,7 +399,8 @@ class ProjectSession(OperationsMixin):
         with self._lock:
             manifest = self._require()
             if self.temporary:
-                raise ProjectError("temporary_project", "A quick session must be saved as a project first", status_code=409)
+                raise ProjectError("temporary_project", "A quick session must be saved as a project first",
+                                   status_code=409)
             manifest["updated_at"] = mf.now_iso()
             manifest["written_by"] = _written_by()
             try:
@@ -478,13 +480,14 @@ class ProjectSession(OperationsMixin):
         options = ds.read_options(file_type, sep, sheet, encoding)
         pickled: Dict[str, Any] = {}
         table, table_type = file, file_type
-        if file_type == core_adapter.PICKLE:
-            table, as_text = self._pickle.table(file, trusted, cancellation)
-            table_type, pickled = "parquet", {"file_type": file_type, "as_text": as_text}
-        try:
-            data = core_adapter.preview_file(str(table), table_type, options, limit)
-        except CoreOperationError as exc:
-            raise ProjectError(exc.code, exc.message, str(file), 422) from exc
+        with ExitStack() as reading:
+            if file_type == core_adapter.PICKLE:
+                table, as_text = reading.enter_context(self._pickle.reading(file, trusted, cancellation))
+                table_type, pickled = "parquet", {"file_type": file_type, "as_text": as_text}
+            try:
+                data = core_adapter.preview_file(str(table), table_type, options, limit)
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, str(file), 422) from exc
         return dict(data, path=str(file), **pickled)
 
     def import_dataset(self, path: str, copy: bool = False, name: Optional[str] = None,
@@ -501,15 +504,22 @@ class ProjectSession(OperationsMixin):
         file, file_type = self._importable(path)
         options = ds.read_options(file_type, sep, sheet, encoding)
         pickled = file if file_type == core_adapter.PICKLE else None
-        if pickled is not None:
-            file, file_type = self._pickle.table(pickled, trusted)[0], "parquet"
+        with ExitStack() as reading:
+            if pickled is not None:  # kept until it is copied into the project, even if a preview ends first
+                file, file_type = reading.enter_context(self._pickle.reading(pickled, trusted))[0], "parquet"
+            return self._add_dataset(folder, file, file_type, options, pickled, copy, name, sample, engine)
+
+    def _add_dataset(self, folder: Optional[Path], file: Path, file_type: str, options: Dict[str, Any],
+                     pickled: Optional[Path], copy: bool, name: Optional[str], sample: Optional[Dict[str, Any]],
+                     engine: Optional[str]) -> Dict[str, Any]:
+        """The rest of :meth:`import_dataset` once the file to read is known (of a pickle, its table)."""
         with self._lock:
             manifest = self._require()
             if self.folder != folder:
                 raise ProjectError("no_project", "The project was closed while the file was read", status_code=409)
             stored, storage = str(file), "linked"
-            if pickled is not None:
-                stored, storage = ds.copy_into_project(self.folder, file, move=True), "copied"
+            if pickled is not None:  # copied: a preview or a row count may be reading the table
+                stored, storage = ds.copy_into_project(self.folder, file), "copied"
                 file = self.folder / stored
                 self._pickle.drop()
             if sample is None:
@@ -568,9 +578,10 @@ class ProjectSession(OperationsMixin):
         lock is not held. A pickle file has to be ``trusted``. With ``dataset_id``, of the source of that dataset."""
         file, file_type = self._read_target(path, dataset_id)
         options = ds.read_options(file_type, sep, sheet, encoding)
-        if file_type == core_adapter.PICKLE:
-            file, file_type = self._pickle.table(file, trusted, cancellation)[0], "parquet"
-        return self._count(file, file_type, options)
+        if file_type != core_adapter.PICKLE:
+            return self._count(file, file_type, options)
+        with self._pickle.reading(file, trusted, cancellation) as (table, _):
+            return self._count(table, "parquet", options)
 
     def source_rows(self, dataset_id: str) -> Dict[str, Optional[int]]:
         """:meth:`count_rows` of the source of a dataset. When only reading it whole tells and that was already
@@ -607,8 +618,8 @@ class ProjectSession(OperationsMixin):
                                                 and core_adapter.positions_match(dataset["steps"]))
 
     def _sample_status(self, dataset: Dict[str, Any]) -> Dict[str, Any]:
-        """``rows`` and ``take`` of the sample (and ``seed`` when random), whether its cells can be edited, and ``full``: the result of
-        processing every row with the current steps (``None``: not done since they changed)."""
+        """``rows`` and ``take`` of the sample (and ``seed`` when random), whether its cells can be edited, and
+        ``full``: the result of processing every row with the current steps (``None``: not done since they changed)."""
         status = {"rows": dataset["sample"]["rows"], "take": dataset["sample"]["take"],
                   "editable": self._cells_editable(dataset), "full": None}
         if dataset["sample"]["take"] == "random":
@@ -795,7 +806,8 @@ class ProjectSession(OperationsMixin):
             try:
                 self._check_cancelled()
                 if self.folder != folder or self.manifest is None:
-                    raise ProjectError("no_project", "The project was closed while the file was written", status_code=409)
+                    raise ProjectError("no_project", "The project was closed while the file was written",
+                                       status_code=409)
                 dataset = ds.find(self.manifest, dataset_id)
                 if self._read_setup(dataset) != before:
                     raise ProjectError("source_changed", "How the dataset reads its source changed meanwhile",

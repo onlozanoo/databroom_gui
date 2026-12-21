@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from databroom_gui.api.app import create_app
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.pickles import OpenedPickle
+from databroom_gui.services import core_adapter
 from databroom_gui.services.function_runner import Cancellation, functions
 
 FRAME = pd.DataFrame({"n": [1, 2, 3], "text": ["a", None, "c"]}, index=pd.Index(["x", "y", "z"], name="key"))
@@ -214,6 +215,37 @@ def wait_for(condition, seconds=20):
     while not condition():
         assert time.monotonic() < deadline, "it did not happen in time"
         time.sleep(0.05)
+
+
+@pytest.mark.parametrize("leave", ["import", "close"])
+def test_the_table_is_not_taken_from_a_preview_still_reading_it(api, project, sales, monkeypatch, leave):
+    """The preview, the row count and the import share the pickle's table. An import that ends first (or the project
+    closing) must not delete it under a preview still reading it: it is deleted when that one ends. Found by the
+    end-to-end tests (1.0): the dialog had closed, so nobody saw the failed preview."""
+    held, release = threading.Event(), threading.Event()
+    preview_file = core_adapter.preview_file
+
+    def held_preview(*args, **kwargs):
+        held.set()
+        assert release.wait(20)
+        return preview_file(*args, **kwargs)
+
+    ok(ask(api, "count-rows", sales, trusted=True))
+    monkeypatch.setattr(core_adapter, "preview_file", held_preview)
+    (preview,), answers = in_background(lambda: ask(api, "import-preview", sales, trusted=True))
+    try:
+        assert held.wait(20)
+        if leave == "import":
+            ok(ask(api, "import", sales, trusted=True))
+            assert pl.read_parquet(project / "datasets" / "sales.parquet").height == 3
+        else:
+            ok(api.post("/api/project/close", json={}))
+        assert len(temporary_files()) == 1  # still read
+    finally:
+        release.set()
+        preview.join(timeout=20)
+    assert ok(answers[0])["rows"][1] == [2, None, "y"]
+    assert temporary_files() == set()
 
 
 def test_who_waits_for_a_pickle_shares_its_cancellation(api, project, endless, tmp_path):
