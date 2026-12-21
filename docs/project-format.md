@@ -1,0 +1,155 @@
+# Project format
+
+A Databroom GUI project is a folder. Its `project.broom.json` manifest holds references and metadata, never data.
+This page describes format 2, the format of GUI 0.3 to 1.x. The JSON Schema
+[`src/databroom_gui/projects/project.schema.json`](../src/databroom_gui/projects/project.schema.json) describes the
+same thing, and the tests check every project against it.
+
+```text
+<project>/
+├── project.broom.json          # the manifest
+├── datasets/                   # files copied into the project, and Parquet copies of pickles
+├── pipelines/                  # Databroom Core pipelines (format v2) saved from the app
+├── scripts/                    # code saved from the Code module
+├── snapshots/                  # frozen states of datasets used by joins and concatenations (Parquet)
+├── operations/                 # the project's own operations: functions (.py) and macros (.json)
+└── .databroom/                 # working files, never needed to open the project:
+    ├── cache/                  #   regenerable
+    ├── recovery.json           #   unsaved changes of a session that did not close
+    └── project.broom.json.bak  #   the manifest as it was before the last save
+```
+
+## Compatibility
+
+- **Versions.** `"version"` changes only when an older GUI could no longer read the project correctly. Adding keys
+  does not change it: the keys of 0.4.x (`engine`, `sample`, `converted_from`, `operations`) were added to version 2.
+- **Unknown keys are kept.** The app keeps the keys it does not know, at any level, when it saves. A project that a
+  later 1.x version saved with new keys opens in 1.0 and keeps those keys.
+- **An incompatible change** raises the version and comes with a migration, applied when the project is opened.
+  The file is written in the new version on the next save. Version 1 (GUI 0.1 and 0.2) is migrated this way: same
+  layout, without snapshots.
+- **A newer version is refused.** An app that finds a version it does not know refuses to open the project
+  (`unsupported_version`) and does not change it.
+- **Tested.** `tests/test_old_projects.py` opens a project saved by every release since 0.1.0, each with the Core it
+  came out with. The projects are in `tests/fixtures/projects/`, written by `tools/project_fixtures.py`. Each one is
+  checked against the schema, run, saved and opened again, and must give the data it gave in its own version.
+
+## Saving
+
+- `project.broom.json` changes only on **Save**. Every write goes to a temporary file in the same folder, which then
+  takes the place of the old one. A save that stops halfway leaves the previous file whole.
+- The manifest that a save replaces is kept as `.databroom/project.broom.json.bak`, only the last one. To go back one
+  save, copy it over `project.broom.json` with the project closed.
+- The same applies to files copied into the project, snapshots, pipelines, scripts, operations and exported data. An
+  export that fails leaves the file that was already there as it was.
+- Unsaved changes are written to `.databroom/recovery.json` after every change (see *Projects* in
+  [reference.md](reference.md)).
+
+## The manifest
+
+```json
+{
+  "format": "databroom-project",
+  "version": 2,
+  "id": "3f137046-d61c-464c-8803-54b7d52c83e3",
+  "name": "Sales",
+  "created_at": "2026-12-21T19:37:32Z",
+  "updated_at": "2026-12-21T19:40:02Z",
+  "written_by": {"databroom_gui": "1.0.0", "databroom": "1.0.0"},
+  "settings": {"engine": "auto"},
+  "sources": {},
+  "datasets": [],
+  "pipelines": [],
+  "scripts": [],
+  "snapshots": [],
+  "operations": [],
+  "ui": {"active_dataset": null, "active_module": "data-cleaning"}
+}
+```
+
+| Key | Content |
+|---|---|
+| `format`, `version` | always `databroom-project`; `1` or `2` |
+| `id`, `name` | a UUID; the project's name, not empty |
+| `created_at`, `updated_at` | UTC times, ISO 8601 |
+| `written_by` | the versions of Databroom GUI and Databroom Core of the last save |
+| `settings.engine` | the project's engine: `auto`, `pandas` or `polars` |
+| `ui` | `active_dataset` (an id or `null`), `active_module`, `active_view`: where the app was |
+
+Times are text, such as `"2026-12-21T19:37:32Z"`. Every list item has an `id` made of a prefix and 12 hexadecimal
+characters (`ds_`, `st_`, `pl_`, `sc_`, `sn_`, `op_`).
+
+### Sources
+
+`sources` maps a source alias to the file a dataset reads:
+
+```json
+"sources": {
+  "sales": {"path": "C:/data/sales.csv", "storage": "linked", "file_type": "csv",
+            "read_options": {"sep": ";", "encoding": "latin-1"}},
+  "frame": {"path": "datasets/frame.parquet", "storage": "copied", "file_type": "parquet", "read_options": {},
+            "converted_from": "C:/data/frame.pkl"}
+}
+```
+
+- `path`: with `storage: "linked"` (the default), the absolute path of the user's file. With `storage: "copied"`, a path
+  relative to the project, so the folder can be moved.
+- `file_type`: the Core file type (`csv`, `excel`, `json`, `parquet`...). `read_options`: `sep`, `encoding` (`utf-8`,
+  `latin-1` or `cp1252`) and `sheet_name`. Empty means Core's defaults.
+- `converted_from` (0.4.2): the pickle file that this Parquet copy was made from. Pickles are never read again.
+
+### Datasets and steps
+
+```json
+"datasets": [{
+  "id": "ds_d1b739e185b6", "name": "sales", "source": "sales", "created_at": "2026-12-21T19:37:32Z",
+  "engine": "polars",
+  "sample": {"rows": 100000, "take": "random", "seed": 7},
+  "steps": [
+    {"id": "st_3d06bc38f07c", "enabled": true, "function": "filter_rows", "args": [], "kwargs": {"where": "amount > 0"}},
+    {"id": "st_9a1f0c2b4e55", "enabled": true, "function": "edit_cells", "args": [], "source": "grid",
+     "kwargs": {"edits": [{"row": 0, "column": "city", "old": "bogota", "new": "Bogotá"}]}}
+  ]
+}]
+```
+
+- `source`: a key of `sources`.
+- `steps`: the dataset's linear history. Each step is a Databroom Core pipeline v2 step (`function`, `args`,
+  `kwargs`; Core's operation ids and parameters never change in 1.x) plus `id` and `enabled`. `"source": "grid"`
+  marks an `edit_cells` step made in the table. The steps that use an own operation or a macro carry its whole
+  definition (`custom_function`, `macro`).
+- `engine` (0.4.2, optional): `auto`, `pandas` or `polars`. Without it, the dataset uses the project's.
+- `sample` (0.4.1, optional): the dataset works on some rows of its source: `rows` (1 or more), `take` (`first`,
+  `last` or `random`) and, for random rows, `seed`. `null` or no key means every row. Exports and code always use
+  every row.
+
+### Pipelines, scripts and operations
+
+```json
+"pipelines": [{"id": "pl_…", "name": "clean", "path": "pipelines/clean.json", "steps": 6, "updated_at": "…"}],
+"scripts": [{"id": "sc_…", "name": "clean", "path": "scripts/clean.py", "dataset": "ds_…"}],
+"operations": [{"id": "op_…", "name": "add_tax", "kind": "function", "path": "operations/add_tax.py", "updated_at": "…"}]
+```
+
+The paths are relative to the project. A script's `dataset` is the dataset it was written for, or `null`. An
+operation's `kind` (0.4.2) is `function` (Python, `.py`) or `macro` (`.json`). Pipelines and scripts saved to other
+folders are not listed.
+
+### Snapshots
+
+A join or concatenation with another dataset of the project uses a snapshot of that dataset's state. The snapshot is
+a Parquet file in `snapshots/`, and the step refers to it by its alias:
+
+```json
+"snapshots": [{
+  "id": "sn_…", "alias": "clients", "name": "clients", "path": "snapshots/clients_1a2b3c.parquet",
+  "sha256": "…64 hexadecimal characters…", "rows": 120, "columns": 4,
+  "schema": [{"name": "customer_id", "dtype": "Int64"}],
+  "origin": {"dataset": "ds_…", "name": "clients", "state": "…"},
+  "created_at": "…", "updated_at": "…"
+}]
+```
+
+`alias` is a Core dataset alias (a letter or `_`, then letters, digits or `_`), and it is unique. `sha256` is checked
+before the file is used. `origin.state` is a fingerprint of the origin dataset (source file and steps) when the
+snapshot was taken, used to tell when the snapshot is outdated.

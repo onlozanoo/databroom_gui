@@ -6,7 +6,8 @@ API.
 
 ## Projects
 
-A project is a folder with a `project.broom.json` manifest (format `databroom-project`, version 2; version 1 up to GUI 0.2):
+A project is a folder with a `project.broom.json` manifest (format `databroom-project`, version 2; version 1 up to GUI 0.2).
+The full format, its JSON Schema and what 1.x keeps compatible: [project-format.md](project-format.md).
 
 ```text
 <project>/
@@ -25,7 +26,8 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   `edit_cells` steps made in the table. A version 1 manifest is migrated when it is opened (nothing else
   changes) and written as version 2 on the next save; GUI 0.2 refuses a version 2 project
   (`unsupported_version`).
-- Writes are atomic (temporary file + replace). `project.broom.json` only changes on **Save** (Ctrl+S);
+- Writes are atomic (temporary file + replace), exports and copies into the project too. Each save keeps the
+  manifest it replaces as `.databroom/project.broom.json.bak`. `project.broom.json` only changes on **Save** (Ctrl+S);
   switching or closing a project with unsaved changes asks first (the API answers 409 `unsaved_changes`
   unless `discard` is sent).
 - **Recovery copy (0.4.2):** after every change the manifest with the unsaved changes is written to

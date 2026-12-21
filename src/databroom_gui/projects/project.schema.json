@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/onlozanoo/databroom_gui/blob/main/src/databroom_gui/projects/project.schema.json",
+  "title": "Databroom GUI project (project.broom.json)",
+  "description": "Format 2 of a Databroom GUI project; version 1 projects (GUI 0.1 and 0.2) have the same layout without snapshots and are migrated when opened. Unknown keys are allowed and kept when the project is saved: a change that only adds keys keeps the version. See docs/project-format.md.",
+  "type": "object",
+  "required": ["format", "version", "id", "name"],
+  "properties": {
+    "format": {"const": "databroom-project"},
+    "version": {"type": "integer", "enum": [1, 2]},
+    "id": {"type": "string"},
+    "name": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "created_at": {"$ref": "#/$defs/timestamp"},
+    "updated_at": {"$ref": "#/$defs/timestamp"},
+    "written_by": {"type": "object", "additionalProperties": {"type": "string"}},
+    "settings": {
+      "type": "object",
+      "properties": {"engine": {"$ref": "#/$defs/engine"}}
+    },
+    "sources": {"type": "object", "additionalProperties": {"$ref": "#/$defs/source"}},
+    "datasets": {"type": "array", "items": {"$ref": "#/$defs/dataset"}},
+    "pipelines": {"type": "array", "items": {"$ref": "#/$defs/pipeline"}},
+    "scripts": {"type": "array", "items": {"$ref": "#/$defs/script"}},
+    "snapshots": {"type": "array", "items": {"$ref": "#/$defs/snapshot"}},
+    "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}},
+    "ui": {
+      "type": "object",
+      "properties": {
+        "active_dataset": {"type": ["string", "null"]},
+        "active_module": {"type": "string"},
+        "active_view": {"type": ["string", "null"]}
+      }
+    }
+  },
+  "$defs": {
+    "timestamp": {"type": "string", "description": "UTC, ISO 8601, for example 2026-12-21T19:37:32Z"},
+    "engine": {"enum": ["auto", "pandas", "polars"]},
+    "relative_path": {"type": "string", "minLength": 1, "description": "Relative to the project folder, with /"},
+    "source": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "description": "linked: the absolute path of the user's file; copied: relative to the project"},
+        "storage": {"enum": ["linked", "copied"]},
+        "file_type": {"type": "string"},
+        "read_options": {
+          "type": "object",
+          "properties": {
+            "sep": {"type": "string", "minLength": 1},
+            "encoding": {"enum": ["utf-8", "latin-1", "cp1252"]},
+            "sheet_name": {"type": "string", "minLength": 1}
+          }
+        },
+        "converted_from": {"type": "string", "description": "the pickle file this Parquet copy was made from (GUI 0.4.2)"}
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "source": {"type": ["string", "null"], "description": "a key of sources"},
+        "created_at": {"$ref": "#/$defs/timestamp"},
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}},
+        "sample": {"$ref": "#/$defs/sample"},
+        "engine": {"$ref": "#/$defs/engine"}
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["id", "function"],
+      "description": "A Databroom Core pipeline v2 step (function, args, kwargs) with the GUI's own keys",
+      "properties": {
+        "id": {"type": "string"},
+        "enabled": {"type": "boolean"},
+        "function": {"type": "string", "minLength": 1},
+        "args": {"type": "array"},
+        "kwargs": {"type": "object"},
+        "source": {"type": "string", "description": "grid: an edit_cells step made in the table"}
+      }
+    },
+    "sample": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["rows", "take"],
+          "properties": {
+            "rows": {"type": "integer", "minimum": 1},
+            "take": {"enum": ["first", "last", "random"]},
+            "seed": {"type": "integer", "minimum": 0}
+          },
+          "if": {"properties": {"take": {"const": "random"}}},
+          "then": {"required": ["seed"]}
+        }
+      ]
+    },
+    "pipeline": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "path": {"$ref": "#/$defs/relative_path"},
+        "steps": {"type": "integer", "minimum": 0},
+        "updated_at": {"$ref": "#/$defs/timestamp"}
+      }
+    },
+    "script": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "path": {"$ref": "#/$defs/relative_path"},
+        "dataset": {"type": ["string", "null"]}
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": ["id", "alias", "path", "sha256"],
+      "properties": {
+        "id": {"type": "string"},
+        "alias": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+        "name": {"type": "string"},
+        "path": {"$ref": "#/$defs/relative_path"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "rows": {"type": "integer", "minimum": 0},
+        "columns": {"type": "integer", "minimum": 0},
+        "schema": {
+          "type": "array",
+          "items": {"type": "object", "required": ["name", "dtype"], "properties": {"name": {"type": "string"}, "dtype": {"type": "string"}}}
+        },
+        "origin": {
+          "type": "object",
+          "properties": {"dataset": {"type": "string"}, "name": {"type": "string"}, "state": {"type": "string"}}
+        },
+        "created_at": {"$ref": "#/$defs/timestamp"},
+        "updated_at": {"$ref": "#/$defs/timestamp"}
+      }
+    },
+    "operation": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "kind": {"enum": ["function", "macro"]},
+        "path": {"$ref": "#/$defs/relative_path"},
+        "updated_at": {"$ref": "#/$defs/timestamp"}
+      }
+    }
+  }
+}

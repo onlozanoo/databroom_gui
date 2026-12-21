@@ -36,6 +36,7 @@ dev = [
     "pytest>=7.0",
     "httpx>=0.27",
     "build>=1.0",
+    "jsonschema>=4.0",
 ]
 
 [project.scripts]
@@ -52,7 +53,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 # Compiled frontend (npm run build writes it here)
-databroom_gui = ["static/*", "static/**/*"]
+databroom_gui = ["static/*", "static/**/*", "projects/project.schema.json"]
 
 [tool.pytest.ini_options]
 minversion = "7.0"
