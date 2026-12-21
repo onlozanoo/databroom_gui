@@ -1,0 +1,173 @@
+{
+  "format": "databroom-project",
+  "version": 2,
+  "id": "b73c9d92-794c-4890-8e9f-c8ca2df3bb12",
+  "name": "project",
+  "created_at": "2026-12-21T19:38:32Z",
+  "updated_at": "2026-12-21T19:38:33Z",
+  "written_by": {
+    "databroom_gui": "0.4.0",
+    "databroom": "0.9.0"
+  },
+  "settings": {
+    "engine": "auto"
+  },
+  "sources": {
+    "orders": {
+      "path": "datasets/orders.csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    },
+    "clients": {
+      "path": "datasets/clients.csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    }
+  },
+  "datasets": [
+    {
+      "id": "ds_63e34e989075",
+      "name": "orders",
+      "source": "orders",
+      "created_at": "2026-12-21T19:38:32Z",
+      "steps": [
+        {
+          "id": "st_bf6a550e8ba1",
+          "enabled": true,
+          "function": "clean_columns",
+          "args": [],
+          "kwargs": {
+            "remove_empty": false
+          }
+        },
+        {
+          "id": "st_11c63a2d1e38",
+          "enabled": true,
+          "function": "filter_rows",
+          "args": [],
+          "kwargs": {
+            "where": "amount > 0"
+          }
+        },
+        {
+          "id": "st_58c1caad5030",
+          "enabled": true,
+          "function": "handle_missing",
+          "args": [],
+          "kwargs": {
+            "strategy": "value",
+            "columns": [
+              "qty"
+            ],
+            "value": 0
+          }
+        },
+        {
+          "id": "st_762ddb26ec3b",
+          "enabled": true,
+          "function": "derive",
+          "args": [],
+          "kwargs": {
+            "expressions": {
+              "total": "amount * qty"
+            }
+          }
+        },
+        {
+          "id": "st_b08a0bb99dfb",
+          "enabled": true,
+          "function": "transform_text",
+          "args": [],
+          "kwargs": {
+            "columns": [
+              "city"
+            ],
+            "steps": [
+              "strip",
+              "upper"
+            ]
+          }
+        },
+        {
+          "id": "st_f12a4b0f6ec2",
+          "enabled": true,
+          "function": "sort_rows",
+          "args": [],
+          "kwargs": {
+            "by": [
+              "total"
+            ],
+            "descending": true
+          }
+        },
+        {
+          "id": "st_cff28fcd3e25",
+          "enabled": false,
+          "function": "drop_columns",
+          "args": [],
+          "kwargs": {
+            "columns": [
+              "status"
+            ]
+          }
+        },
+        {
+          "id": "st_3f27cf3a308d",
+          "enabled": true,
+          "function": "join",
+          "args": [],
+          "kwargs": {
+            "other": "clients",
+            "on": [
+              "customer_id"
+            ],
+            "how": "left"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ds_b7ff7a4cedea",
+      "name": "clients",
+      "source": "clients",
+      "created_at": "2026-12-21T19:38:33Z",
+      "steps": []
+    }
+  ],
+  "pipelines": [],
+  "scripts": [],
+  "snapshots": [
+    {
+      "id": "sn_62e9ff52ca7d",
+      "alias": "clients",
+      "name": "clients",
+      "path": "snapshots/clients_2be5d3b5.parquet",
+      "sha256": "b253bafe3eee792ff26c85780c17baf690f0697fea7a87e9ae50331f461f0f02",
+      "rows": 4,
+      "columns": 2,
+      "schema": [
+        {
+          "name": "customer_id",
+          "dtype": "int64"
+        },
+        {
+          "name": "segment",
+          "dtype": "object"
+        }
+      ],
+      "origin": {
+        "dataset": "ds_b7ff7a4cedea",
+        "name": "clients",
+        "state": "ff8759d7bb721b50"
+      },
+      "created_at": "2026-12-21T19:38:33Z",
+      "updated_at": "2026-12-21T19:38:33Z"
+    }
+  ],
+  "ui": {
+    "active_dataset": "ds_b7ff7a4cedea",
+    "active_module": "data-cleaning"
+  }
+}

@@ -1,0 +1,16 @@
+{
+ "databroom": "0.9.0",
+ "databroom_gui": "0.4.0",
+ "pandas": "2.3.3",
+ "python": "3.11.1",
+ "features": [
+  "steps",
+  "disabled step",
+  "snapshot"
+ ],
+ "left_out": [],
+ "datasets": [
+  "orders",
+  "clients"
+ ]
+}

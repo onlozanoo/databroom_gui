@@ -1,0 +1,109 @@
+{
+  "format": "databroom-project",
+  "version": 1,
+  "id": "c9da0bc1-ef12-4133-8b83-33d382d0e247",
+  "name": "project",
+  "created_at": "2026-12-21T19:37:56Z",
+  "updated_at": "2026-12-21T19:37:56Z",
+  "written_by": {
+    "databroom_gui": "0.2.0",
+    "databroom": "0.7.1"
+  },
+  "settings": {
+    "engine": "auto"
+  },
+  "sources": {
+    "orders": {
+      "path": "datasets/orders.csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    }
+  },
+  "datasets": [
+    {
+      "id": "ds_3d775efc83fe",
+      "name": "orders",
+      "source": "orders",
+      "created_at": "2026-12-21T19:37:56Z",
+      "steps": [
+        {
+          "id": "st_def45fcc1539",
+          "enabled": true,
+          "function": "clean_columns",
+          "args": [],
+          "kwargs": {
+            "remove_empty": false
+          }
+        },
+        {
+          "id": "st_389bfc34a00c",
+          "enabled": true,
+          "function": "filter_rows",
+          "args": [],
+          "kwargs": {
+            "where": "amount > 0"
+          }
+        },
+        {
+          "id": "st_9b003d24b9e3",
+          "enabled": true,
+          "function": "handle_missing",
+          "args": [],
+          "kwargs": {
+            "strategy": "value",
+            "columns": [
+              "qty"
+            ],
+            "value": 0
+          }
+        },
+        {
+          "id": "st_ea491694e0e1",
+          "enabled": true,
+          "function": "derive",
+          "args": [],
+          "kwargs": {
+            "expressions": {
+              "total": "amount * qty"
+            }
+          }
+        },
+        {
+          "id": "st_1dc4d3e09f26",
+          "enabled": true,
+          "function": "transform_text",
+          "args": [],
+          "kwargs": {
+            "columns": [
+              "city"
+            ],
+            "steps": [
+              "strip",
+              "upper"
+            ]
+          }
+        },
+        {
+          "id": "st_e171c75af6aa",
+          "enabled": true,
+          "function": "sort_rows",
+          "args": [],
+          "kwargs": {
+            "by": [
+              "total"
+            ],
+            "descending": true
+          }
+        }
+      ]
+    }
+  ],
+  "pipelines": [],
+  "scripts": [],
+  "snapshots": [],
+  "ui": {
+    "active_dataset": "ds_3d775efc83fe",
+    "active_module": "data-cleaning"
+  }
+}

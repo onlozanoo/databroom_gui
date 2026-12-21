@@ -251,6 +251,10 @@ npm run typecheck                         # TypeScript
 npm test                                  # Vitest + Testing Library (backend simulado)
 ```
 
+`tests/test_old_projects.py` abre los proyectos que guardó cada versión publicada (`tests/fixtures/projects/`). Al
+publicar una versión, añade su tag a `TAGS` en `tools/project_fixtures.py` y genera sus proyectos con un entorno
+desechable: `python tools/project_fixtures.py --python <entorno>\Scripts\python.exe --tags databroom-gui-vX.Y.Z`.
+
 ## 6. Problemas frecuentes
 
 | Síntoma | Causa y solución |
