@@ -223,6 +223,11 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     `datasets/prueba.parquet`.
 28. Motor (0.4.2): en **Ajustes → Motor al importar** elige *Polars*. Al importar un archivo ya sale elegido; la barra de
     estado dice *Motor: Polars*. Importa el mismo archivo con *pandas*: cada dataset conserva el suyo al reabrir.
+29. Opciones de lectura (0.4.3): importa un CSV separado por `;` dejando el separador automático (sale una sola
+    columna) y añade un paso que use una columna. **Importar → Opciones de lectura…** abre el formulario con los valores
+    actuales; elige *Punto y coma (;)*: la vista previa cambia. **Aplicar**: el paso se conserva y ahora funciona.
+    **Deshacer** vuelve a la lectura anterior y **Rehacer** a la nueva. Con *Nuevo dataset desde aquí* y otra
+    codificación en el segundo, el primero no cambia.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.

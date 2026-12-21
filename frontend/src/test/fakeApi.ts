@@ -227,7 +227,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
-      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      let body = init?.body ? JSON.parse(String(init.body)) : null;
       const [path, query] = input.split("?");
       state.calls.push({ method, url: input, body });
       if (method !== "GET" && (init?.headers as Record<string, string>)?.["X-Databroom-Client"] !== "1") {
@@ -238,7 +238,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/source-rows|\/sample|\/process-all|\/retry|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/source-rows|\/source|\/sample|\/process-all|\/retry|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview", "count-rows"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -275,6 +275,23 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           state.previews[id] = { ...state.previews[id], total_rows: body.rows || 5_000_000 };
           state.project = { ...state.project!, dirty: true, samples };
           return json(state.project);
+        }
+        if (route === "PUT /source") {
+          // like the backend: the source's read options, rows and engine change; the steps are kept (undoable)
+          const read = { ...(body.sep ? { sep: body.sep } : {}), ...(body.encoding ? { encoding: body.encoding } : {}),
+                         ...(body.sheet ? { sheet_name: body.sheet } : {}) };
+          manifest.sources[dataset.source!] = { ...manifest.sources[dataset.source!], read_options: read };
+          if (body.engine && body.engine !== "auto") dataset.engine = body.engine;
+          else delete dataset.engine;
+          const { [id]: _, ...others } = state.project!.samples ?? {};
+          const sample = body.sample?.rows ? body.sample : null;
+          if (sample) dataset.sample = sample;
+          else delete dataset.sample;
+          state.project = { ...state.project!,
+            samples: sample ? { ...others, [id]: { ...sample, editable: sample.take === "first", full: null } } : others };
+          state.previews[id] = { ...state.previews[id], total_rows: sample?.rows || 12480 };
+          remember(id, dataset.steps);
+          return changed();
         }
         if (route === "POST /retry") {
           state.issues[id] = null;
@@ -729,6 +746,11 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           return json(params.get("files") === "true" ? found : { ...found, files: [] });
         }
         case "POST /api/datasets/import-preview": {
+          if (body.dataset_id) {
+            const found = manifest?.datasets.find((item) => item.id === body.dataset_id);
+            if (!found) return fail("dataset_not_found", 404);
+            body = { ...body, path: manifest!.sources[found.source!].path }; // the call recorded stays as sent
+          }
           // ventas.csv is separated by ";" (Core uses "," for .csv unless told); libro.xlsx has two sheets
           if (String(body.path).includes("malo")) {
             return json({ detail: { code: "load_failed", message: "Error tokenizing data", path: body.path } }, 422);
@@ -759,6 +781,11 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           });
         }
         case "POST /api/datasets/count-rows":
+          if (body.dataset_id) {
+            const found = manifest?.datasets.find((item) => item.id === body.dataset_id);
+            if (!found) return fail("dataset_not_found", 404);
+            body = { ...body, path: manifest!.sources[found.source!].path }; // the call recorded stays as sent
+          }
           if (String(body.path).endsWith(".pkl") && !body.trusted) return fail("untrusted_pickle", 409);
           await state.counting;
           return json(state.rowCounts[`${body.path}|${body.sheet}`] ?? state.rowCounts[body.path] ?? { rows: 12480, sample_rows: null });

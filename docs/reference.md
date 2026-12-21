@@ -67,8 +67,14 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   sheets (default: first). The options are stored in the manifest (`read_options`) and replayed on reopening.
 - **Engine:** automatic (Core chooses: polars from 50 MB on), pandas or polars, chosen when importing and kept in the
   dataset (`engine`, only when it is not the one of the project's `settings`, which is automatic). A dataset made from
-  another one keeps its engine. The choice offered first is a preference of this computer (*Settings*); to change the
-  engine of a dataset, import its file again.
+  another one keeps its engine. The choice offered first is a preference of this computer (*Settings*).
+- **Read options (0.4.3):** *Import → Read options…* reads a dataset's source in another way: separator, encoding,
+  sheet, rows to work on and engine, in the import form with its preview, starting from the current values. The steps
+  are kept and run again on the data read; one that fails now is kept and marked (like a change in the history). It is
+  undoable (Undo / Redo, this app session). A source that other datasets also read (for example one made with *New
+  dataset from here*) is not changed: the dataset gets a source entry of its own for the same file. Snapshots made from
+  the dataset show that they are out of date. When the file cannot be read that way nothing changes. The old Streamlit
+  GUI dropped the steps when the import was set again.
 - **Pickle files** can run code when they are read (user decision 2026-12-20). The dialog reads nothing until the user
   ticks *I trust this file*; then the file is opened once, in the same kind of process as the user's functions (its
   time limit and *Cancel* apply), and its table is kept as a temporary Parquet file that the preview, the row count and

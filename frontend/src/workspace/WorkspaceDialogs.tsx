@@ -7,13 +7,15 @@ import { ImportDialog } from "./ImportDialog";
 import { CreateMacroDialog, EditMacroDialog } from "./MacroDialog";
 import { ImportFunctionDialog, OwnConfirmDialog, UpdateStepsDialog } from "./OwnDialogs";
 import { ApplyPipelineDialog, SavePipelineDialog } from "./PipelineDialogs";
+import { ReadOptionsDialog } from "./ReadOptionsDialog";
 import { SampleDialog } from "./SampleDialog";
 import buttons from "../ui/buttons.module.css";
 import { Dialog } from "../ui/Dialog";
 import forms from "../ui/forms.module.css";
 import { useWorkspaceDialogs } from "./store";
 
-/** Workspace dialogs (import, remove, pipelines, export, rows to work on, own operations), rendered once by the shell. */
+/** Workspace dialogs (import, read options, remove, pipelines, export, rows to work on, own operations), rendered once
+ *  by the shell. */
 export function WorkspaceDialogs() {
   const { dialog, show } = useWorkspaceDialogs();
   const close = () => show(null);
@@ -25,6 +27,7 @@ export function WorkspaceDialogs() {
   }
   if (dialog?.kind === "exportData") return <ExportDataDialog datasetId={dialog.datasetId} at={dialog.at} onClose={close} />;
   if (dialog?.kind === "sample") return <SampleDialog datasetId={dialog.datasetId} onClose={close} />;
+  if (dialog?.kind === "readOptions") return <ReadOptionsDialog datasetId={dialog.datasetId} onClose={close} />;
   if (dialog?.kind === "importFunction") return <ImportFunctionDialog onClose={close} />;
   if (dialog?.kind === "updateSteps") return <UpdateStepsDialog name={dialog.name} onClose={close} />;
   if (dialog?.kind === "ownConfirm") {

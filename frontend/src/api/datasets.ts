@@ -221,6 +221,9 @@ export function useStopStepPreview(datasetId: string) {
   };
 }
 
+/** A file read by the import dialog: a file to import, or the source of a dataset (to read it in another way). */
+export type ReadTarget = { path: string } | { dataset_id: string };
+
 /** Read options chosen in the import dialog (omitted = Core's default). */
 export interface ImportOptions {
   sep?: string;
@@ -264,12 +267,12 @@ export interface ImportPreview {
 }
 
 /**
- * The first rows of ``path`` read by Core with ``options`` (nothing is imported). Requested once the
+ * The first rows of ``target`` read by Core with ``options`` (nothing is imported). Requested once the
  * options settle; an answer for older options is never shown (its request is aborted) and the previous
  * one stays visible, with ``isPlaceholderData`` set, while the next loads. ``options`` null = not valid yet.
  */
-export function useImportPreview(path: string | null, options: ImportOptions | null) {
-  const wanted = path && options ? JSON.stringify({ path, ...options }) : null;
+export function useImportPreview(target: ReadTarget | null, options: ImportOptions | null) {
+  const wanted = target && options ? JSON.stringify({ ...target, ...options }) : null;
   const settled = useSettled(wanted, IMPORT_PREVIEW_DELAY_MS);
   const query = useQuery({
     queryKey: [...datasetsKey, "import-preview", settled] as const,
@@ -285,6 +288,35 @@ export function useImportPreview(path: string | null, options: ImportOptions | n
 
 export const useImportDataset = () =>
   useProjectMutation((v: ImportVariables) => sendJson<ProjectState>("POST", "/datasets/import", v));
+
+export interface ReadVariables extends ImportOptions {
+  datasetId: string;
+  /** Rows to work on (``rows`` 0 = all). */
+  sample: { rows: number; take: SampleTake; seed?: number };
+  engine: EngineChoice;
+}
+
+/** What a dataset's source tells once it is read in another way: its rows and its tables. */
+function invalidateSource(queryClient: ReturnType<typeof useQueryClient>, datasetId: string) {
+  void queryClient.invalidateQueries({ queryKey: [...datasetsKey, datasetId, "source-rows"] });
+  return queryClient.invalidateQueries({ queryKey: previewKey(datasetId) });
+}
+
+/** Read a dataset's source with other options, rows or engine; its steps are kept and run again (undoable). */
+export function useSetRead() {
+  const queryClient = useQueryClient();
+  const mutation = useProjectMutation(({ datasetId, ...read }: ReadVariables) =>
+    sendJson<ProjectState>("PUT", `/datasets/${encodeURIComponent(datasetId)}/source`, read),
+  );
+  return {
+    ...mutation,
+    run: async (variables: ReadVariables) => {
+      const state = await mutation.mutateAsync(variables);
+      await invalidateSource(queryClient, variables.datasetId);
+      return state;
+    },
+  };
+}
 
 export const useSelectDataset = () =>
   useProjectMutation((datasetId: string) =>
@@ -376,7 +408,7 @@ function useHistoryAction(action: "undo" | "redo") {
     ...mutation,
     run: async (datasetId: string) => {
       const state = await mutation.mutateAsync(datasetId);
-      await queryClient.invalidateQueries({ queryKey: previewKey(datasetId) });
+      await invalidateSource(queryClient, datasetId); // the change undone may be how its source is read
       return state;
     },
   };

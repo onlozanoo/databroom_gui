@@ -164,6 +164,10 @@ CSV, TXT, TSV, Excel, JSON, Parquet and pickle. The dialog shows the first 50 ro
 - **Engine**: automatic (pandas, or polars when the file is 50 MB or larger), pandas or polars. Each dataset keeps its own;
   the one selected first is a preference in **Settings**.
 
+To read an imported dataset in another way, use **Import → Read options…**: the same options and preview, starting from
+how it is read now. Its steps are kept and run again on the data read; a step that fails is kept and marked, and
+**Undo** puts the earlier way back.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/import-dark.png">

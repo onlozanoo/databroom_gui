@@ -280,6 +280,15 @@ const en: Messages = {
     copyHint: "A copy is kept in the project's datasets/ folder.",
     linkHint: "Otherwise the project uses the file where it is now.",
   },
+  readOptions: {
+    menu: "Read options…",
+    title: "Read options of “{{dataset}}”",
+    intro: "How {{file}} is read: separator, encoding, sheet, rows and engine. The preview shows the file read this way.",
+    steps_one: "Its step is kept and runs again on the data read. If it fails, it is kept and marked. Undo puts the earlier way back.",
+    steps_other: "Its {{count}} steps are kept and run again on the data read. A step that fails is kept and marked. Undo puts the earlier way back.",
+    apply: "Apply",
+    applying: "Reading the file…",
+  },
   sample: {
     legend: "Rows to work on",
     slider: "Number of rows (slider)",

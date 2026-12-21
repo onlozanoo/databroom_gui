@@ -300,6 +300,13 @@ export function DataCleaningModule() {
                 >
                   {t("sample.menu")}
                 </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={styles.menuItem}
+                  disabled={!ready || viewing || blocked || !dataset.source}
+                  onSelect={() => show({ kind: "readOptions", datasetId: dataset.id })}
+                >
+                  {t("readOptions.menu")}
+                </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>

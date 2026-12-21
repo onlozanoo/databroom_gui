@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { ApiError, getJson, sendJson } from "./client";
-import { historyRevision, previewKey, useSettled, type ImportOptions } from "./datasets";
+import { historyRevision, previewKey, useSettled, type ImportOptions, type ReadTarget } from "./datasets";
 import { datasetsKey, projectKey, useProject } from "./projects";
 import type { DatasetEntry, ProjectState, RowCount, SampleStatus, SampleTake } from "./types";
 
@@ -14,16 +14,18 @@ export function useSample(dataset: DatasetEntry | null | undefined): SampleStatu
   return (dataset && project.data?.samples?.[dataset.id]) || null;
 }
 
-/** Rows of a file before importing it. ``options`` null = not valid yet; ``settling`` = about to count again. */
-export function useCountRows(path: string | null, options: ImportOptions | null) {
-  const wanted = path && options ? JSON.stringify({ path, ...options }) : null;
+/** Rows of a file before importing it (or of a dataset's source read in another way). ``options`` null = not valid
+ *  yet; ``settling`` = about to count again. */
+export function useCountRows(target: ReadTarget | null, options: ImportOptions | null) {
+  const file = target ? JSON.stringify(target) : null;
+  const wanted = target && options ? JSON.stringify({ ...target, ...options }) : null;
   const settled = useSettled(wanted, COUNT_DELAY_MS);
   const query = useQuery({
-    queryKey: [...datasetsKey, "count-rows", path, settled] as const,
+    queryKey: [...datasetsKey, "count-rows", file, settled] as const,
     queryFn: ({ signal }) => sendJson<RowCount>("POST", "/datasets/count-rows", JSON.parse(settled!), signal),
     enabled: settled !== null && settled === wanted,
     // with other options of the same file, its last count stays while the new one arrives
-    placeholderData: (previous, query) => (query?.queryKey[2] === path ? previous : undefined),
+    placeholderData: (previous, query) => (query?.queryKey[2] === file ? previous : undefined),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,

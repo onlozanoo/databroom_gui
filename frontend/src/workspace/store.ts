@@ -23,6 +23,8 @@ export type WorkspaceDialog =
   | { kind: "exportData"; datasetId: string; at: number | null }
   /** Choose the rows of its file a dataset works on. */
   | { kind: "sample"; datasetId: string }
+  /** Read a dataset's source in another way: options, rows and engine. */
+  | { kind: "readOptions"; datasetId: string }
   /** Copy a file with a function or a macro to the project or the library. */
   | { kind: "importFunction" }
   /** Choose which steps take the current version of an operation of the project. */

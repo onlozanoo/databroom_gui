@@ -64,9 +64,10 @@ class ProjectSession(OperationsMixin):
         self._frames: Dict[str, Any] = {}
         # dataset id -> the first failing step ({"index", "function", "message"}) or None; known once built
         self._issues: Dict[str, Optional[Dict[str, Any]]] = {}
-        # Earlier step lists per dataset id, to undo / redo any history change (this app session only)
-        self._undo: Dict[str, List[List[Dict[str, Any]]]] = {}
-        self._redo: Dict[str, List[List[Dict[str, Any]]]] = {}
+        # Earlier step lists per dataset id, to undo / redo any history change (this app session only), and
+        # ``{"read": setup}`` entries: how the dataset read its source before a change of that (see _read_setup)
+        self._undo: Dict[str, List[Any]] = {}
+        self._redo: Dict[str, List[Any]] = {}
         # The one earlier state being viewed: (dataset id, steps that give it, frame)
         self._view: Optional[Tuple[str, str, Any]] = None
         # The one pipeline result shown in the Code module: (what it was built from, frame, issue, its datasets)
@@ -408,12 +409,21 @@ class ProjectSession(OperationsMixin):
             raise ProjectError("unsupported_file", "This file type cannot be imported", str(file))
         return file, file_type
 
-    def preview_import(self, path: str, sep: Optional[str] = None, sheet: Optional[str] = None,
+    def _read_target(self, path: Optional[str], dataset_id: Optional[str]) -> Tuple[Path, str]:
+        """The file to read and its Core file type: ``path``, a file to import, or the source of a dataset."""
+        if dataset_id is None:
+            return self._importable(path or "")
+        with self._lock:
+            file, file_type, _ = self._source_file(ds.find(self._require(), dataset_id))
+        return file, file_type
+
+    def preview_import(self, path: Optional[str], sep: Optional[str] = None, sheet: Optional[str] = None,
                        encoding: Optional[str] = None, limit: int = 50, trusted: bool = False,
-                       cancellation: Optional[Cancellation] = None) -> Dict[str, Any]:
+                       cancellation: Optional[Cancellation] = None, dataset_id: Optional[str] = None) -> Dict[str, Any]:
         """The first ``limit`` rows of a file read with the given options; nothing is added. A pickle file has to be
-        ``trusted``; ``as_text`` lists its columns that are text once imported."""
-        file, file_type = self._importable(path)
+        ``trusted``; ``as_text`` lists its columns that are text once imported. With ``dataset_id``, of the source of
+        that dataset (to read it in another way)."""
+        file, file_type = self._read_target(path, dataset_id)
         options = ds.read_options(file_type, sep, sheet, encoding)
         pickled: Dict[str, Any] = {}
         table, table_type = file, file_type
@@ -496,12 +506,13 @@ class ProjectSession(OperationsMixin):
         rows = self._row_counts[key]
         return {"rows": rows, "sample_rows": SAMPLE_ROWS if rows is not None and rows > SAMPLE_THRESHOLD else None}
 
-    def count_rows(self, path: str, sep: Optional[str] = None, sheet: Optional[str] = None,
+    def count_rows(self, path: Optional[str], sep: Optional[str] = None, sheet: Optional[str] = None,
                    encoding: Optional[str] = None, trusted: bool = False,
-                   cancellation: Optional[Cancellation] = None) -> Dict[str, Optional[int]]:
+                   cancellation: Optional[Cancellation] = None,
+                   dataset_id: Optional[str] = None) -> Dict[str, Optional[int]]:
         """Rows of a file before importing it and the sample suggested. It may go through the whole file: the
-        lock is not held. A pickle file has to be ``trusted``."""
-        file, file_type = self._importable(path)
+        lock is not held. A pickle file has to be ``trusted``. With ``dataset_id``, of the source of that dataset."""
+        file, file_type = self._read_target(path, dataset_id)
         options = ds.read_options(file_type, sep, sheet, encoding)
         if file_type == core_adapter.PICKLE:
             file, file_type = self._pickle.table(file, trusted, cancellation)[0], "parquet"
@@ -596,6 +607,84 @@ class ProjectSession(OperationsMixin):
             self._pipeline_view = None
             self._limit_memory()
             self.dirty = True
+            return self.state()
+
+    # -- how a dataset reads its source: options, rows and engine ------------------------------
+    def _read_setup(self, dataset: Dict[str, Any]) -> Dict[str, Any]:
+        """How the dataset reads its source: the source's alias and entry, its sample and its own engine."""
+        alias = dataset.get("source")
+        return {"source": alias, "entry": copy.deepcopy(self.manifest["sources"].get(alias)),
+                "sample": copy.deepcopy(dataset.get("sample")), "engine": dataset.get("engine")}
+
+    def _apply_read(self, dataset: Dict[str, Any], setup: Dict[str, Any]) -> None:
+        """Make ``setup`` (as :meth:`_read_setup` gives it) the way the dataset reads its source and run its steps
+        on the data read: a step that fails is kept and marked. A source that other datasets also read in another
+        way is not changed: the dataset gets a source of its own. When the file cannot be read that way, or a
+        function of the user is stopped, nothing changes."""
+        manifest = self.manifest
+        sources = manifest["sources"]
+        dataset_id, old_alias, alias = dataset["id"], dataset.get("source"), setup["source"]
+        shared = any(other is not dataset and other.get("source") == alias for other in manifest["datasets"])
+        if alias in sources and sources[alias] != setup["entry"] and shared:
+            alias = ds.unique_alias(manifest, dataset["name"])
+        kept_sources = dict(sources)
+        kept = {key: dataset[key] for key in ("source", "sample", "engine") if key in dataset}
+        sources[alias] = copy.deepcopy(setup["entry"])
+        dataset["source"] = alias
+        for key in ("sample", "engine"):
+            if setup[key] is None:
+                dataset.pop(key, None)
+            else:
+                dataset[key] = copy.deepcopy(setup[key])
+        try:
+            frame, issue = self._build(dataset, None)
+            if dataset.get("sample"):
+                file, _, options = self._source_file(dataset)
+                if self._has_every_row(frame, dataset["sample"], file, options):
+                    dataset.pop("sample")
+        except BaseException:
+            sources.clear()
+            sources.update(kept_sources)
+            for key in ("source", "sample", "engine"):
+                dataset.pop(key, None)
+            dataset.update(kept)
+            raise
+        if old_alias and old_alias != alias and not any(other.get("source") == old_alias
+                                                        for other in manifest["datasets"]):
+            sources.pop(old_alias, None)
+        self._frames[dataset_id] = frame
+        self._issues[dataset_id] = issue
+        self._full_runs.pop(dataset_id, None)
+        if self._view is not None and self._view[0] == dataset_id:
+            self._view = None
+        self._pipeline_view = None
+        self._limit_memory()
+        self.dirty = True
+
+    def set_read(self, dataset_id: str, sep: Optional[str] = None, sheet: Optional[str] = None,
+                 encoding: Optional[str] = None, sample: Optional[Dict[str, Any]] = None,
+                 engine: Optional[str] = None) -> Dict[str, Any]:
+        """Read the dataset's source in another way: other options (``sep``, ``encoding``, ``sheet``), other rows
+        (``sample``: ``{"rows", "take", "seed"}``, ``rows`` 0 or no sample = all) or another engine (``None``: the
+        project's). Its steps are kept and run on the data read; one that fails now is kept and marked. It can be
+        undone."""
+        with self._lock:
+            manifest = self._require()
+            dataset = ds.find(manifest, dataset_id)
+            _, file_type, _ = self._source_file(dataset)
+            before = self._read_setup(dataset)
+            entry = dict(before["entry"], read_options=ds.read_options(file_type, sep, sheet, encoding))
+            rows = (sample or {}).get("rows")
+            chosen = ds.new_sample(rows, sample["take"], sample.get("seed")) if rows else None
+            wanted = {"source": before["source"], "entry": entry, "sample": chosen,
+                      "engine": engine if engine and engine != self._engine() else None}
+            if wanted == before:
+                return self.state()
+            self._apply_read(dataset, wanted)
+            stack = self._undo.setdefault(dataset_id, [])
+            stack.append({"read": before})
+            del stack[:-MAX_UNDO]
+            self._redo.pop(dataset_id, None)
             return self.state()
 
     # -- every row of a sampled dataset: exports, code, inputs of other datasets ----------------
@@ -1444,6 +1533,12 @@ class ProjectSession(OperationsMixin):
             dataset = ds.find(self._require(), dataset_id)
             current = dataset["steps"]
             stack = self._undo.get(dataset_id) or []
+            if stack and isinstance(stack[-1], dict):  # a change of how the source is read
+                setup = self._read_setup(dataset)
+                self._apply_read(dataset, stack[-1]["read"])
+                stack.pop()
+                self._redo.setdefault(dataset_id, []).append({"read": setup})
+                return self.state()
             if stack:
                 previous = stack[-1]
             elif current:
@@ -1463,6 +1558,12 @@ class ProjectSession(OperationsMixin):
             stack = self._redo.get(dataset_id) or []
             if not stack:
                 raise ProjectError("nothing_to_redo", "The dataset has no undone change", status_code=409)
+            if isinstance(stack[-1], dict):  # a change of how the source is read
+                setup = self._read_setup(dataset)
+                self._apply_read(dataset, stack[-1]["read"])
+                stack.pop()
+                self._undo.setdefault(dataset_id, []).append({"read": setup})
+                return self.state()
             current = dataset["steps"]
             following = stack[-1]
             self._change(dataset, following, core_adapter.first_difference(current, following), remember=False)

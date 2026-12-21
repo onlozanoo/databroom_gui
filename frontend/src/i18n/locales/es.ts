@@ -278,6 +278,15 @@ const es = {
     copyHint: "Se guarda una copia en la carpeta datasets/ del proyecto.",
     linkHint: "Si no, el proyecto usa el archivo en su ubicación actual.",
   },
+  readOptions: {
+    menu: "Opciones de lectura…",
+    title: "Opciones de lectura de «{{dataset}}»",
+    intro: "Cómo se lee {{file}}: separador, codificación, hoja, filas y motor. La vista previa muestra el archivo leído así.",
+    steps_one: "Su paso se conserva y se vuelve a ejecutar con los datos leídos. Si falla, se conserva y se marca. Deshacer vuelve a la lectura anterior.",
+    steps_other: "Sus {{count}} pasos se conservan y se vuelven a ejecutar con los datos leídos. Un paso que falle se conserva y se marca. Deshacer vuelve a la lectura anterior.",
+    apply: "Aplicar",
+    applying: "Leyendo el archivo…",
+  },
   sample: {
     legend: "Filas para trabajar",
     slider: "Número de filas (control deslizante)",
