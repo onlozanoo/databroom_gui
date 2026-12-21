@@ -1,3 +1,4 @@
+import { expectAccessible } from "./a11y";
 import { expect, test } from "./fixtures";
 import { applyStep, dataFile, expectRows, importFile, step, toolbar, workspace } from "./steps";
 import { pattern } from "./texts";
@@ -27,6 +28,7 @@ test("own operations: a macro of steps and a function written in Code, applied t
   await workspace(page, t).getByRole("button", { name: t("own.macro.create") }).click();
   const create = page.getByRole("dialog", { name: t("own.macro.createTitle") });
   await create.getByRole("textbox", { name: t("own.macro.name"), exact: true }).fill("Limpiar ventas");
+  await expectAccessible(page, "the macro dialog");
   await create.getByRole("button", { name: t("own.macro.submit") }).click();
   await expect(create).toBeHidden();
   const mine = workspace(page, t).getByRole("list", { name: t("own.group_project") });
@@ -44,6 +46,7 @@ test("own operations: a macro of steps and a function written in Code, applied t
   // tried on the dataset as its steps leave it
   await expect(page.getByRole("status").filter({ hasText: pattern(t, "own.tryWorked", ["elapsed"], { rows: 6, columns: 3 }) })).toBeVisible();
   await expect(page.getByRole("region", { name: t("own.tryTable") }).getByRole("cell", { name: "142.8" })).toBeVisible();
+  await expectAccessible(page, "an operation in the Code editor, tried");
   await page.getByRole("button", { name: t("own.saveToProject") }).click();
   await expect(page.getByText(pattern(t, "own.savedIn", ["path"]))).toBeVisible();
   await expect(mine.getByRole("button", { name: t("own.openNamed", { name: "Con IVA" }) })).toBeVisible();
@@ -63,6 +66,7 @@ test("own operations: a macro of steps and a function written in Code, applied t
   await expectRows(page, t, 6);
   const iva = await choose("Con IVA");
   await iva.getByLabel("columna").selectOption("monto");
+  await expectAccessible(page, "the form of an own operation");
   await applyStep(page, t, iva, 2, "Con IVA");
   await expect(step(page, t, 1, "Limpiar ventas")).toBeVisible();
 

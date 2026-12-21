@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { expectAccessible } from "./a11y";
 import { expect, newProject, test } from "./fixtures";
 import { dataFile, workspace } from "./steps";
 import { pattern } from "./texts";
@@ -33,6 +34,7 @@ test("Code: the steps' code in several languages, a notebook, and a saved script
   const language = page.getByLabel(t("code.language"));
   await expectCode("python", "from databroom import", "drop_duplicates", "monto > 100"); // the Databroom API first
   await expect(page.getByText(t("code.copied"))).toBeVisible();
+  await expectAccessible(page, "the Code module");
   await language.selectOption("r");
   await expectCode("r", "library(tidyverse)", "monto > 100");
   await language.selectOption("pandas");
@@ -42,6 +44,7 @@ test("Code: the steps' code in several languages, a notebook, and a saved script
   await page.getByRole("button", { name: t("code.exportNotebook") }).click();
   const notebook = page.getByRole("dialog", { name: t("code.notebookTitle") });
   await notebook.getByRole("textbox", { name: t("code.name") }).fill("ventas_limpias");
+  await expectAccessible(page, "the notebook dialog");
   await notebook.getByRole("button", { name: t("code.export"), exact: true }).click();
   await expect(notebook.getByRole("status")).toHaveText(t("code.notebookSaved"));
   await notebook.getByRole("button", { name: t("common.close") }).first().click();
@@ -59,8 +62,10 @@ test("Code: the steps' code in several languages, a notebook, and a saved script
   await page.getByRole("button", { name: t("runs.run"), exact: true }).click();
   const trust = page.getByRole("dialog", { name: t("runs.trustTitle", { name: "limpiar" }) });
   await trust.getByRole("checkbox", { name: t("runs.trustCheck") }).check();
+  await expectAccessible(page, "the run confirmation");
   await trust.getByRole("button", { name: t("runs.run"), exact: true }).click();
   await expect(page.getByText(pattern(t, "runs.status_succeeded", ["elapsed"]))).toBeVisible({ timeout: 60_000 });
   // 12 rows, one repeated, 6 above 100
   await expect(page.getByRole("log", { name: t("runs.outputOf", { name: "limpiar" }) })).toContainText("Final shape: (6, 3)");
+  await expectAccessible(page, "a script and its console");
 });

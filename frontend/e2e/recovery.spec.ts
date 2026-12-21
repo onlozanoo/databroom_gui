@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { expectAccessible } from "./a11y";
 import { expect, test } from "./fixtures";
 import { applyStep, dataFile, expectRows, openOperation, step } from "./steps";
 import { pattern } from "./texts";
@@ -27,6 +28,7 @@ test("recovery: the unsaved changes of a server that died come back", async ({ p
   await page.goto("/");
   const unsaved = page.getByRole("region", { name: t("recovery.heading") });
   await expect(unsaved).toContainText(name);
+  await expectAccessible(page, "Home with unsaved changes");
   await unsaved.getByRole("button", { name: t("recovery.recoverNamed", { name }) }).click();
   await page.getByRole("dialog", { name: t("modulePicker.title") }).getByRole("button", { name: t("modulePicker.open") }).click();
   await expect(step(page, t, 1, duplicates)).toBeVisible();

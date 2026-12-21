@@ -262,11 +262,17 @@ desechable: `python tools/project_fixtures.py --python <entorno>\Scripts\python.
 La primera vez hay que descargar el navegador; basta el de sin ventana: `npx playwright install --only-shell chromium`
 (en Linux, con `--with-deps`).
 
-- **Seis recorridos** (`frontend/e2e/*.spec.ts`): proyecto nuevo con CSV, hoja de Excel y pickle, pasos, deshacer,
+- **Siete recorridos** (`frontend/e2e/*.spec.ts`): proyecto nuevo con CSV, hoja de Excel y pickle, pasos, deshacer,
   rehacer, guardar y reabrir; opciones de lectura y el aviso de Polars con su copia Parquet; el módulo Código (código
   en varios lenguajes, notebook y un script guardado que se ejecuta); una macro y una función propia escrita en
   Código; recuperar los cambios de un servidor que se cerró de golpe; un archivo de 1,2 millones de filas con una
-  muestra, Procesar todo y la exportación completa.
+  muestra, Procesar todo y la exportación completa; y uno **solo con teclado** (crear el proyecto, importar, aplicar
+  un paso y guardar con Ctrl+S), que además exige que cada elemento por el que pasa el foco lo muestre.
+- **Accesibilidad** (criterios de `DESIGN_GUIDE.md` §9): en cada pantalla de los recorridos, axe revisa las reglas
+  WCAG 2.1 A y AA (`e2e/a11y.ts`) y comprueba que nada es más ancho que la ventana, de 1280 px. El contraste de los
+  tokens de los dos temas (texto 4.5:1; controles y foco 3:1, también sobre la selección de la tabla) lo comprueba
+  `src/theme/contrast.test.ts` con Vitest, que además impide atenuar texto con `opacity` (solo en controles
+  deshabilitados): para atenuar texto se usa `--muted`.
 - **En los dos idiomas y los dos temas**: cada recorrido corre cuatro veces (`en-light`, `en-dark`, `es-light`,
   `es-dark`), con el idioma y el esquema de color del navegador. Los textos salen de `src/i18n/locales`, así que
   las pruebas leen lo mismo que el usuario.
@@ -279,7 +285,7 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   (tras `npm run e2e`, que compila). Si uno falla, `frontend/e2e/.results` guarda la captura y la traza
   (`npx playwright show-trace <traza.zip>`).
 
-Con 3 workers los 24 recorridos tardan alrededor de un minuto.
+Con 3 workers los 28 recorridos tardan entre 1 y 1,5 minutos.
 
 ## 6. Problemas frecuentes
 

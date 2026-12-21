@@ -1,3 +1,4 @@
+import { expectAccessible } from "./a11y";
 import { expect, newProject, test } from "./fixtures";
 import {
   applyStep,
@@ -37,6 +38,7 @@ test("read options keep the steps, and Polars' notice keeps a Parquet copy", asy
   const preview = options.getByRole("region", { name: t("import.previewTable") });
   await expect(preview.getByRole("columnheader", { name: "ciudad" })).toBeVisible();
   await expect(preview.getByText("Medellín")).toBeVisible(); // latin-1, read as such
+  await expectAccessible(page, "the read options dialog");
   await options.getByRole("button", { name: t("readOptions.apply") }).click();
   await expect(options).toBeHidden();
   await expectColumns(page, t, 3);
@@ -56,6 +58,7 @@ test("read options keep the steps, and Polars' notice keeps a Parquet copy", asy
   await importIt(page, t, codes, "codigos");
   const notice = page.getByRole("region", { name: t("fallback.notice") });
   await expect(notice).toContainText(t("fallback.title"));
+  await expectAccessible(page, "Polars' notice");
   await notice.getByRole("button", { name: t("fallback.save") }).click();
   await expect(notice).toBeHidden();
   await expectRows(page, t, 13000);

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { expectAccessible } from "./a11y";
 import { expect, test } from "./fixtures";
 import { chooseFile, expectRows, importIt, statusBar, toolbar } from "./steps";
 import { number, pattern } from "./texts";
@@ -20,6 +21,7 @@ test("a large file: a sample to work on, Process all, and an export with every r
   await expect(rows.getByText(t("sample.total", { total: number(t, ROWS) }))).toBeVisible();
   await expect(rows.getByRole("textbox", { name: t("sample.box") })).toHaveValue(/^100[,.\s]?000$/);
   await expect(rows.getByRole("radio", { name: t("sample.take_first") })).toBeChecked();
+  await expectAccessible(page, "the rows to work on");
   await importIt(page, t, dialog, "grande");
   await expectRows(page, t, 100_000);
   await expect(statusBar(page, t)).toContainText(t("sample.title", { sample: t("sample.first", { rows: number(t, 100_000) }) }));
@@ -37,6 +39,7 @@ test("a large file: a sample to work on, Process all, and an export with every r
     t("sample.fullDone", { source: number(t, ROWS), rows: number(t, 600_000), columns: number(t, 3) }),
     { timeout: 90_000 },
   );
+  await expectAccessible(page, "a sample processed whole");
 
   // exported whole, into the project folder
   await toolbar(page, t).getByRole("button", { name: t("modules.dataCleaning.menu_export") }).click();
@@ -50,6 +53,7 @@ test("a large file: a sample to work on, Process all, and an export with every r
   await expect(exporting.getByRole("status")).toHaveText(t("exportData.done", { rows: number(t, 600_000), columns: number(t, 3) }), {
     timeout: 90_000,
   });
+  await expectAccessible(page, "the export done");
   const lines = readFileSync(join(path, "grande_filtrado.csv"), "utf8").trimEnd().split(/\r?\n/);
   expect(lines.length).toBe(600_001); // with its header
   expect(lines[0]).toBe("id,grupo,valor");
