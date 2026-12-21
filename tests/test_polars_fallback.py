@@ -21,7 +21,8 @@ def error(response):
 
 @pytest.fixture
 def source(tmp_path):
-    """Numbers in ``code`` until row 12000 (polars guesses types from the first 10000), then a text: polars cannot read it directly, pandas can."""
+    """Numbers in ``code`` until row 12000 (polars guesses types from the first 10000), then a text: polars cannot
+    read it directly, pandas can."""
     path = tmp_path / "codes.csv"
     pd.DataFrame({"id": range(ROWS), "code": [str(i % 7) if i < 12000 else "n/d" for i in range(ROWS)],
                   "amount": [(i * 37) % 101 for i in range(ROWS)]}).to_csv(path, index=False)
@@ -59,7 +60,8 @@ def table(api, dataset_id):
 def test_the_notice_and_the_parquet_copy(api, project, source):
     dataset_id, state = import_file(api, source, engine="polars")
     assert "n/d" in state["fallbacks"][dataset_id]["reason"]
-    ok(api.post(f"/api/datasets/{dataset_id}/steps", json={"function": "filter_rows", "kwargs": {"where": "amount > 50"}}))
+    ok(api.post(f"/api/datasets/{dataset_id}/steps",
+                json={"function": "filter_rows", "kwargs": {"where": "amount > 50"}}))
     before = table(api, dataset_id)
 
     state = ok(api.post(f"/api/datasets/{dataset_id}/parquet-copy"))

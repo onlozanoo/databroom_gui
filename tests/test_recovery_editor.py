@@ -11,8 +11,8 @@ import pandas as pd
 import pytest
 
 from databroom_gui.projects import pickles, recovery
-from tests.test_recovery import (HEADERS, add_data, copy_of, failed, new_project, ok, recoverable, rows, saved_manifest,
-                                 start, step, steps_in)
+from tests.test_recovery import (add_data, copy_of, failed, new_project, ok, recoverable, rows, saved_manifest, start,
+                                 step, steps_in)
 
 SCRIPT = {"id": "sc_1", "name": "limpieza.py", "path": "scripts/limpieza.py", "language": "pandas",
           "code": "df = df.dropna()\n# more", "saved": "df = df.dropna()\n"}

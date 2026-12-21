@@ -82,7 +82,8 @@ def alive(pid: int) -> bool:
 
 
 def test_a_script_runs_only_once_trusted_and_its_output_is_kept(api, folder, tmp_path):
-    script_id = save(api, "hola", 'from pathlib import Path\nprint("hola, mundo")\nPath("salida.txt").write_text("ok")\n')
+    source = 'from pathlib import Path\nprint("hola, mundo")\nPath("salida.txt").write_text("ok")\n'
+    script_id = save(api, "hola", source)
     first = start(api, script_id)
     assert first.status_code == 409
     detail = first.json()["detail"]

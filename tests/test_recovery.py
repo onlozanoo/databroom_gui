@@ -201,7 +201,8 @@ def test_a_project_saved_afterwards_somewhere_else_is_said(tmp_path, source):
     mf.write(folder, dict(manifest, name="Renamed elsewhere"))
     with start(tmp_path) as api:
         assert [item["outdated"] for item in recoverable(api)] == [True]
-        assert api.post("/api/projects/open", json={"path": str(folder)}).json()["detail"]["details"]["outdated"] is True
+        refused = api.post("/api/projects/open", json={"path": str(folder)})
+        assert refused.json()["detail"]["details"]["outdated"] is True
 
 
 def test_a_copy_equal_to_the_project_is_not_offered(tmp_path, source):

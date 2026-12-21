@@ -25,8 +25,8 @@ def functions():
 
 def code(body, engine="pandas"):
     lines = "\n".join(f"    {line}" for line in body.split("\n"))
-    return f"import pandas as pd\nimport polars as pl\n\n\ndef f(df: {engine}.DataFrame) -> {engine}.DataFrame:\n{lines}\n" \
-        .replace("pandas.DataFrame", "pd.DataFrame").replace("polars.DataFrame", "pl.DataFrame")
+    source = f"import pandas as pd\nimport polars as pl\n\n\ndef f(df: {engine}.DataFrame) -> {engine}.DataFrame:\n"
+    return f"{source}{lines}\n".replace("pandas.DataFrame", "pd.DataFrame").replace("polars.DataFrame", "pl.DataFrame")
 
 
 def run(functions, body, table=None, engine="pandas", **params):
@@ -52,7 +52,8 @@ PANDAS_TYPES = pd.DataFrame({
     "madrid": pd.to_datetime(["2024-01-01", "2024-07-01"]).tz_localize("Europe/Madrid"),
     "delta": pd.to_timedelta(["1D", None]), "period": pd.period_range("2024-01", periods=2, freq="M"),
     "interval": pd.interval_range(0, 2), "sparse": pd.arrays.SparseArray([0, 1]),
-    "dates": [dt.date(2024, 1, 1), None], "times": [dt.time(1, 2), None], "moments": [pd.Timestamp("2024-01-01"), pd.NaT],
+    "dates": [dt.date(2024, 1, 1), None], "times": [dt.time(1, 2), None],
+    "moments": [pd.Timestamp("2024-01-01"), pd.NaT],
     "money": [decimal.Decimal("1.10"), None], "ids": [uuid.UUID(int=1), None], "bytes": [b"a", b"b"],
     "arrays": [np.array([1, 2]), np.array(["x"])], "scalars": [np.int32(1), np.float32(2)], "na": [pd.NA, 1],
 })
@@ -61,8 +62,9 @@ POLARS_TYPES = pl.DataFrame({
     "time": [dt.time(1, 2), None], "delta": [dt.timedelta(days=1), None], "lists": [[1], None],
     "struct": [{"a": 1, "b": "x"}, None], "money": [decimal.Decimal("1.10"), None], "bytes": [b"a", None],
     "nothing": [None, None],
-}, schema_overrides={"money": pl.Decimal(38, 2)}).with_columns(category=pl.Series(["x", "y"], dtype=pl.Categorical), enum=pl.Series(["x", "y"], dtype=pl.Enum(["y", "x"])),
-                zone=pl.Series([dt.datetime(2024, 1, 1)] * 2).dt.replace_time_zone("Europe/Madrid"))
+}, schema_overrides={"money": pl.Decimal(38, 2)}).with_columns(
+    category=pl.Series(["x", "y"], dtype=pl.Categorical), enum=pl.Series(["x", "y"], dtype=pl.Enum(["y", "x"])),
+    zone=pl.Series([dt.datetime(2024, 1, 1)] * 2).dt.replace_time_zone("Europe/Madrid"))
 
 
 def test_every_type_of_pandas_survives(functions):
@@ -78,7 +80,8 @@ def test_every_type_of_polars_survives(functions):
 
 
 def test_the_data_is_converted_to_the_engine_of_the_function_and_back(functions):
-    result = run(functions, "assert isinstance(df, pl.DataFrame)\nreturn df.with_columns(m=pl.col('n') * 2)", None, "polars")
+    body = "assert isinstance(df, pl.DataFrame)\nreturn df.with_columns(m=pl.col('n') * 2)"
+    result = run(functions, body, None, "polars")
     assert isinstance(result.table, pd.DataFrame) and result.table["m"].tolist() == [2, 4]
 
 
@@ -169,7 +172,8 @@ def test_the_function_does_not_see_the_input_of_the_app_nor_its_modules(function
     functions.working_folder = tmp_path
     try:
         body = ("import sys\ntry:\n    input()\nexcept EOFError:\n    print('no input')\n"
-                "print(open('data.txt').read())\ntry:\n    import script_runner\nexcept ImportError:\n    print('hidden')\nreturn df")
+                "print(open('data.txt').read())\n"
+                "try:\n    import script_runner\nexcept ImportError:\n    print('hidden')\nreturn df")
         assert run(functions, body).output == "no input\nfrom the project\nhidden\n"
     finally:
         functions.working_folder = None

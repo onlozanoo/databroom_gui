@@ -54,7 +54,8 @@ def test_save_pipeline_in_the_project(api, project, data_dir):
     document = json.loads(file.read_text(encoding="utf-8"))
     assert (document["format"], document["version"]) == ("databroom-pipeline", 2)
     assert [s["function"] for s in document["steps"]] == ["clean_columns", "rename_columns"]
-    assert document["steps"][1] == {"function": "rename_columns", "args": [], "kwargs": {"mapping": {"client_name": "client"}}}
+    assert document["steps"][1] == {"function": "rename_columns", "args": [],
+                                    "kwargs": {"mapping": {"client_name": "client"}}}
     [entry] = state["manifest"]["pipelines"]
     assert entry["name"] == "limpieza" and entry["path"] == "pipelines/limpieza.json" and entry["steps"] == 2
     assert entry["id"].startswith("pl_") and state["summary"]["pipelines"] == 1
@@ -75,7 +76,8 @@ def test_save_pipeline_errors(api, project, data_dir, tmp_path):
     response = api.post("/api/pipelines", json={"dataset_id": dataset_id, "name": "vacio"})
     assert (response.status_code, response.json()["detail"]["code"]) == (409, "no_steps")
     apply(api, dataset_id, "remove_empty_rows")
-    assert api.post("/api/pipelines", json={"dataset_id": dataset_id, "name": "a/b"}).json()["detail"]["code"] == "invalid_name"
+    refused = api.post("/api/pipelines", json={"dataset_id": dataset_id, "name": "a/b"})
+    assert refused.json()["detail"]["code"] == "invalid_name"
     missing = api.post("/api/pipelines", json={"dataset_id": dataset_id, "name": "x", "folder": str(tmp_path / "nope")})
     assert missing.status_code == 404
     assert api.post("/api/pipelines", json={"dataset_id": "ds_nope", "name": "x"}).status_code == 404
@@ -94,7 +96,8 @@ def test_export_pipeline_to_any_folder(api, project, data_dir, tmp_path):
 
 def test_apply_project_pipeline_to_another_dataset(api, project, data_dir):
     first = cleaned_dataset(api, data_dir)
-    pipeline_id = api.post("/api/pipelines", json={"dataset_id": first, "name": "limpieza"}).json()["manifest"]["pipelines"][0]["id"]
+    saved = api.post("/api/pipelines", json={"dataset_id": first, "name": "limpieza"}).json()
+    pipeline_id = saved["manifest"]["pipelines"][0]["id"]
     second = import_file(api, data_dir / "sales2.csv")
     apply(api, second, "remove_empty_rows")
     api.post(f"/api/datasets/{second}/undo")
@@ -135,7 +138,8 @@ def test_failing_pipeline_records_nothing(api, project, data_dir, tmp_path):
     assert [s["function"] for s in state["manifest"]["datasets"][0]["steps"]] == ["remove_empty_rows"]
     # the state was rebuilt without the first pipeline step
     preview = api.get(f"/api/datasets/{dataset_id}/preview").json()
-    assert preview["total_rows"] == 3 and [c["name"] for c in preview["columns"]] == ["Order ID", "Client Name", "Amount"]
+    assert preview["total_rows"] == 3
+    assert [c["name"] for c in preview["columns"]] == ["Order ID", "Client Name", "Amount"]
 
 
 def test_invalid_or_missing_pipeline_files(api, project, data_dir, tmp_path):

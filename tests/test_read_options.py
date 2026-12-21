@@ -52,7 +52,8 @@ def read(api, dataset_id, **body):
 
 
 def columns(api, dataset_id):
-    return [column["name"] for column in ok(api.get(f"/api/datasets/{dataset_id}/preview", params={"limit": 5}))["columns"]]
+    preview = ok(api.get(f"/api/datasets/{dataset_id}/preview", params={"limit": 5}))
+    return [column["name"] for column in preview["columns"]]
 
 
 def rows(api, dataset_id):
@@ -61,7 +62,8 @@ def rows(api, dataset_id):
 
 def test_another_separator_keeps_the_steps_and_can_be_undone(api, project, source):
     dataset_id, _ = import_file(api, source, sep=";")
-    ok(api.post(f"/api/datasets/{dataset_id}/steps", json={"function": "filter_rows", "kwargs": {"where": "Amount > 50"}}))
+    ok(api.post(f"/api/datasets/{dataset_id}/steps",
+                json={"function": "filter_rows", "kwargs": {"where": "Amount > 50"}}))
     kept = rows(api, dataset_id)
     assert 0 < kept < ROWS
 

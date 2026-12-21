@@ -161,7 +161,8 @@ def clean_editor(value: Any) -> Dict[str, Any]:
     value = value if isinstance(value, dict) else {}
     keys = ("id", "name", "path", "language", "code", "saved")
     scripts = [{key: item[key] for key in keys} for item in value.get("scripts") or []
-               if isinstance(item, dict) and all(_text(item.get(key)) for key in keys) and item["code"] != item["saved"]]
+               if isinstance(item, dict) and all(_text(item.get(key)) for key in keys)
+               and item["code"] != item["saved"]]
     keys = ("scope", "name", "project", "code", "saved", "base")
     functions = [{key: item.get(key) for key in keys} for item in value.get("functions") or []
                  if isinstance(item, dict) and item.get("scope") in _SCOPES and _text(item.get("code"))

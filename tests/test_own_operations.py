@@ -36,14 +36,16 @@ def double(df: pd.DataFrame, column: Column, times: int = 2) -> pd.DataFrame:
     return df
 '''
 TRIPLE = DOUBLE.replace("int = 2", "int = 3")
-POLARS = "import polars as pl\n\n\ndef add(df: pl.DataFrame) -> pl.DataFrame:\n    return df.with_columns(x=pl.lit(1))\n"
+POLARS = ("import polars as pl\n\n\ndef add(df: pl.DataFrame) -> pl.DataFrame:\n"
+          "    return df.with_columns(x=pl.lit(1))\n")
 ONLY_POSITIVE = {"function": "filter_rows", "kwargs": {"where": "n > 1"}}
 
 
 def slow(marker, seconds=60):
     """A function that says it started and then waits."""
     return (f"import pathlib, time\nimport pandas as pd\n\n\ndef slow(df: pd.DataFrame) -> pd.DataFrame:\n"
-            f"    pathlib.Path({str(marker)!r}).touch()\n    time.sleep({seconds})\n    df['slow'] = 1\n    return df\n")
+            f"    pathlib.Path({str(marker)!r}).touch()\n    time.sleep({seconds})\n"
+            "    df['slow'] = 1\n    return df\n")
 
 
 def leaves(marker, name="leaves"):
@@ -72,7 +74,8 @@ def project(api, tmp_path):
 @pytest.fixture
 def data(api, project, tmp_path):
     (tmp_path / "data.csv").write_text("n,city\n1,a\n2,b\n3,c\n", encoding="utf-8")
-    return ok(api.post("/api/datasets/import", json={"path": str(tmp_path / "data.csv")}))["manifest"]["ui"]["active_dataset"]
+    imported = ok(api.post("/api/datasets/import", json={"path": str(tmp_path / "data.csv")}))
+    return imported["manifest"]["ui"]["active_dataset"]
 
 
 def save(api, source, **body):
@@ -154,7 +157,8 @@ def test_a_function_is_a_step_like_any_other(api, project, data):
 
     # new values for the step, with the code it already has
     ok(api.put(f"/api/datasets/{data}/steps/{step['id']}",
-               json={"function": "custom_function", "kwargs": {**step["kwargs"], "params": {"column": "n", "times": 10}}}))
+               json={"function": "custom_function",
+                     "kwargs": {**step["kwargs"], "params": {"column": "n", "times": 10}}}))
     assert [row[0] for row in rows(api, data)] == [10, 20, 30]
 
     # saved and opened again: it runs without asking
@@ -190,14 +194,16 @@ def test_a_failing_function_changes_nothing_and_says_where(api, data):
 # -- trying it while it is written -----------------------------------------------------------------
 
 def attempt(api, data, source, base=None, **params):
-    return api.post("/api/custom/try", json={"source": source, "dataset_id": data, "params": params, "base_sha256": base})
+    return api.post("/api/custom/try",
+                    json={"source": source, "dataset_id": data, "params": params, "base_sha256": base})
 
 
 def test_trying_a_function(api, data):
     tried = ok(attempt(api, data, DOUBLE.replace("return df", "print('hello')\n    return df"), column="n"))
     assert tried["error"] is None and tried["output"] == "hello\n" and tried["stable"] is True
     assert [row[0] for row in tried["result"]["rows"]] == [2, 4, 6]
-    assert (tried["engine"], tried["data_engine"], tried["sample_rows"], tried["total_rows"]) == ("pandas", "pandas", 3, 3)
+    assert (tried["engine"], tried["data_engine"]) == ("pandas", "pandas")
+    assert (tried["sample_rows"], tried["total_rows"]) == (3, 3)
     assert ok(api.get("/api/project"))["manifest"]["datasets"][0]["steps"] == []
 
     tried = ok(attempt(api, data, DOUBLE.replace("return df", "print('before')\n    return 1 / 0"), column="n"))
@@ -279,7 +285,8 @@ def test_the_library_is_shared_by_the_projects(api, project, data, tmp_path):
     listed = ok(api.post("/api/custom/operations/double/copy", json={"to": "library"}))
     assert listed["library"][0]["name"] == "double" and listed["project"][0]["library"] == "same"
     ok(api.post("/api/projects", json={"parent": str(tmp_path / "work"), "name": "Second", "discard": True}))
-    data = ok(api.post("/api/datasets/import", json={"path": str(tmp_path / "data.csv")}))["manifest"]["ui"]["active_dataset"]
+    imported = ok(api.post("/api/datasets/import", json={"path": str(tmp_path / "data.csv")}))
+    data = imported["manifest"]["ui"]["active_dataset"]
 
     ok(api.post(f"/api/datasets/{data}/preview-step", json=own("double", column="n")))
     assert ok(api.get("/api/custom"))["project"] == []  # a preview copies nothing
@@ -339,7 +346,8 @@ def test_a_foreign_project_opens_without_running_its_code(api, data, foreign):
 def test_a_pipeline_with_unknown_code_asks_before_running_anything(api, foreign, tmp_path):
     folder, marker = foreign
     ok(api.post("/api/projects", json={"parent": str(tmp_path / "work"), "name": "Mine"}))
-    data = ok(api.post("/api/datasets/import", json={"path": str(tmp_path / "data.csv")}))["manifest"]["ui"]["active_dataset"]
+    imported = ok(api.post("/api/datasets/import", json={"path": str(tmp_path / "data.csv")}))
+    data = imported["manifest"]["ui"]["active_dataset"]
     apply = {"dataset_id": data, "path": str(folder / "pipelines" / "all.json")}
     detail = error(api.post("/api/pipelines/apply", json=apply), "untrusted_code")
     assert not marker.exists() and len(rows(api, data)) == 3
@@ -496,7 +504,8 @@ def test_a_preview_nobody_waits_for_is_stopped(tmp_path):
 
     import uvicorn
 
-    server = uvicorn.Server(uvicorn.Config(create_app(static_dir=tmp_path / "static"), port=free_port(), log_level="error"))
+    app = create_app(static_dir=tmp_path / "static")
+    server = uvicorn.Server(uvicorn.Config(app, port=free_port(), log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     try:
@@ -577,7 +586,8 @@ def test_no_function_outlives_the_app(tmp_path, monkeypatch, ending):
 
 def test_the_app_can_start_again_after_closing(tmp_path):
     for _ in range(2):
-        with TestClient(create_app(static_dir=tmp_path / "static"), base_url="http://127.0.0.1", headers=CLIENT) as client:
+        app = create_app(static_dir=tmp_path / "static")
+        with TestClient(app, base_url="http://127.0.0.1", headers=CLIENT) as client:
             assert client.get("/api/custom").json() == {"project": [], "library": [], "steps": {}}
             assert not functions._closing
     assert functions._closing

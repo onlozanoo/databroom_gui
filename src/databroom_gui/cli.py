@@ -34,6 +34,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not args.no_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     print(f"Databroom GUI running at {url} (Ctrl+C to stop)")
+
     class Server(uvicorn.Server):
         def handle_exit(self, sig, frame) -> None:
             functions.shutdown()  # a function that is running would make the server wait for its request

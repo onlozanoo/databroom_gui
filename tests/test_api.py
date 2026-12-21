@@ -48,7 +48,8 @@ def test_operations_carry_form_metadata(client):
     mapping = rename["params"][0]
     assert mapping["kind"] == "mapping" and mapping["help"] == "{nombre_actual: nombre_nuevo}"
     assert {"min", "max", "must_exist", "ui", "choices", "default", "required", "nullable"} <= set(mapping)
-    assert es["normalize_keys"]["params"][[p["name"] for p in es["normalize_keys"]["params"]].index("zfill")]["min"] == 1
+    params = es["normalize_keys"]["params"]
+    assert params[[p["name"] for p in params].index("zfill")]["min"] == 1
     assert es["standardize_column_names"]["deprecated_by"] == "clean_columns"
     en = {op["name"]: op for op in client.get("/api/operations?lang=en").json()}
     assert en["rename_columns"]["title"] == "Rename variables"
