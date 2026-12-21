@@ -1,6 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { ApiError, getJson, sendJson } from "./client";
+import { ApiError, getJson, runTask, sendJson } from "./client";
 import { historyRevision, previewKey, useSettled, type ImportOptions, type ReadTarget } from "./datasets";
 import { datasetsKey, projectKey, useProject } from "./projects";
 import type { DatasetEntry, ProjectState, RowCount, SampleStatus, SampleTake } from "./types";
@@ -49,7 +49,7 @@ export function useSetSample() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ datasetId, ...sample }: { datasetId: string; rows: number; take: SampleTake; seed?: number }) =>
-      sendJson<ProjectState>("PUT", `/datasets/${encodeURIComponent(datasetId)}/sample`, sample),
+      runTask<ProjectState>("PUT", `/datasets/${encodeURIComponent(datasetId)}/sample`, sample),
     onSuccess: (state, { datasetId }) => {
       queryClient.setQueryData(projectKey, state);
       return queryClient.invalidateQueries({ queryKey: previewKey(datasetId) });
@@ -64,7 +64,7 @@ export function useProcessAll(datasetId: string) {
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationKey: processKey(datasetId),
-    mutationFn: () => sendJson<ProjectState | null>("POST", `/datasets/${encodeURIComponent(datasetId)}/process-all`),
+    mutationFn: () => runTask<ProjectState | null>("POST", `/datasets/${encodeURIComponent(datasetId)}/process-all`),
     onSuccess: (state) => queryClient.setQueryData(projectKey, state),
   });
   // also true when it was started before this view was left and opened again

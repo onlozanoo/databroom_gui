@@ -7,6 +7,7 @@ import { useRuns } from "../api/runs";
 import { useSample } from "../api/samples";
 import { RunningFunctions } from "../code/RunningFunctions";
 import { useViewedStep } from "../modules/data-cleaning/history";
+import { RunningTasks } from "./RunningTasks";
 import { useSampleText } from "../workspace/sampleDraft";
 import styles from "./StatusBar.module.css";
 
@@ -70,6 +71,7 @@ export function StatusBar() {
         )}
       </span>
       <RunningFunctions />
+      <RunningTasks />
       <span className={styles.spacer} />
       {health.data && (
         <span className={styles.item} data-testid="core-version">

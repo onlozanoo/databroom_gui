@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 
+import type { TaskSummary } from "../api/client";
 import { ownRoutes, type FakeOwn } from "./fakeOwn";
 import { OPERATIONS } from "./operations";
 import type {
@@ -101,6 +102,8 @@ interface FakeState {
   scriptFiles: Record<string, string>;
   /** Script runs, oldest first; tests move them along (status, output) by hand. */
   runs: RunInfo[];
+  /** Long requests the server runs as tasks; tests move them along by hand (the fake answers its own at once). */
+  tasks: TaskSummary[];
   /** Trusted content per script path (the backend keeps it on the user's computer). */
   trusted: Record<string, string>;
   /** Operations of each project pipeline file (pipeline id -> functions); by default clean_columns, then
@@ -147,6 +150,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     snapshotUndo: {},
     scriptFiles: {},
     runs: [],
+    tasks: [],
     trusted: {},
     pipelineSteps: {},
     rowCounts: {},
@@ -654,6 +658,16 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           Object.assign(run, { status: "cancelled", exit_code: 1, output: `${run.output}\n[databroom] Cancelled.\n` });
         }
         return json({ ...run });
+      }
+      if (method === "GET" && path === "/api/tasks") {
+        return json(state.tasks);
+      }
+      const cancelRoute = method === "POST" && path.match(/^\/api\/tasks\/([^/]+)\/cancel$/);
+      if (cancelRoute) {
+        const task = state.tasks.find((item) => item.id === decodeURIComponent(cancelRoute[1]));
+        if (!task) return fail("task_not_found", 404);
+        if (task.status === "running") task.status = "cancelling";
+        return json({ ...task });
       }
       if (method === "GET" && path === "/api/runs") {
         return json([...state.runs].reverse().map((run) => ({ ...run, output: undefined, truncated: undefined })));

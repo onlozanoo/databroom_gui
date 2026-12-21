@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { getJson, sendJson } from "./client";
+import { getJson, runTask, sendJson } from "./client";
 import { datasetsKey, projectKey, useProject, useProjectMutation } from "./projects";
 import type {
   CellValue,
@@ -287,7 +287,7 @@ export function useImportPreview(target: ReadTarget | null, options: ImportOptio
 }
 
 export const useImportDataset = () =>
-  useProjectMutation((v: ImportVariables) => sendJson<ProjectState>("POST", "/datasets/import", v));
+  useProjectMutation((v: ImportVariables) => runTask<ProjectState>("POST", "/datasets/import", v));
 
 export interface ReadVariables extends ImportOptions {
   datasetId: string;
@@ -306,7 +306,7 @@ function invalidateSource(queryClient: ReturnType<typeof useQueryClient>, datase
 export function useSaveParquetCopy() {
   const queryClient = useQueryClient();
   const mutation = useProjectMutation((datasetId: string) =>
-    sendJson<ProjectState>("POST", `/datasets/${encodeURIComponent(datasetId)}/parquet-copy`),
+    runTask<ProjectState>("POST", `/datasets/${encodeURIComponent(datasetId)}/parquet-copy`),
   );
   return {
     ...mutation,
@@ -322,7 +322,7 @@ export function useSaveParquetCopy() {
 export function useSetRead() {
   const queryClient = useQueryClient();
   const mutation = useProjectMutation(({ datasetId, ...read }: ReadVariables) =>
-    sendJson<ProjectState>("PUT", `/datasets/${encodeURIComponent(datasetId)}/source`, read),
+    runTask<ProjectState>("PUT", `/datasets/${encodeURIComponent(datasetId)}/source`, read),
   );
   return {
     ...mutation,
@@ -518,7 +518,7 @@ export interface ExportResult {
 export const useExportDataset = () =>
   useMutation({
     mutationFn: ({ datasetId, at, ...body }: ExportVariables) =>
-      sendJson<ExportResult>("POST", `/datasets/${encodeURIComponent(datasetId)}/export`, {
+      runTask<ExportResult>("POST", `/datasets/${encodeURIComponent(datasetId)}/export`, {
         ...body,
         ...(at === null ? {} : { at }),
       }),

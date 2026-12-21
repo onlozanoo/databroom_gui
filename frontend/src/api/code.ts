@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { getJson, sendJson } from "./client";
+import { getJson, runTask, sendJson } from "./client";
 import { historyRevision } from "./datasets";
 import { datasetsKey, useProject, useProjectMutation } from "./projects";
 import { noteSample } from "./samples";
@@ -34,9 +34,12 @@ export function useGeneratedCode(dataset: DatasetEntry | null, language: CodeLan
   const revision = dataset ? codeRevision(dataset, project.data) : "";
   return useQuery({
     queryKey: [...datasetsKey, dataset?.id ?? "none", "code", language, at ?? "current", revision] as const,
-    queryFn: async () => {
-      const data = await getJson<GeneratedCode>(
+    queryFn: async ({ signal }) => {
+      const data = await runTask<GeneratedCode>(
+        "GET",
         `/datasets/${encodeURIComponent(dataset!.id)}/code?language=${language}${at === null ? "" : `&at=${at}`}`,
+        undefined,
+        signal,
       );
       noteSample(queryClient, dataset!.id, historyRevision(dataset!), data.sample);
       return data;
@@ -67,10 +70,13 @@ export function usePipelineCode(pipeline: PipelineEntry | null, dataset: Dataset
   const revision = pipeline && dataset ? pipelineRevision(pipeline, dataset, project.data) : "";
   return useQuery({
     queryKey: [...pipelinesKey, pipeline?.id ?? "none", "code", dataset?.id ?? "none", language, at ?? "all", revision],
-    queryFn: () =>
-      getJson<GeneratedCode>(
+    queryFn: ({ signal }) =>
+      runTask<GeneratedCode>(
+        "GET",
         `/pipelines/${encodeURIComponent(pipeline!.id)}/code?dataset=${encodeURIComponent(dataset!.id)}` +
           `&language=${language}${at === null ? "" : `&at=${at}`}`,
+        undefined,
+        signal,
       ),
     enabled: Boolean(pipeline && dataset) && enabled,
     staleTime: Infinity,
@@ -133,9 +139,9 @@ export function useExportNotebook() {
   return useMutation({
     mutationFn: ({ datasetId, pipelineId, ...body }: ExportNotebookVariables) =>
       pipelineId
-        ? sendJson<{ written: string }>("POST", `/pipelines/${encodeURIComponent(pipelineId)}/notebook`,
-                                        { ...body, dataset_id: datasetId })
-        : sendJson<{ written: string }>("POST", `/datasets/${encodeURIComponent(datasetId)}/notebook`, body),
+        ? runTask<{ written: string }>("POST", `/pipelines/${encodeURIComponent(pipelineId)}/notebook`,
+                                       { ...body, dataset_id: datasetId })
+        : runTask<{ written: string }>("POST", `/datasets/${encodeURIComponent(datasetId)}/notebook`, body),
   });
 }
 

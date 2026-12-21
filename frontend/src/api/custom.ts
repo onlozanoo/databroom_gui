@@ -230,7 +230,7 @@ export function useUpdateSteps() {
 
 /** A request has to take this long before asking what is running. */
 const RUNS_DELAY_MS = 600;
-const waits = (query: Query) => !["custom-runs", "health", "runs"].includes(String(query.queryKey[0]));
+const waits = (query: Query) => !["custom-runs", "health", "runs", "tasks"].includes(String(query.queryKey[0]));
 
 /** The user's functions running now; asked only while a request of this window waits for its answer. */
 export function useFunctionRuns(): FunctionRun[] {
