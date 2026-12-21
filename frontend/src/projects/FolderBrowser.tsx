@@ -1,5 +1,5 @@
 import { ArrowUp, FileSpreadsheet, FileText, Folder, FolderCheck, HardDrive, House, Library } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useFolders, type FileKind } from "../api/projects";
@@ -58,15 +58,18 @@ export function FolderBrowser({
   const folders = useFolders(path, mode === "file", fileKind);
   const listing = folders.data;
   const [typed, setTyped] = useState(path ?? "");
+  // a path the user is typing: a listing that arrives meanwhile (a slow folder) does not replace it
+  const editing = useRef(false);
 
   useEffect(() => {
     if (listing) {
-      setTyped(listing.path);
+      if (!editing.current) setTyped(listing.path);
       onListing?.(listing);
     }
   }, [listing]);
 
   const go = (target: string) => {
+    editing.current = false;
     onSelect?.(null);
     onSelectFile?.(null);
     onNavigate(target);
@@ -103,7 +106,10 @@ export function FolderBrowser({
           id="folder-path"
           className={`${forms.input} ${forms.grow} ${forms.path}`}
           value={typed}
-          onChange={(event) => setTyped(event.target.value)}
+          onChange={(event) => {
+            editing.current = true;
+            setTyped(event.target.value);
+          }}
           spellCheck={false}
         />
         <button type="submit" className={buttons.button}>
