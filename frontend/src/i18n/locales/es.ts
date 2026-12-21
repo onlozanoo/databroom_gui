@@ -34,7 +34,7 @@ const es = {
     auto: "Automático",
     pandas: "pandas",
     polars: "Polars",
-    hint_auto: "pandas, o Polars si el archivo ocupa 50 MB o más.",
+    hint_auto: "Polars para los archivos Excel y para los demás de 50 MB o más; pandas para el resto.",
     hint_pandas: "Siempre pandas, aunque el archivo sea grande.",
     hint_polars: "Siempre Polars: más rápido y con menos memoria en archivos grandes.",
   },

@@ -36,7 +36,7 @@ const en: Messages = {
     auto: "Automatic",
     pandas: "pandas",
     polars: "Polars",
-    hint_auto: "pandas, or Polars when the file is 50 MB or larger.",
+    hint_auto: "Polars for Excel files and for other files of 50 MB or more; pandas for the rest.",
     hint_pandas: "Always pandas, even with a large file.",
     hint_polars: "Always Polars: faster and with less memory on large files.",
   },

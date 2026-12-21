@@ -74,9 +74,10 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   separator detected in the first lines by Core `file_io.sniff_separator` is suggested) and encoding (automatic =
   UTF-8 with Core's latin-1 fallback, or `utf-8`, `latin-1`, `cp1252`). Excel: sheet chosen from the workbook's
   sheets (default: first). The options are stored in the manifest (`read_options`) and replayed on reopening.
-- **Engine:** automatic (Core chooses: polars from 50 MB on), pandas or polars, chosen when importing and kept in the
-  dataset (`engine`, only when it is not the one of the project's `settings`, which is automatic). A dataset made from
-  another one keeps its engine. The choice offered first is a preference of this computer (*Settings*).
+- **Engine:** automatic (Core chooses: polars for Excel files and from 50 MB on), pandas or polars, chosen when
+  importing and kept in the dataset (`engine`, only when it is not the one of the project's `settings`, which is
+  automatic). A dataset made from another one keeps its engine. The choice offered first is a preference of this
+  computer (*Settings*).
 - **Read options (0.4.3):** *Import → Read options…* reads a dataset's source in another way: separator, encoding,
   sheet, rows to work on and engine, in the import form with its preview, starting from the current values. The steps
   are kept and run again on the data read; one that fails now is kept and marked (like a change in the history). It is

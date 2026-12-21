@@ -102,7 +102,9 @@ describe("the engine of a dataset", () => {
     const { api, user, dialog, sent } = await open("ventas.csv");
     const engine = within(dialog).getByRole("combobox", { name: "Motor" });
     expect(engine).toHaveValue("auto");
-    expect(within(dialog).getByText("pandas, o Polars si el archivo ocupa 50 MB o más.")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Polars para los archivos Excel y para los demás de 50 MB o más; pandas para el resto."),
+    ).toBeInTheDocument();
     expect(within(dialog).queryByText(/pickle/)).not.toBeInTheDocument();
     await user.selectOptions(engine, "Polars");
     await user.click(within(dialog).getByRole("button", { name: "Importar" }));

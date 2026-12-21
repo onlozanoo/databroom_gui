@@ -162,8 +162,8 @@ CSV, TXT, TSV, Excel, JSON, Parquet and pickle. The dialog shows the first 50 ro
 - **Delimited text**: separator (the likely one is suggested) and encoding.
 - **Excel**: which sheet.
 - **Rows to work on**: all of them by default, or only some, see [Large files](#large-files).
-- **Engine**: automatic (pandas, or polars when the file is 50 MB or larger), pandas or polars. Each dataset keeps its own;
-  the one selected first is a preference in **Settings**.
+- **Engine**: automatic (polars for Excel files and for other files of 50 MB or more, pandas for the rest), pandas or
+  polars. Each dataset keeps its own; the one selected first is a preference in **Settings**.
 
 To read an imported dataset in another way, use **Import → Read options…**: the same options and preview, starting from
 how it is read now. Its steps are kept and run again on the data read; a step that fails is kept and marked, and
