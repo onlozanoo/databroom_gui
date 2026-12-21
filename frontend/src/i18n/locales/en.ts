@@ -118,6 +118,8 @@ const en: Messages = {
     unsavedTitle: "Unsaved changes",
     unsavedBody: "“{{name}}” has unsaved changes. What do you want to do before continuing?",
     unsavedQuickBody: "The quick session has changes. If you continue without saving it as a project, they will be lost.",
+    unsavedScripts_one: "The script {{names}} has unsaved text in the editor. Its tab will close and that text will be lost; to keep it, cancel and save it in the editor.",
+    unsavedScripts_other: "These scripts have unsaved text in the editor: {{names}}. Their tabs will close and that text will be lost; to keep it, cancel and save them in the editor.",
     saveAndContinue: "Save and continue",
     discard: "Discard changes",
   },

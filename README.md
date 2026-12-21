@@ -152,7 +152,8 @@ when you close it, unless you save it as a project.
 
 Your project file only changes when you press **Save**. Meanwhile, every change goes to a separate recovery copy: if the
 app or the computer stops before you save, **Home** offers **Recover** or **Discard** the next time, also for quick
-sessions. After a normal close, **Continue** takes you back to the dataset and view you were in.
+sessions. The copy also keeps the text you have not saved yet in the tabs of the Code module, and what you could undo
+and redo. After a normal close, **Continue** takes you back to the dataset and view you were in.
 
 ### Import data
 

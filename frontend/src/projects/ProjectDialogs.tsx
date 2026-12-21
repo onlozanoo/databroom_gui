@@ -15,6 +15,7 @@ import { errorText } from "../i18n/errors";
 import buttons from "../ui/buttons.module.css";
 import { Dialog } from "../ui/Dialog";
 import forms from "../ui/forms.module.css";
+import { unsavedScripts, useCodeWorkspace } from "../code/store";
 import { recoveryDialog, useProjectActions, useProjectDialogs, type Proceed } from "./actions";
 import { FolderBrowser } from "./FolderBrowser";
 import { ModulePickerDialog } from "./ModulePickerDialog";
@@ -330,6 +331,8 @@ function UnsavedDialog({ proceed, onClose }: { proceed: Proceed; onClose: () => 
   const project = useProject();
   const save = useSaveProject();
   const temporary = project.data?.temporary ?? false;
+  const dirty = project.data?.dirty ?? false;
+  const scripts = unsavedScripts({ scripts: useCodeWorkspace((state) => state.scripts) });
 
   const run = async (discard: boolean) => {
     onClose();
@@ -349,7 +352,7 @@ function UnsavedDialog({ proceed, onClose }: { proceed: Proceed; onClose: () => 
           <button type="button" className={buttons.danger} onClick={() => void run(true)}>
             {t("dialogs.discard")}
           </button>
-          {!temporary && (
+          {!temporary && dirty && (
             <button
               type="button"
               className={buttons.primary}
@@ -374,11 +377,14 @@ function UnsavedDialog({ proceed, onClose }: { proceed: Proceed; onClose: () => 
           {errorText(t, save.error)}
         </p>
       )}
-      <p>
-        {temporary
-          ? t("dialogs.unsavedQuickBody")
-          : t("dialogs.unsavedBody", { name: project.data?.summary.name ?? "" })}
-      </p>
+      {dirty && (
+        <p>
+          {temporary
+            ? t("dialogs.unsavedQuickBody")
+            : t("dialogs.unsavedBody", { name: project.data?.summary.name ?? "" })}
+        </p>
+      )}
+      {scripts.length > 0 && <p>{t("dialogs.unsavedScripts", { count: scripts.length, names: scripts.join(", ") })}</p>}
     </Dialog>
   );
 }

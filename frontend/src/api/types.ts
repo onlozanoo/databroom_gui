@@ -467,6 +467,18 @@ export interface ProjectState {
   samples?: Record<string, SampleStatus>;
   /** Datasets whose source polars could not read directly (Core read it with pandas), per dataset id. */
   fallbacks?: Record<string, { reason: string }>;
+  /** This opening of the project: it changes when another project is opened (not on "save as project"). */
+  session?: string;
+  /** The unsaved text of the Code module's tabs kept in the recovery copy (recovered with the project). */
+  editor?: EditorBackup;
+}
+
+/** Unsaved text of the Code module's tabs: scripts, functions of the user and generated code edited by hand. */
+export interface EditorBackup {
+  scripts?: { id: string; name: string; path: string; language: CodeLanguageId; code: string; saved: string }[];
+  functions?: { scope: OwnScope | null; name: string | null; project: string | null; code: string; saved: string;
+                base: string | null }[];
+  drafts?: Record<string, { code: string; base: string }>;
 }
 
 /** A project or quick session with unsaved changes from a session that did not close. */

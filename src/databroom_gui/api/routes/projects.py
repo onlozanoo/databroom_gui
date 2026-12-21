@@ -42,6 +42,13 @@ class PathBody(BaseModel):
     path: str
 
 
+class EditorBody(BaseModel):
+    session: str  # the opening of the project the text belongs to (``session`` of the project state)
+    scripts: List[Dict[str, Any]] = []
+    functions: List[Dict[str, Any]] = []
+    drafts: Dict[str, Any] = {}
+
+
 class ModuleBody(BaseModel):
     module_id: str
     view: Optional[str] = None  # the module's view in use
@@ -82,6 +89,12 @@ def patch(body: PatchBody, request: Request) -> Dict[str, Any]:
 def select_module(body: ModuleBody, request: Request) -> Dict[str, Any]:
     """Remember the module last used with the project (the module picker preselects it) and its view."""
     return _session(request).select_module(body.module_id, body.view)
+
+
+@router.put("/project/editor")
+def set_editor(body: EditorBody, request: Request) -> Optional[Dict[str, Any]]:
+    """The unsaved text of the Code module's tabs, kept in the recovery copy of the project."""
+    return _session(request).set_editor(body.session, body.model_dump(exclude={"session"}))
 
 
 @router.post("/project/save")

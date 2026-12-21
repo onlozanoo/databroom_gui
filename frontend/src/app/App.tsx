@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router";
 
 import { useProject } from "../api/projects";
+import { EditorSync } from "../code/EditorSync";
 import { ReviewDialog } from "../code/ReviewDialog";
 import { useCodeWorkspace } from "../code/store";
 import { HomeLayout } from "../home/HomeLayout";
@@ -41,6 +42,7 @@ export function AppRoutes() {
       <ProjectDialogs />
       <ReviewDialog />
       <UnsavedChangesGuard />
+      <EditorSync />
     </>
   );
 }

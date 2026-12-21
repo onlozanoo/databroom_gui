@@ -36,15 +36,22 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
     copy. **Recover** opens the project with its changes, still unsaved; **Discard** deletes them after confirming.
     Opening such a project in any other way asks the same (409 `recovery_pending`). Nothing is recovered without
     asking.
-  - Undo and redo start empty after recovering; the steps are all there. The copy holds references and steps, never
-    data, so linked files must still be where they were.
+  - **Undo and redo** survive (0.4.3): the copy keeps the last 50 changes of each dataset that can be undone and
+    redone (steps and read options), and they are checked against the operations before they are restored. The copy
+    holds references and steps, never data, so linked files must still be where they were.
   - When the project was saved somewhere else after the copy was made, both places say so before recovering. A
     damaged copy can only be discarded.
   - A project open in two windows: the second one keeps no copy and does not touch the first one's, until the first
     one closes the project. The top bar says *no recovery copy* then, and also when the copy cannot be written (full
     disk, read-only folder); the work goes on in both cases.
-  - Edits in the editor of a script or of an own operation (Code module) are not part of the copy until they are saved.
-    The browser asks before closing the tab while there are some.
+  - **The editor's unsaved text** (0.4.3): what is typed in the tabs of the Code module and not saved yet (scripts,
+    own operations, generated code edited by hand) goes to the copy about a second after typing stops, also when
+    the project itself has nothing unsaved, and opens again in its tabs when the project is recovered. Recovering
+    does not mark the project as changed when only the editor had unsaved text. Up to 5 million characters (413
+    `editor_too_large`). The browser still asks before closing the tab while there is some.
+  - **Another project:** the script tabs and the generated code edited by hand belong to the project and close
+    when another one opens; when a script has unsaved text, the unsaved-changes dialog names it first (*Cancel*
+    lets you save it). Tabs of own operations of the personal library stay open.
 - A **quick session** uses the same model in a folder of this computer (`%LOCALAPPDATA%\databroom\sessions`,
   `~/Library/Application Support/databroom/sessions`, `~/.local/state/databroom/sessions`) and becomes a project
   with **Save as project**. It is deleted when it is closed; one with unsaved changes when the app stops is kept, with
@@ -88,7 +95,9 @@ A project is a folder with a `project.broom.json` manifest (format `databroom-pr
   ticks *I trust this file*; then the file is opened once, in the same kind of process as the user's functions (its
   time limit and *Cancel* apply), and its table is kept as a temporary Parquet file that the preview, the row count and
   the import share. Importing moves it to `datasets/` (`storage: copied`, `converted_from` with the path of the pickle);
-  it is deleted when another pickle is opened or the project or the app closes. The project and the code it generates
+  it is deleted when another pickle is opened or the project or the app closes. One left by an app that did not close
+  (a `databroom-pickle-*` folder in the temporary folder of the system) is deleted the next time the app starts,
+  unless another running window still uses it (0.4.3). The project and the code it generates
   only read the copy; a pickle named in a project or pipeline file is never read. The data kept in the index become the
   last columns, and columns that mix values Parquet cannot hold together (numbers and text) are stored as text: the
   preview names them. The trust is asked for every import and is not remembered.

@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { projectKey, useOpenProject, useQuickSession, useSaveProject } from "../api/projects";
 import { ApiError } from "../api/client";
 import type { ProjectState, RecoverableProject } from "../api/types";
+import { unsavedScripts, useCodeWorkspace } from "../code/store";
 import { DEFAULT_MODULE_ID, findModule } from "../modules/registry";
 
 /** Continuation after the unsaved-changes dialog: discard=true when the user discarded them. */
@@ -76,7 +77,8 @@ export function useProjectActions() {
     (proceed: Proceed) => {
       setError(null);
       const current = queryClient.getQueryData<ProjectState | null>(projectKey);
-      if (current?.dirty) show({ kind: "unsaved", proceed });
+      // the scripts of a project close when another one opens: their unsaved text is asked about too
+      if (current?.dirty || unsavedScripts(useCodeWorkspace.getState()).length) show({ kind: "unsaved", proceed });
       else void proceed(false);
     },
     [queryClient, show, setError],

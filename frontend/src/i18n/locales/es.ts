@@ -116,6 +116,8 @@ const es = {
     unsavedTitle: "Cambios sin guardar",
     unsavedBody: "«{{name}}» tiene cambios sin guardar. ¿Qué quieres hacer antes de continuar?",
     unsavedQuickBody: "La sesión rápida tiene cambios. Si continúas sin guardarla como proyecto, se perderán.",
+    unsavedScripts_one: "El script {{names}} tiene texto sin guardar en el editor. Su pestaña se cerrará y ese texto se perderá; para conservarlo, cancela y guárdalo en el editor.",
+    unsavedScripts_other: "Estos scripts tienen texto sin guardar en el editor: {{names}}. Sus pestañas se cerrarán y ese texto se perderá; para conservarlo, cancela y guárdalos en el editor.",
     saveAndContinue: "Guardar y continuar",
     discard: "Descartar cambios",
   },

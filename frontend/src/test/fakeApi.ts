@@ -3,7 +3,7 @@ import { vi } from "vitest";
 import { ownRoutes, type FakeOwn } from "./fakeOwn";
 import { OPERATIONS } from "./operations";
 import type {
-  CodeLanguage, CodeLanguageId, RunInfo,
+  CodeLanguage, CodeLanguageId, EditorBackup, RunInfo,
   DatasetPreview, DatasetProfile, FolderListing, FullRun, ProjectState, RecentProject, RecoverableProject, RowCount, SnapshotStatus, StepIssue,
 } from "../api/types";
 
@@ -884,9 +884,12 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
               details: { name, saved_at, outdated, readable } } }, 409);
           }
           state.recoverable = state.recoverable.filter((item) => item !== copy);
+          // like the backend: another opening of a project (``session``), with the editor's text it recovers
+          const recovered = body.recover ? (copy as { editor?: EditorBackup } | undefined)?.editor : undefined;
           state.project = makeProject(body.path.split("\\").pop(), {
             path: body.path, temporary: copy?.temporary ?? false, dirty: body.recover === true,
-            autosave: body.recover ? { saved_at: "2026-12-20T10:00:00Z", problem: null } : null });
+            autosave: body.recover ? { saved_at: "2026-12-20T10:00:00Z", problem: null } : null,
+            session: `opened-${state.calls.length}`, ...(recovered ? { editor: recovered } : {}) });
           return json(state.project);
         }
         case "POST /api/projects/quick-session":
@@ -896,6 +899,13 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         case "PATCH /api/project":
           state.project = { ...state.project!, dirty: true, summary: { ...state.project!.summary, name: body.name } };
           return json(state.project);
+        case "PUT /api/project/editor": {
+          // like the backend: text sent for an earlier opening of a project is ignored
+          if (!state.project || body.session !== state.project.session) return json(state.project);
+          const { session: _, ...editor } = body;
+          state.project = { ...state.project, editor, autosave: { saved_at: "2026-12-21T10:00:00Z", problem: null } };
+          return json(state.project);
+        }
         case "POST /api/project/save":
           state.project = { ...state.project!, dirty: false };
           return json(state.project);

@@ -4,10 +4,14 @@ After every change the manifest with the unsaved changes is written apart from t
 changes when the user saves::
 
     <project>/.databroom/recovery.json
-    {"format": "databroom-recovery", "version": 1, "saved_at": "…", "base": "<sha256>", "manifest": {…}}
+    {"format": "databroom-recovery", "version": 1, "saved_at": "…", "base": "<sha256>", "manifest": {…},
+     "editor": {…}, "history": {…}}
 
 ``manifest`` is a whole ``project.broom.json`` (references and steps, never data) and ``base`` the SHA-256 of the
 project file it comes from: when that file is another one now, the project was saved somewhere else afterwards.
+Since GUI 0.4.3 it may also hold ``editor``, the unsaved text of the Code module's tabs (a copy is kept for it even
+when the project itself has nothing unsaved), and ``history``, the last changes of each dataset that can be undone
+and redone. Both are optional: a copy without them is read as before.
 The copy is deleted when the project is saved or its changes are discarded, so one that is still there belongs
 to a session that did not close. It is never used without asking the user.
 
@@ -41,11 +45,14 @@ FORMAT_VERSION = 1
 FOLDER, FILE_NAME = ".databroom", "recovery.json"
 SESSION_PREFIX = "databroom-session-"
 _NOT_A_CHANGE = ("updated_at", "written_by", "ui")  # keys that differ without anything to recover
+EDITOR_LIMIT = 5_000_000  # characters of unsaved editor text a copy keeps
+_SCOPES = (None, "project", "library")
 
 
 # -- whether a project is open ----------------------------------------------------------------------
 class Hold:
-    """The mark that a project is open in this process. ``take`` says whether nobody else has it."""
+    """The mark that a project (or another folder of the app, such as the temporary folder of a pickle table) is
+    open in this process. ``take`` says whether nobody else has it."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -121,14 +128,81 @@ def fingerprint(folder: Path) -> Optional[str]:
         return None
 
 
-def write(folder: Path, manifest: Dict[str, Any], base: Optional[str]) -> str:
+def write(folder: Path, manifest: Dict[str, Any], base: Optional[str], editor: Optional[Dict[str, Any]] = None,
+          history: Optional[Dict[str, Any]] = None) -> str:
     """Write the copy (atomically) and return its time."""
     stamp = mf.now_iso()
     target = _file(folder)
     target.parent.mkdir(parents=True, exist_ok=True)
-    mf.write_json(target, {"format": FORMAT_NAME, "version": FORMAT_VERSION, "saved_at": stamp, "base": base,
-                           "manifest": manifest})
+    document = {"format": FORMAT_NAME, "version": FORMAT_VERSION, "saved_at": stamp, "base": base, "manifest": manifest}
+    if editor:
+        document["editor"] = editor
+    if history:
+        document["history"] = history
+    mf.write_json(target, document)
     return stamp
+
+
+# -- what else a copy keeps: the editor's unsaved text and the history to undo ----------------------------
+def _text(value: Any) -> bool:
+    return isinstance(value, str)
+
+
+def _maybe_text(value: Any) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def clean_editor(value: Any) -> Dict[str, Any]:
+    """The unsaved text of the Code module's tabs as the interface sends it, keeping only the expected shapes:
+    ``scripts`` (open project scripts: ``id``, ``name``, ``path``, ``language``, ``code``, ``saved``), ``functions``
+    (open functions of the user: ``scope``, ``name``, ``project``, ``code``, ``saved``, ``base``) and ``drafts``
+    (generated code edited by hand, per key: ``code``, ``base``). Tabs without unsaved text are left out; ``{}``:
+    nothing unsaved. More than :data:`EDITOR_LIMIT` characters raises ``editor_too_large``."""
+    value = value if isinstance(value, dict) else {}
+    keys = ("id", "name", "path", "language", "code", "saved")
+    scripts = [{key: item[key] for key in keys} for item in value.get("scripts") or []
+               if isinstance(item, dict) and all(_text(item.get(key)) for key in keys) and item["code"] != item["saved"]]
+    keys = ("scope", "name", "project", "code", "saved", "base")
+    functions = [{key: item.get(key) for key in keys} for item in value.get("functions") or []
+                 if isinstance(item, dict) and item.get("scope") in _SCOPES and _text(item.get("code"))
+                 and _text(item.get("saved")) and all(_maybe_text(item.get(key)) for key in ("name", "project", "base"))
+                 and item["code"] != item["saved"]]
+    drafts = {key: {"code": item["code"], "base": item["base"]} for key, item in (value.get("drafts") or {}).items()
+              if isinstance(key, str) and isinstance(item, dict) and _text(item.get("code")) and _text(item.get("base"))
+              and item["code"] != item["base"]} if isinstance(value.get("drafts"), dict) else {}
+    size = sum(len(item["code"]) + len(item["saved"]) for item in scripts + functions)
+    size += sum(len(item["code"]) + len(item["base"]) for item in drafts.values())
+    if size > EDITOR_LIMIT:
+        raise ProjectError("editor_too_large", "The unsaved text of the editor is too large to keep a copy of it",
+                           status_code=413)
+    found = {"scripts": scripts, "functions": functions, "drafts": drafts}
+    return {key: items for key, items in found.items() if items}
+
+
+def _history_entry(entry: Any) -> bool:
+    """A step list, or a way of reading a source (``{"read": {"source", "entry", "sample", "engine"}}``)."""
+    if isinstance(entry, list):
+        return all(isinstance(step, dict) and _text(step.get("function")) for step in entry)
+    read = entry.get("read") if isinstance(entry, dict) else None
+    return isinstance(read, dict) and _text(read.get("source")) and isinstance(read.get("entry"), dict)
+
+
+def clean_history(value: Any, dataset_ids) -> Dict[str, Dict[str, List[Any]]]:
+    """``{"undo": {dataset id: entries}, "redo": {…}}`` of a copy, only for ``dataset_ids`` and well formed."""
+    value = value if isinstance(value, dict) else {}
+    found: Dict[str, Dict[str, List[Any]]] = {}
+    for key in ("undo", "redo"):
+        stacks = value.get(key) if isinstance(value.get(key), dict) else {}
+        found[key] = {dataset_id: [entry for entry in entries if _history_entry(entry)]
+                      for dataset_id, entries in stacks.items()
+                      if dataset_id in dataset_ids and isinstance(entries, list)}
+        found[key] = {dataset_id: entries for dataset_id, entries in found[key].items() if entries}
+    return found
+
+
+def changed(manifest: Dict[str, Any], saved: Dict[str, Any]) -> bool:
+    """Whether ``manifest`` has something the saved project has not."""
+    return _content(manifest) != _content(saved)
 
 
 def remove(folder: Path) -> None:
@@ -165,19 +239,21 @@ def _content(manifest: Dict[str, Any]) -> Dict[str, Any]:
 
 def pending(folder: Path, saved: Dict[str, Any], validate_steps=None) -> Optional[Dict[str, Any]]:
     """The copy of a project that is not open, compared with its ``saved`` manifest: ``manifest`` (``None``, and
-    ``error``, when it cannot be read), ``saved_at`` and ``outdated`` (the project was saved afterwards somewhere
-    else). ``None``: there is nothing to recover."""
+    ``error``, when it cannot be read), ``saved_at``, ``outdated`` (the project was saved afterwards somewhere
+    else), ``editor`` and ``history`` (see :func:`write`). ``None``: there is nothing to recover."""
     if not _file(folder).is_file():
         return None
     try:
         document = _read(folder, validate_steps)
+        editor = clean_editor(document.get("editor"))
     except ProjectError as exc:
-        return {"manifest": None, "error": exc, "saved_at": None, "outdated": False}
-    if _content(document["manifest"]) == _content(saved):
+        return {"manifest": None, "error": exc, "saved_at": None, "outdated": False, "editor": {}, "history": {}}
+    if not changed(document["manifest"], saved) and not editor:
         return None  # it was saved, and the app ended before deleting the copy
     saved_at = document.get("saved_at")
     return {"manifest": document["manifest"], "error": None, "outdated": document.get("base") != fingerprint(folder),
-            "saved_at": saved_at if isinstance(saved_at, str) else None}
+            "saved_at": saved_at if isinstance(saved_at, str) else None, "editor": editor,
+            "history": document.get("history")}
 
 
 def discard(folder: Path) -> None:

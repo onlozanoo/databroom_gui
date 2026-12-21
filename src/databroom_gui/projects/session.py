@@ -24,6 +24,7 @@ from databroom_gui.services.core_adapter import CoreOperationError
 from databroom_gui.services.function_runner import Cancellation, functions
 
 MAX_UNDO = 200  # history changes kept per dataset to be undone (this app session only)
+RECOVERY_UNDO = 50  # of them, the last ones kept in the recovery copy
 PREVIEW_SAMPLE_ROWS = 1000  # rows a disabled step is validated on when its parameters change
 MAX_COPY_CELLS = 1_000_000  # cells one copy to the clipboard may hold
 MODULE_ID = re.compile(r"[a-z][a-z0-9-]{0,39}")  # frontend module ids (/m/<id>)
@@ -59,6 +60,10 @@ class ProjectSession(OperationsMixin):
         self._base: Optional[str] = None
         self._copy_text: Optional[str] = None
         self._copy_at: Optional[str] = None
+        # The unsaved text of the Code module's tabs, sent by the interface for the recovery copy, and the id of this
+        # opening of the project: it changes when another project is opened (the interface closes its tabs then)
+        self._editor: Dict[str, Any] = {}
+        self._session_id = uuid.uuid4().hex
         # dataset id -> Core frame of the current state (built on first use). When a step fails it holds the
         # last valid state (the state before that step) and the failing step is in _issues.
         # A step that runs a function of the user also has "code" and "details" there
@@ -108,6 +113,8 @@ class ProjectSession(OperationsMixin):
                 "samples": {dataset["id"]: self._sample_status(dataset) for dataset in self.manifest["datasets"]
                             if self._is_sample(dataset)},
                 "fallbacks": self._fallbacks(),
+                "session": self._session_id,
+                "editor": self._editor,
             }
 
     def _require(self) -> Dict[str, Any]:
@@ -119,18 +126,56 @@ class ProjectSession(OperationsMixin):
         """Keep the unsaved changes on disk, apart from the project file. A copy that cannot be written never stops
         the work: it is reported. ``None``: nothing is unsaved. ``saved_at``: time of the last copy. ``problem``:
         ``in_use`` (another window has the project open and the copy is its own) or ``failed``."""
-        if not self.dirty:
+        if not self._unsaved():
+            if self._copy_text is not None:  # the editor's text was saved or closed meanwhile
+                self._drop_copy()
             return None
         if not self._hold.owned and not recovery.take_over(self._hold):
             return {"saved_at": None, "problem": "in_use"}
-        text = json.dumps(self.manifest, ensure_ascii=False)
+        history = self._history_copy()
+        text = json.dumps([self.manifest, self._editor, history], ensure_ascii=False)
         if text != self._copy_text:
             try:
-                self._copy_at = recovery.write(self.folder, self.manifest, self._base)
+                self._copy_at = recovery.write(self.folder, self.manifest, self._base, self._editor, history)
             except OSError:
                 return {"saved_at": self._copy_at, "problem": "failed"}
             self._copy_text = text
         return {"saved_at": self._copy_at, "problem": None}
+
+    def _unsaved(self) -> bool:
+        """Something would be lost now: changes of the project, or text of the editor."""
+        return self.dirty or bool(self._editor)
+
+    def _history_copy(self) -> Dict[str, Any]:
+        """The last changes of each dataset that can be undone and redone, for the recovery copy."""
+        found = {key: {dataset_id: stack[-RECOVERY_UNDO:] for dataset_id, stack in stacks.items() if stack}
+                 for key, stacks in (("undo", self._undo), ("redo", self._redo))}
+        return {key: stacks for key, stacks in found.items() if stacks}
+
+    def _recover_history(self, history: Any) -> None:
+        """Undo / redo as they were in the session that did not close. A step list Core does not accept is left out."""
+        found = recovery.clean_history(history, {item["id"] for item in self.manifest["datasets"]})
+        for key, stacks in found.items():
+            for dataset_id, entries in stacks.items():
+                kept = []
+                for entry in entries:
+                    if isinstance(entry, list):
+                        try:
+                            core_adapter.validate_steps(entry)
+                        except Exception:  # Core reports a step it cannot read with several exception types
+                            continue
+                    kept.append(entry)
+                if kept:
+                    getattr(self, f"_{key}")[dataset_id] = kept
+
+    def set_editor(self, session: str, editor: Dict[str, Any]) -> Dict[str, Any]:
+        """The unsaved text of the Code module's tabs, kept in the recovery copy. Text sent for an earlier opening of
+        a project (``session``) is ignored: that project is not open any more."""
+        with self._lock:
+            self._require()
+            if session == self._session_id:
+                self._editor = recovery.clean_editor(editor)
+            return self.state()
 
     def _drop_copy(self) -> None:
         """The changes were saved or discarded."""
@@ -173,6 +218,8 @@ class ProjectSession(OperationsMixin):
             self._hold.release()
         self._hold = self._base = self._copy_text = self._copy_at = None
         self.folder, self.manifest, self.temporary, self.dirty = None, None, False, False
+        self._editor = {}
+        self._session_id = uuid.uuid4().hex
         functions.working_folder = None
         self._pickle.drop()
         self._frames = {}
@@ -242,7 +289,9 @@ class ProjectSession(OperationsMixin):
             self._release()
             if copy is not None and recover:
                 self._start(folder, copy["manifest"], hold)
-                self.dirty = True
+                self.dirty = recovery.changed(copy["manifest"], saved)  # a copy may hold only the editor's text
+                self._editor = copy["editor"]
+                self._recover_history(copy["history"])
                 used, before = (sn.referenced_files(item["snapshots"]) for item in (copy["manifest"], saved))
                 self._created, self._orphans = used - before, before - used
             else:
@@ -333,7 +382,7 @@ class ProjectSession(OperationsMixin):
         """The app stops: unsaved changes stay in their recovery copy, to be offered when it starts again."""
         with self._lock:
             self._keep_copy()
-            self._release(keep=self.dirty)
+            self._release(keep=self._unsaved())
 
     # -- editing ----------------------------------------------------------------
     def rename(self, name: str) -> Dict[str, Any]:

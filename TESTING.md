@@ -233,6 +233,11 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     e impórtalo con el motor *Polars*. Data Cleaning dice *Polars no pudo leer este archivo directamente* con el motivo,
     y Código → *Archivo de origen* también. **Guardar una copia Parquet en el proyecto**: el aviso desaparece, el origen
     es `datasets/codigos.parquet` y los datos no cambian. **Deshacer** vuelve al CSV.
+31. Recuperación completa (0.4.3): en un proyecto guardado, abre un script en Código y escribe algo sin guardarlo;
+    en Data Cleaning añade dos pasos y pulsa **Deshacer**. Cierra la terminal del servidor sin guardar (o termina el
+    proceso). Al arrancar de nuevo, **Inicio → Recuperar**: el script vuelve con su texto sin guardar (con el punto en
+    la pestaña) y **Rehacer** devuelve el paso deshecho. Después, **Nuevo proyecto**: el diálogo nombra el script con
+    texto sin guardar y, al descartar, sus pestañas se cierran.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.

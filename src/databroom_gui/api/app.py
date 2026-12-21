@@ -1,5 +1,6 @@
 """FastAPI application: JSON API under /api and the compiled React app everywhere else."""
 
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Iterable, Optional
@@ -11,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from databroom_gui import __version__
 from databroom_gui.api.routes import code, custom, datasets, fs, health, operations, pipelines, projects, runs, snapshots
 from databroom_gui.api.security import LOOPBACK_HOSTS, FunctionLimitMiddleware, LocalOnlyMiddleware
-from databroom_gui.projects import recovery
+from databroom_gui.projects import pickles, recovery
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.session import ProjectSession
 from databroom_gui.services.function_runner import functions
@@ -28,10 +29,12 @@ def create_app(static_dir: Optional[Path] = None, allowed_hosts: Iterable[str] =
     static_dir = STATIC_DIR if static_dir is None else static_dir
     session = ProjectSession()
     runner = ScriptRunner()
+    started = time.time()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         recovery.clean_sessions()
+        pickles.clean_leftovers(started)
         functions.start()
         yield
         functions.shutdown()

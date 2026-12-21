@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import { setFunctionLimit } from "../api/client";
-import type { CodeLanguageId, OwnScope } from "../api/types";
+import type { CodeLanguageId, EditorBackup, OwnScope } from "../api/types";
 import type { FormValues } from "../operations/form";
 
 /**
@@ -141,7 +141,26 @@ interface CodeWorkspaceState {
   consoleOpen: boolean;
   showRun: (runId: string) => void;
   setConsoleOpen: (open: boolean) => void;
+  /** Another project was opened: the scripts and drafts of the previous one close (functions of a project are only
+   *  shown in it), and the unsaved text recovered with this one (``editor``) opens. Without ``reset`` (the page was
+   *  loaded again) what is open stays and only what is not open yet is added. */
+  switchProject: (editor: EditorBackup | undefined, reset?: boolean) => void;
 }
+
+/** What the editor has unsaved, for the recovery copy of the project ``project`` (its id). */
+export function editorBackup(state: CodeWorkspaceState, project: string | null): EditorBackup {
+  return {
+    scripts: state.scripts.filter((script) => script.code !== script.saved)
+      .map(({ id, name, path, language, code, saved }) => ({ id, name, path, language, code, saved })),
+    functions: state.functions.filter((fn) => fn.code !== fn.saved && (fn.project === null || fn.project === project))
+      .map(({ scope, name, project: owner, code, saved, base }) => ({ scope, name, project: owner, code, saved, base })),
+    drafts: Object.fromEntries(Object.entries(state.drafts).filter(([, draft]) => draft.code !== draft.base)),
+  };
+}
+
+/** Names of the open scripts with unsaved text: they close when another project is opened. */
+export const unsavedScripts = (state: Pick<CodeWorkspaceState, "scripts">) =>
+  state.scripts.filter((script) => script.code !== script.saved).map((script) => script.name);
 
 const updateScript = (scripts: OpenScript[], scriptId: string, change: Partial<OpenScript>) =>
   scripts.map((script) => (script.id === scriptId ? { ...script, ...change } : script));
@@ -240,4 +259,23 @@ export const useCodeWorkspace = create<CodeWorkspaceState>((set) => ({
   consoleOpen: false,
   showRun: (consoleRun) => set({ consoleRun, consoleOpen: true }),
   setConsoleOpen: (consoleOpen) => set({ consoleOpen }),
+  switchProject: (editor, reset = true) =>
+    set((state) => {
+      const kept = reset ? [] : state.scripts;
+      const scripts: OpenScript[] = [
+        ...kept, ...(editor?.scripts ?? []).filter((script) => !kept.some((item) => item.id === script.id)),
+      ];
+      const functions = [...state.functions];
+      for (const fn of editor?.functions ?? []) {
+        const open = functions.find((item) => sameFunction(item, fn) || (fn.scope === null && item.scope === null && item.code === fn.code));
+        if (!open) functions.push({ ...fn, id: `f${nextFunction++}`, values: {} });
+      }
+      if (!reset) return { scripts, functions, drafts: { ...(editor?.drafts ?? {}), ...state.drafts } };
+      const keeps = state.active === "generated" || (state.active.startsWith("function:")
+        && functions.some((fn) => functionTab(fn.id) === state.active));
+      return {
+        scripts, functions, drafts: { ...(editor?.drafts ?? {}) }, at: {}, codeSource: null, pipelineDataset: {},
+        active: keeps ? state.active : "generated",
+      };
+    }),
 }));
