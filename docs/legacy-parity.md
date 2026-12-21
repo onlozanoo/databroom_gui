@@ -5,14 +5,16 @@ each feature stands in Databroom GUI. It backed the v0.2.0 closing criterion ("r
 of Streamlit"), is kept up to date at each release and records the full parity check of v0.4.2, the last item of the
 v0.4 roadmap (0.4.0 and 0.4.1 were released before it by the user's decisions of 2026-12-19 and 2026-12-20).
 
-Last reviewed: 2026-12-21, for GUI 0.4.2 (Core 0.9.2): full check against the legacy code (`databroom/gui/app.py` and
-`components/`: import, controls, operations, catalog, additional datasets, tabs and the Learn tab).
+Last reviewed: 2026-12-21, for GUI 0.4.3 (Core 0.9.3): the two differences that the full check of 0.4.2 left without a
+version are closed (see the conclusion for v0.4.3). The full check of 0.4.2 was made against the legacy code
+(`databroom/gui/app.py` and `components/`: import, controls, operations, catalog, additional datasets, tabs and the
+Learn tab).
 
 Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on purpose
 
 ## Inventory
 
-| Legacy feature (Streamlit) | Databroom GUI 0.4.2 | Planned |
+| Legacy feature (Streamlit) | Databroom GUI 0.4.3 | Planned |
 |---|---|---|
 | Import CSV / TSV / TXT, Excel (sheet), JSON, Parquet | ✅ in-app file browser, linked or copied into the project | — |
 | Separator presets and custom separator; encoding (utf-8, latin-1, cp1252) | ✅ any single symbol or `\t`; same encodings; automatic = UTF-8 with Core's latin-1 fallback | — |
@@ -82,3 +84,11 @@ Beyond the legacy GUI: projects with a recovery copy of unsaved changes, a full 
 snapshots, the Code module, project scripts and the user's own operations (Python functions and macros), which run in
 a separate process after a confirmation. This check is the parity verification that the v0.4 roadmap asks for; retiring
 Streamlit belongs to Core 1.0 and is not decided here.
+
+## Conclusion for v0.4.3
+
+The user decided on 2026-12-21 to include the two differences in this version. Both are closed: **Import → Read
+options…** changes how an imported dataset is read and, unlike the legacy GUI, keeps its steps; and a notice says when
+polars could not read a file directly, with a Parquet copy in the project instead of the legacy download. What remains
+is what the 0.4.2 conclusion lists as scheduled (Data Validation 1.4.0, Data Profiling 1.2.0) or left out on purpose
+(the "Learn" tab, which Core keeps as `databroom list <op> --demo`, and "Reload Broom").

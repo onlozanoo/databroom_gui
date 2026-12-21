@@ -420,6 +420,7 @@ Each minor version of the GUI works with one minor version of Core. `pip` instal
 
 | databroom-gui | databroom (Core) |
 |---|---|
+| 0.4.3 | `>=0.9.2,<0.10` |
 | 0.4.2 | `>=0.9.2,<0.10` |
 | 0.4.1 | `>=0.9.1,<0.10` |
 | 0.4.0 | `>=0.9,<0.10` |
