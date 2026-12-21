@@ -149,7 +149,7 @@ session.close()
 shutil.rmtree(os.path.join(out_dir, "project", ".databroom"), ignore_errors=True)  # cache and recovery copies
 shutil.rmtree(config, ignore_errors=True)
 shutil.rmtree(os.path.join(out_dir, "project", "logs"), ignore_errors=True)
-with open(os.path.join(out_dir, "info.json"), "w", encoding="utf-8") as f:
+with open(os.path.join(out_dir, "info.json"), "w", encoding="utf-8", newline="\n") as f:
     json.dump(report, f, indent=1, ensure_ascii=False)
     f.write("\n")
 print(json.dumps(report))
