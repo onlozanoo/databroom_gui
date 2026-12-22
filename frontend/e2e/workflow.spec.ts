@@ -108,4 +108,14 @@ test("a workflow drawn on the canvas: add, connect, move, remove, save and open 
   await expect(nodes).toHaveCount(2);
   await expect(edges).toHaveCount(0);
   await expect(page.getByRole("button", { name: t("pipeline.problems", { count: 1 }) })).toBeVisible();
+
+  // with the keyboard alone (a key first, so that focus shows as when reached with it): focus, select and remove a node
+  await page.getByRole("button", { name: t("pipeline.fit") }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await node("result").focus();
+  await expect(node("result")).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("heading", { name: "result" })).toBeVisible();
+  await page.keyboard.press("Delete");
+  await expect(nodes).toHaveCount(1);
 });
