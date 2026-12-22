@@ -15,8 +15,11 @@ Python 3.10 or newer. The package ships the compiled web app: Node.js is not nee
 
 ## What's new in 1.0.1
 
-More room for the data, and the same comfort on small screens:
+Whole folders, more room for the data, and the same comfort on small screens (it needs Databroom Core 1.0.1):
 
+- **Import a whole folder**: see the files it has that can be imported, subfolders too, choose which ones, and set how
+  they are read once for all the files of a type, or one by one. Files separated in another way are marked, and one that
+  cannot be read does not stop the others.
 - **Interface size**: on screens up to 960 px high everything is drawn smaller (90 %, or 80 % up to 800 px), so a 720p
   screen fits what a 1080p one does. *Settings* can fix it at 100, 90 or 80 %.
 - **A workspace panel of adjustable width**: drag its edge, or use the keyboard; a double click resets it.
@@ -54,6 +57,8 @@ The first stable version, with Databroom Core 1.0.
   Parquet. Each dataset has its engine (automatic, pandas or polars); the default is in Settings. Change the
   read options of an imported dataset later (separator, encoding, sheet, rows, engine): its steps are kept and run
   again. When polars cannot read a file directly, a notice says why and offers a Parquet copy in the project.
+- **Import a whole folder**: choose among the files found (subfolders too), with one configuration for all the files
+  of a type or one for each file.
 - **Explore** large tables (virtualized grid, type and missing values per column), select ranges, copy
   them to Excel or Sheets.
 - **Profile and Schema**: missing cells, duplicate rows and memory; per column, its distinct values and its

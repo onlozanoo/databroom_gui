@@ -77,6 +77,16 @@ def main(folder: Path, measurements: bool = False) -> None:
         "grupo": [("a", "b", "c", "d")[i % 4] for i in range(LARGE_ROWS)],
         "valor": [i % 100 for i in range(LARGE_ROWS)],
     }).to_csv(path, index=False))
+    # a folder that is imported whole: two separators, a sheet each book has in another place, and a subfolder
+    batch = folder / "lote"
+    (batch / "2024").mkdir(parents=True, exist_ok=True)
+    write(batch, "enero.csv", lambda path: data.head(5).to_csv(path, index=False, sep=";"))
+    write(batch, "febrero.csv", lambda path: data.tail(7).to_csv(path, index=False, sep=";"))
+    write(batch, "marzo.csv", lambda path: data.to_csv(path, index=False))
+    write(batch, "libro.xlsx", excel)
+    write(batch, "roto.json", lambda path: path.write_text("{esto no es json", encoding="utf-8"))
+    write(batch, "ventas.pkl", lambda path: data.to_pickle(path))
+    write(batch / "2024", "enero.csv", lambda path: data.head(3).to_csv(path, index=False, sep=";"))
     if measurements:
         write(folder, "millon.csv", lambda path: million().to_csv(path, index=False))
 

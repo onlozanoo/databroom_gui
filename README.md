@@ -169,6 +169,11 @@ CSV, TXT, TSV, Excel, JSON, Parquet and pickle. The dialog shows the first 50 ro
 - **Engine**: automatic (polars for Excel files and for other files of 50 MB or more, pandas for the rest), pandas or
   polars. Each dataset keeps its own; the one selected first is a preference in **Settings**.
 
+**Import the whole folder…** lists the files of the folder that can be imported, with those of its subfolders if you
+want, and you choose which ones. Set once how all the files of a type are read, and give any file options and a name of
+its own; the preview shows any of them. Files separated in another way are marked. Each file becomes a dataset; one that
+cannot be read does not stop the others, and you can change its options and try again.
+
 To read an imported dataset in another way, use **Import → Read options…**: the same options and preview, starting from
 how it is read now. Its steps are kept and run again on the data read; a step that fails is kept and marked, and
 **Undo** puts the earlier way back.

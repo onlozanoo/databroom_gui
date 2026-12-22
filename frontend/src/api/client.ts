@@ -48,8 +48,8 @@ async function parse<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-export async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`/api${path}`, { headers: { Accept: "application/json", ...limitHeader } });
+export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api${path}`, { headers: { Accept: "application/json", ...limitHeader }, signal });
   return parse<T>(response);
 }
 

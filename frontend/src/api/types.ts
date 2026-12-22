@@ -528,6 +528,29 @@ export interface DataFileEntry {
   size: number;
 }
 
+/** A data file of a folder that is imported whole. */
+export interface FolderFile extends DataFileEntry {
+  /** From the folder, with "/": other than the name for the files of subfolders. */
+  relative_path: string;
+  /** Seconds since 1970. */
+  modified: number;
+}
+
+export interface FolderFiles {
+  path: string;
+  files: FolderFile[];
+  /** The search ended before going through every subfolder. */
+  truncated: boolean;
+  /** Subfolders without permission to read them. */
+  unreadable: string[];
+}
+
+/** Of a delimited text file: the separator it is read with when none is chosen, and the one its first lines show. */
+export interface FileSeparators {
+  separator: string;
+  detected: string | null;
+}
+
 export interface FolderListing {
   path: string;
   parent: string | null;

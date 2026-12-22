@@ -16,10 +16,12 @@ interface DialogProps {
   footer?: ReactNode;
   /** In px at 100 % (it follows the size of the interface). */
   width?: number;
+  /** What had the focus before a dialog that this one replaces (``currentOpener`` when that one opened). */
+  opener?: HTMLElement | null;
 }
 
 /** What has the focus when a dialog opens; for an item of a menu, which closes, the button of the menu. */
-function currentOpener(): HTMLElement | null {
+export function currentOpener(): HTMLElement | null {
   const focused = document.activeElement as HTMLElement | null;
   const button = focused?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
   return button ? document.getElementById(button) : focused;
@@ -29,9 +31,9 @@ function currentOpener(): HTMLElement | null {
  * Modal with focus trap, Esc to close and focus restored to what opened it (DESIGN_GUIDE section 7). Rendered only while
  * it is open: Radix gives the focus back to its own Trigger alone, which these dialogs do not have.
  */
-export function Dialog({ open, onOpenChange, title, description, children, footer, width = 520 }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, children, footer, width = 520, opener: given }: DialogProps) {
   const { t } = useTranslation();
-  const [opener] = useState(currentOpener);
+  const [opener] = useState(() => (given === undefined ? currentOpener() : given));
   const giveFocusBack = (event: Event) => {
     event.preventDefault();
     // something else may have it already: the dialog that replaces this one

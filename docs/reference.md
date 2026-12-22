@@ -74,6 +74,19 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   separator detected in the first lines by Core `file_io.sniff_separator` is suggested) and encoding (automatic =
   UTF-8 with Core's latin-1 fallback, or `utf-8`, `latin-1`, `cp1252`). Excel: sheet chosen from the workbook's
   sheets (default: first). The options are stored in the manifest (`read_options`) and replayed on reopening.
+- **Import a folder (1.0.1):** *Import the whole folder…*, in the first step of the import dialog, lists the
+  importable files of the folder shown (Core `scan_folder`), with those of its subfolders if asked, without opening
+  any: type, size and date, filters by name and type, and a box to choose each one or all those shown. All are chosen
+  at first but pickles and the files that are already in the project. The search stops at 1,000 files or 15 seconds and says so.
+  Then the files are grouped by type: the options of a type are used for all its files, previewed on any of them, and
+  a file can have options and a dataset name of its own. Files whose first lines show another separator are marked,
+  and one button gives each its own. In the options of a type, *Rows of each file* is automatic (all, or the first
+  100,000 of a file with more than 1,000,000) or the same number for each. Pickles need the trust of each file, given
+  one by one or for all those listed. The files are imported one after another, each in a task (`POST
+  /api/datasets/import`); the first one becomes the active dataset, and the others are read when they are opened. A
+  file that fails keeps its error and does not stop the others: its options can be changed to try it again. **Stop**
+  cancels the one being read and leaves the rest; those already imported stay. Names: the file's, with the subfolder
+  or the extension added when it is repeated.
 - **Engine:** automatic (Core chooses: polars for Excel files and from 50 MB on), pandas or polars, chosen when
   importing and kept in the dataset (`engine`, only when it is not the one of the project's `settings`, which is
   automatic). A dataset made from another one keeps its engine. The choice offered first is a preference of this

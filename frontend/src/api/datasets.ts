@@ -9,6 +9,8 @@ import type {
   DatasetPreview,
   DatasetProfile,
   EngineChoice,
+  FileSeparators,
+  FolderFiles,
   ProjectState,
   RowWindow,
   SampleStatus,
@@ -240,6 +242,8 @@ export interface ImportVariables extends ImportOptions {
   /** Rows to work on (``rows`` 0 = all); omitted = the backend decides from the size of the file. */
   sample?: { rows: number; take: SampleTake; seed?: number };
   engine?: EngineChoice;
+  /** Make it the active dataset (by default). */
+  activate?: boolean;
 }
 
 /** Encodings offered for delimited text (Core reads UTF-8 and falls back to latin-1 by default). */
@@ -284,6 +288,33 @@ export function useImportPreview(target: ReadTarget | null, options: ImportOptio
     retry: false,
   });
   return { ...query, settling: wanted !== settled };
+}
+
+/** The data files of a folder (and of its subfolders), to import them together. No file is opened. */
+export function useDataFiles(folder: string, recursive: boolean) {
+  const params = new URLSearchParams({ path: folder, ...(recursive ? { recursive: "true" } : {}) });
+  return useQuery({
+    queryKey: ["fs", "data-files", folder, recursive] as const,
+    queryFn: ({ signal }) => getJson<FolderFiles>(`/fs/data-files?${params}`, signal),
+    placeholderData: keepPreviousData,
+    staleTime: Infinity, // the list does not change while the user chooses in it
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/** Per path of a delimited text file: the separators its first lines show. */
+export function useSeparators(paths: string[]) {
+  return useQuery({
+    queryKey: ["fs", "separators", paths] as const,
+    queryFn: async ({ signal }) =>
+      (await sendJson<{ separators: Record<string, FileSeparators> }>("POST", "/datasets/separators", { paths }, signal))
+        .separators,
+    enabled: paths.length > 0,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
 }
 
 export const useImportDataset = () =>

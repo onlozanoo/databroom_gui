@@ -493,8 +493,10 @@ class ProjectSession(OperationsMixin):
     def import_dataset(self, path: str, copy: bool = False, name: Optional[str] = None,
                        sep: Optional[str] = None, sheet: Optional[str] = None,
                        encoding: Optional[str] = None, sample: Optional[Dict[str, Any]] = None,
-                       engine: Optional[str] = None, trusted: bool = False) -> Dict[str, Any]:
-        """Add a file as a new dataset (linked by default) and make it the active one. ``sample``: the rows to
+                       engine: Optional[str] = None, trusted: bool = False,
+                       activate: bool = True) -> Dict[str, Any]:
+        """Add a file as a new dataset (linked by default) and make it the active one (``activate``: otherwise its
+        data is not kept in memory either, it is read again when the dataset is opened). ``sample``: the rows to
         work on (``{"rows", "take", "seed"}``; ``rows`` 0 = all); without it, a file with more than SAMPLE_THRESHOLD
         rows opens with its first SAMPLE_ROWS. ``engine``: auto, pandas or polars (without it, the project's). Of a
         pickle file, which has to be ``trusted``, the project keeps a Parquet copy."""
@@ -507,11 +509,11 @@ class ProjectSession(OperationsMixin):
         with ExitStack() as reading:
             if pickled is not None:  # kept until it is copied into the project, even if a preview ends first
                 file, file_type = reading.enter_context(self._pickle.reading(pickled, trusted))[0], "parquet"
-            return self._add_dataset(folder, file, file_type, options, pickled, copy, name, sample, engine)
+            return self._add_dataset(folder, file, file_type, options, pickled, copy, name, sample, engine, activate)
 
     def _add_dataset(self, folder: Optional[Path], file: Path, file_type: str, options: Dict[str, Any],
                      pickled: Optional[Path], copy: bool, name: Optional[str], sample: Optional[Dict[str, Any]],
-                     engine: Optional[str]) -> Dict[str, Any]:
+                     engine: Optional[str], activate: bool = True) -> Dict[str, Any]:
         """The rest of :meth:`import_dataset` once the file to read is known (of a pickle, its table)."""
         with self._lock:
             manifest = self._require()
@@ -549,11 +551,17 @@ class ProjectSession(OperationsMixin):
             if chosen:
                 dataset["sample"] = chosen
             manifest["datasets"].append(dataset)
-            manifest["ui"]["active_dataset"] = dataset["id"]
-            self._frames[dataset["id"]] = frame
-            self._limit_memory()
+            if activate:
+                manifest["ui"]["active_dataset"] = dataset["id"]
+                self._frames[dataset["id"]] = frame
+                self._limit_memory()
             self.dirty = True
             return self.state()
+
+    def separators(self, paths: List[str]) -> Dict[str, Dict[str, Optional[str]]]:
+        """``{"separator", "detected"}`` of each delimited text file of ``paths`` (the others are left out)."""
+        return {path: core_adapter.text_separators(path) for path in paths
+                if core_adapter.file_type_of(path) == "csv" and Path(path).is_file()}
 
     # -- samples: working on some rows of a large source --------------------------------------
     @staticmethod

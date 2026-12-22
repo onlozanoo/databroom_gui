@@ -6,8 +6,9 @@ Only names, sizes and types are listed; file contents are never read here.
 import os
 import string
 import sys
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from databroom_gui.config import default_projects_dir
 from databroom_gui.projects.errors import ProjectError
@@ -15,6 +16,8 @@ from databroom_gui.projects.manifest import MANIFEST_NAME
 from databroom_gui.services import core_adapter
 
 MAX_ENTRIES = 2000
+MAX_SCAN_FILES = 1000  # data files listed to import a folder
+SCAN_SECONDS = 15  # longest search in the subfolders
 
 
 def roots() -> List[str]:
@@ -33,6 +36,24 @@ def _is_hidden(entry: os.DirEntry) -> bool:
 def shortcuts() -> List[Dict[str, str]]:
     items = [("home", Path.home()), ("documents", Path.home() / "Documents"), ("projects", default_projects_dir())]
     return [{"id": key, "path": str(path)} for key, path in items if path.is_dir()]
+
+
+def scan_data_files(path: str, recursive: bool = False,
+                    given_up: Callable[[], bool] = lambda: False) -> Dict[str, Any]:
+    """The data files of a folder, to import them together: ``files`` with their ``relative_path`` and ``modified``
+    (seconds since 1970). With ``recursive``, also those of its subfolders: the search ends (``truncated``) after
+    MAX_SCAN_FILES or SCAN_SECONDS, or when nobody waits for it. ``unreadable``: subfolders without permission."""
+    folder = Path(path or "").expanduser()
+    if not path or not folder.is_dir():
+        raise ProjectError("not_found", "The folder does not exist", str(folder), 404)
+    deadline = time.monotonic() + SCAN_SECONDS
+    try:
+        found = core_adapter.scan_folder(str(folder), recursive, MAX_SCAN_FILES,
+                                         lambda: given_up() or time.monotonic() > deadline)
+    except OSError as exc:
+        raise ProjectError("permission_denied", "No permission to read this folder", str(folder), 403) from exc
+    found["files"] = [file for file in found["files"] if file["name"] != MANIFEST_NAME]
+    return found
 
 
 PIPELINE_EXTENSIONS = {".json": "pipeline"}

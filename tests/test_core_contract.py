@@ -11,10 +11,11 @@ from databroom import Broom
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "databroom_gui"
 USERS = {"services/core_adapter.py", "services/function_worker.py"}
 
-# The public modules of Core 1.0 (docs/public-api.md); each one lists its public names in __all__
+# The public modules of Core 1.0.1 (docs/public-api.md); each one lists its public names in __all__
 PUBLIC = {
     "databroom", "databroom.custom", "databroom.core", "databroom.core.engine", "databroom.core.file_io",
-    "databroom.core.registry", "databroom.core.execution", "databroom.core.pipeline_io", "databroom.core.history",
+    "databroom.core.folders", "databroom.core.registry", "databroom.core.execution", "databroom.core.pipeline_io",
+    "databroom.core.history",
     "databroom.core.snapshots", "databroom.core.custom", "databroom.core.macros", "databroom.core.profiling",
     "databroom.core.guides", "databroom.core.cells", "databroom.i18n", "databroom.generators",
     "databroom.generators.base",

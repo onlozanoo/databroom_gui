@@ -13,6 +13,8 @@ interface SampleRowsProps {
   onChange: (value: SampleDraft) => void;
   /** The rows of the file are being counted: nothing can be chosen yet. */
   counting?: boolean;
+  /** The rows are of each of several files, not of one. */
+  each?: boolean;
 }
 
 /**
@@ -20,7 +22,7 @@ interface SampleRowsProps {
  * and whether they are the first, the last or random ones (the seed gives the same random ones again). The box
  * rules: the slider only writes in it, and follows what is typed without changing it.
  */
-export function SampleRows({ total, value, onChange, counting = false }: SampleRowsProps) {
+export function SampleRows({ total, value, onChange, counting = false, each = false }: SampleRowsProps) {
   const { t, i18n } = useTranslation();
   const id = useId();
   const number = new Intl.NumberFormat(i18n.language);
@@ -74,7 +76,7 @@ export function SampleRows({ total, value, onChange, counting = false }: SampleR
           {counting
             ? ""
             : total === null
-              ? t("sample.totalUnknown")
+              ? t(each ? "sample.ofEach" : "sample.totalUnknown")
               : t("sample.total", { total: number.format(total) })}
         </span>
       </div>

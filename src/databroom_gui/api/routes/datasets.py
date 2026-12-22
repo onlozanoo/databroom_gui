@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from databroom_gui.api.routes.tasks import as_task, dataset_name
 from databroom_gui.api.waiting import while_wanted
 from databroom_gui.projects.session import ProjectSession
+from databroom_gui.services.filesystem import MAX_SCAN_FILES
 
 router = APIRouter()
 
@@ -40,6 +41,11 @@ class ImportBody(BaseModel):
     sample: Optional[SampleBody] = None  # rows to work on; None = the app decides from the size of the file
     engine: Optional[Literal["auto", "pandas", "polars"]] = None  # None = the one of the project's settings
     trusted: bool = False  # of a pickle file, which can run code: the user trusts it
+    activate: bool = True  # make it the active dataset (of several files imported together, only the first)
+
+
+class SeparatorsBody(BaseModel):
+    paths: List[str] = Field(max_length=MAX_SCAN_FILES)
 
 
 class ImportPreviewBody(BaseModel):
@@ -117,7 +123,15 @@ def import_dataset(body: ImportBody, request: Request) -> Dict[str, Any]:
     sample = body.sample.model_dump() if body.sample else None
     return as_task(request, "import", PurePath(body.path or "").name or body.path, None,
                    lambda: _session(request).import_dataset(body.path, body.copy_file, body.name, body.sep, body.sheet,
-                                                            body.encoding, sample, body.engine, body.trusted))
+                                                            body.encoding, sample, body.engine, body.trusted,
+                                                            body.activate))
+
+
+@router.post("/datasets/separators")
+def separators(body: SeparatorsBody, request: Request) -> Dict[str, Any]:
+    """Per delimited text file of ``paths``: the ``separator`` it is read with when none is chosen and the one
+    ``detected`` in its first lines, to see which files one configuration does not fit."""
+    return {"separators": _session(request).separators(body.paths)}
 
 
 @router.post("/datasets/count-rows")

@@ -1,36 +1,38 @@
+import { FolderInput } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useImportDataset } from "../api/datasets";
-import type { DataFileEntry } from "../api/types";
+import type { DataFileEntry, FolderListing } from "../api/types";
 import { errorText } from "../i18n/errors";
 import { FolderBrowser } from "../projects/FolderBrowser";
 import buttons from "../ui/buttons.module.css";
-import { Dialog } from "../ui/Dialog";
+import { currentOpener, Dialog } from "../ui/Dialog";
 import forms from "../ui/forms.module.css";
+import { stem } from "./folderImport";
 import styles from "./ImportDialog.module.css";
+import { ImportFolderDialog } from "./ImportFolderDialog";
 import { FilePreview, ReadFields, useReadForm } from "./ReadForm";
 import { useWorkspaceDialogs } from "./store";
 import workspace from "./Workspace.module.css";
 
 export { parseSeparator } from "./ReadForm";
 
-function stem(name: string): string {
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(0, dot) : name;
-}
-
 /**
  * Import a data file in two steps: choose it in the folder browser, then set how Core reads it (separator,
  * encoding, sheet) and which of its rows to work on (all of them unless the file is very large) while a preview of
  * its first rows shows the result. The rows are counted meanwhile; Import does not wait for it. Nothing is added
  * until Import. A pickle file can run code when it is opened: it is not read until the user says they trust it.
+ * The folder shown can also be imported whole (ImportFolderDialog).
  */
 export function ImportDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const { importFolder, setImportFolder, defaultEngine } = useWorkspaceDialogs();
   const importDataset = useImportDataset();
+  const [opener] = useState(currentOpener);
   const [folder, setFolder] = useState<string | null>(importFolder);
+  const [listing, setListing] = useState<FolderListing | null>(null); // the folder shown, once it is read
+  const [wholeFolder, setWholeFolder] = useState<string | null>(null);
   const [file, setFile] = useState<DataFileEntry | null>(null);
   const [configuring, setConfiguring] = useState(false);
   const [name, setName] = useState("");
@@ -65,16 +67,34 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
+  if (wholeFolder !== null) {
+    const back = () => {
+      setFolder(wholeFolder);
+      setWholeFolder(null);
+    };
+    return <ImportFolderDialog folder={wholeFolder} opener={opener} onBack={back} onClose={onClose} />;
+  }
+
   if (!configuring) {
     return (
       <Dialog
         open
+        opener={opener}
         onOpenChange={(open) => !open && onClose()}
         title={t("import.title")}
         description={t("import.intro")}
         width={760}
         footer={
           <>
+            <button
+              type="button"
+              className={`${buttons.button} ${styles.back}`}
+              disabled={!listing}
+              onClick={() => listing && setWholeFolder(listing.path)}
+            >
+              <FolderInput size={16} aria-hidden="true" />
+              {t("importFolder.open")}
+            </button>
             <button type="button" className={buttons.button} onClick={onClose}>
               {t("common.cancel")}
             </button>
@@ -88,7 +108,10 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           path={folder}
           mode="file"
           onNavigate={setFolder}
-          onListing={(listing) => listing && setImportFolder(listing.path)}
+          onListing={(shown) => {
+            setListing(shown);
+            if (shown) setImportFolder(shown.path);
+          }}
           selectedFile={file?.path ?? null}
           onSelectFile={choose}
           onActivateFile={(entry) => {

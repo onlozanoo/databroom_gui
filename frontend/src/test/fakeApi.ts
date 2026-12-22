@@ -79,6 +79,12 @@ function listing(path: string, entries: FolderListing["entries"] = [], files: Fo
   };
 }
 
+export interface FakeFile {
+  relative_path: string;
+  file_type: string;
+  sep?: string;
+}
+
 interface FakeState {
   project: ProjectState | null;
   /** Preview per dataset id; a missing one answers like a moved source file. */
@@ -109,6 +115,13 @@ interface FakeState {
   /** Operations of each project pipeline file (pipeline id -> functions); by default clean_columns, then
    *  remove_empty_rows as many times as the entry's step count asks. */
   pipelineSteps: Record<string, string[]>;
+  /** Data files of a folder and its subfolders, per folder path (``GET /fs/data-files``); ``sep``: the separator in
+   *  a delimited text file. */
+  folderFiles: Record<string, FakeFile[]>;
+  /** Paths that cannot be imported: the message of the error. */
+  importErrors: Record<string, string>;
+  /** Importing a file waits for it, like a large one. */
+  importing?: Promise<void>;
   /** Rows per file path, or ``path|sheet`` (12 480 by default). Samples are in ``project.samples``. */
   rowCounts: Record<string, RowCount>;
   /** Counting the rows of a file to import waits for it. */
@@ -153,6 +166,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     tasks: [],
     trusted: {},
     pipelineSteps: {},
+    folderFiles: {},
+    importErrors: {},
     rowCounts: {},
     fullRuns: {},
     processing: null,
@@ -244,7 +259,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const datasetRoute = path.match(
         /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/source-rows|\/source|\/parquet-copy|\/sample|\/process-all|\/retry|\/steps\/[^/]+(?:\/move)?)?$/,
       );
-      if (datasetRoute && manifest && !["import", "import-preview", "count-rows"].includes(datasetRoute[1])) {
+      if (datasetRoute && manifest && !["import", "import-preview", "count-rows", "separators"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
         const dataset = manifest.datasets.find((item) => item.id === id);
         if (!dataset) return fail("dataset_not_found", 404);
@@ -771,6 +786,27 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           }
           return json(params.get("files") === "true" ? found : { ...found, files: [] });
         }
+        case "GET /api/fs/data-files": {
+          const params = new URLSearchParams(query ?? "");
+          const root = params.get("path")!;
+          const files = (state.folderFiles[root] ?? [])
+            .filter((file) => params.get("recursive") === "true" || !file.relative_path.includes("/"))
+            .map((file, i) => ({
+              name: file.relative_path.split("/").pop()!, path: `${root}\\${file.relative_path.replaceAll("/", "\\")}`,
+              relative_path: file.relative_path, file_type: file.file_type, size: 1024 * (i + 1), modified: 1_766_000_000,
+            }));
+          return json({ path: root, files, truncated: false, unreadable: [] });
+        }
+        case "POST /api/datasets/separators": {
+          const separators: Record<string, unknown> = {};
+          for (const [root, files] of Object.entries(state.folderFiles)) {
+            for (const file of files) {
+              const full = `${root}\\${file.relative_path.replaceAll("/", "\\")}`;
+              if (body.paths.includes(full)) separators[full] = { separator: ",", detected: file.sep ?? null };
+            }
+          }
+          return json({ separators });
+        }
         case "POST /api/datasets/import-preview": {
           if (body.dataset_id) {
             const found = manifest?.datasets.find((item) => item.id === body.dataset_id);
@@ -816,6 +852,10 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           await state.counting;
           return json(state.rowCounts[`${body.path}|${body.sheet}`] ?? state.rowCounts[body.path] ?? { rows: 12480, sample_rows: null });
         case "POST /api/datasets/import": {
+          await state.importing;
+          if (state.importErrors[body.path]) {
+            return json({ detail: { code: "load_failed", message: state.importErrors[body.path], path: body.path } }, 422);
+          }
           const id = `ds_${manifest!.datasets.length + 1}`;
           const alias = `${body.name}_${id}`;
           const pickled = String(body.path).endsWith(".pkl");
@@ -825,7 +865,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             : { path: body.path, storage: body.copy ? "copied" : "linked", file_type: "csv" };
           const engine = body.engine && body.engine !== "auto" ? { engine: body.engine } : {};
           manifest!.datasets.push({ id, name: body.name, source: alias, steps: [], ...engine });
-          manifest!.ui.active_dataset = id;
+          if (body.activate !== false) manifest!.ui.active_dataset = id;
           state.previews[id] = makePreview(id);
           const samples = { ...state.project!.samples };
           if (body.sample?.rows) {

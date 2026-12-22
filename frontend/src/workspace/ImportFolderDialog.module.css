@@ -1,0 +1,274 @@
+/* Importing a folder. First step: the files found. Second step: files | options | preview. */
+.filters {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-2);
+}
+
+/* Reserved height: filtering does not resize the dialog */
+.scroll {
+  height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.table th,
+.table td {
+  height: 32px;
+  padding: 0 var(--space-3) 0 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table td {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-alt);
+  font: var(--text-label);
+}
+
+.table tbody tr:hover {
+  background: var(--surface-alt);
+}
+
+.table .box {
+  width: 36px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+}
+
+.box input {
+  display: block;
+  margin: 0;
+}
+
+.table .right {
+  text-align: right;
+}
+
+.table .fileCell {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink);
+  font: var(--text-body);
+  cursor: pointer;
+}
+
+.subfolder {
+  color: var(--muted);
+}
+
+.badge {
+  flex: none;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-cell);
+  color: var(--muted);
+  font: var(--text-label);
+}
+
+.empty {
+  margin: var(--space-4);
+  color: var(--muted);
+}
+
+.summary {
+  margin: var(--space-2) 0;
+  font-weight: 600;
+}
+
+.configure {
+  display: grid;
+  grid-template-columns: 250px minmax(220px, 280px) minmax(0, 1fr);
+  gap: var(--space-6);
+  min-width: 0;
+  min-height: 400px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.tree {
+  max-height: 440px;
+  margin: 0;
+  padding: var(--space-1);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  list-style: none;
+}
+
+.files {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.group,
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-cell);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.group {
+  font: var(--text-body-strong);
+}
+
+.item {
+  padding-left: var(--space-4);
+  font-size: 13px;
+}
+
+.group:hover:not(:disabled),
+.item:hover:not(:disabled) {
+  background: var(--surface-alt);
+}
+
+.group:disabled,
+.item:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.selected,
+.selected:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface-alt);
+}
+
+.itemName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  color: var(--muted);
+  font: var(--text-mono);
+}
+
+.item svg {
+  flex: none;
+}
+
+.done {
+  color: var(--accent);
+}
+
+.failedIcon {
+  color: var(--error);
+}
+
+.warnIcon {
+  color: var(--warn);
+}
+
+.heading {
+  margin: 0 0 var(--space-1);
+  font: var(--text-body-strong);
+  overflow-wrap: anywhere;
+}
+
+.heading + :not(.about) {
+  margin-top: var(--space-3);
+}
+
+.about {
+  margin: 0 0 var(--space-4);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.mixed {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--warn);
+  background: var(--surface-alt);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.mixed p {
+  margin: 0 0 var(--space-2);
+}
+
+.mixed button {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+}
+
+.ways {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.ways label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.progress,
+.failure {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  align-self: center;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.failure {
+  color: var(--error);
+}
+
+@media (max-width: 960px) {
+  .configure {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

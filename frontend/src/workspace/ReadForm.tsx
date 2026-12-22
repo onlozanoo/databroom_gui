@@ -30,6 +30,23 @@ export function parseSeparator(text: string): string | null {
   return value;
 }
 
+/** The separator written in a form (``""``: the one of the extension); null when it is not valid. */
+export const separatorOf = (text: string): string | null => (text === "" || isKnown(text) ? text : parseSeparator(text));
+
+/** The options a file of ``fileType`` is read with, as the API takes them; null when they are not valid yet. */
+export function readOptionsOf(
+  fileType: string | undefined,
+  { separator, encoding, sheet }: { separator: string | null; encoding: string; sheet: string },
+  trusted: boolean,
+): ImportOptions | null {
+  if (fileType === "csv") {
+    return separator === null ? null : { ...(separator ? { sep: separator } : {}), ...(encoding ? { encoding } : {}) };
+  }
+  if (fileType === "excel" && sheet) return { sheet };
+  if (fileType === "pickle") return trusted ? { trusted } : null;
+  return {};
+}
+
 const isKnown = (value: string) => SEPARATORS.some((option) => option.value === value);
 
 /** How the form starts. ``sample`` null: not chosen, which means the rows the app suggests for a new file or, with
@@ -46,14 +63,18 @@ export interface ReadStart {
 /**
  * The state of the read options of a file (separator, encoding, sheet, rows and engine) with the preview of its first
  * rows and the count of its rows, both requested again when the options settle. ``target`` null: nothing is read yet.
- * ``trusted``: of a pickle file, which is not read without it.
+ * ``trusted``: of a pickle file, which is not read without it. ``shared``: the options are of several files and
+ * ``target`` is only the one previewed: its rows are not counted, and by default each file opens with the rows the app
+ * suggests for it.
  */
-export function useReadForm(target: ReadTarget | null, fileType: string | undefined, start: ReadStart, trusted = false) {
+export function useReadForm(
+  target: ReadTarget | null, fileType: string | undefined, start: ReadStart, trusted = false, shared = false,
+) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const startSep = start.sep ?? "";
   const [sepChoice, setSepChoice] = useState(startSep === "" || isKnown(startSep) ? startSep : CUSTOM);
-  const [customSep, setCustomSep] = useState(startSep === "" || isKnown(startSep) ? "" : startSep);
+  const [customSep, setCustomSep] = useState(startSep === "" || isKnown(startSep) ? "" : startSep.trim());
   const [encoding, setEncoding] = useState(start.encoding ?? "");
   const [sheet, setSheetValue] = useState(start.sheet ?? "");
   const [engine, setEngine] = useState<EngineChoice>(start.engine);
@@ -64,18 +85,11 @@ export function useReadForm(target: ReadTarget | null, fileType: string | undefi
   const isExcel = fileType === "excel";
   const isPickle = fileType === "pickle";
   const separator = sepChoice === CUSTOM ? parseSeparator(customSep) : sepChoice;
-  let options: ImportOptions | null = {};
-  if (isText) {
-    options = separator === null ? null : { ...(separator ? { sep: separator } : {}), ...(encoding ? { encoding } : {}) };
-  } else if (isExcel && sheet) {
-    options = { sheet };
-  } else if (isPickle) {
-    options = trusted ? { trusted } : null;
-  }
+  const options = readOptionsOf(fileType, { separator, encoding, sheet }, trusted);
   const preview = useImportPreview(target, options);
   const data = options ? preview.data : undefined;
   const updating = options !== null && (preview.settling || preview.isFetching);
-  const count = useCountRows(target, options);
+  const count = useCountRows(shared ? null : target, options);
   // While the file is counted again with other options its last count stays, except for another sheet (other rows)
   const counting = (count.settling || count.isFetching) && (!count.data || isExcel);
   const total = counting ? null : (count.data?.rows ?? null);
@@ -85,7 +99,7 @@ export function useReadForm(target: ReadTarget | null, fileType: string | undefi
   const ready = options !== null && (counting || request !== null);
 
   return {
-    isText, isExcel, isPickle, options, preview, data, updating, count, counting, total, sample, draft, request, ready,
+    shared, isText, isExcel, isPickle, options, preview, data, updating, count, counting, total, sample, draft, request, ready,
     sepChoice, setSepChoice, customSep, setCustomSep, separator, encoding, setEncoding, sheet, engine, setEngine,
     setDraft,
     setSheet: (value: string) => {
@@ -96,6 +110,16 @@ export function useReadForm(target: ReadTarget | null, fileType: string | undefi
     applySeparator: (value: string) => {
       setSepChoice(isKnown(value) ? value : CUSTOM);
       setCustomSep(isKnown(value) ? "" : value === "\t" ? "\\t" : value);
+    },
+    /** Start again from other options. */
+    restart: (next: ReadStart) => {
+      const sep = next.sep ?? "";
+      setSepChoice(sep === "" || isKnown(sep) ? sep : CUSTOM);
+      setCustomSep(sep === "" || isKnown(sep) ? "" : sep.trim());
+      setEncoding(next.encoding ?? "");
+      setSheetValue(next.sheet ?? "");
+      setEngine(next.engine);
+      setDraft(next.sample);
     },
     /** Back to the defaults, for another file. */
     reset: () => {
@@ -198,7 +222,32 @@ export function ReadFields({ form }: { form: ReadForm }) {
         </div>
       )}
 
-      <SampleRows total={form.total} value={form.sample} onChange={form.setDraft} counting={form.counting} />
+      {form.shared && (
+        <div className={forms.field}>
+          <label className={forms.label} htmlFor="import-rows">
+            {t("importFolder.rows")}
+          </label>
+          <select
+            id="import-rows"
+            className={forms.input}
+            value={form.draft ? "choose" : "auto"}
+            onChange={(event) => form.setDraft(event.target.value === "auto" ? null : form.sample)}
+          >
+            <option value="auto">{t("importFolder.rowsAuto")}</option>
+            <option value="choose">{t("importFolder.rowsChoose")}</option>
+          </select>
+          {!form.draft && <p className={forms.hint}>{t("importFolder.rowsAutoHint")}</p>}
+        </div>
+      )}
+      {(!form.shared || form.draft) && (
+        <SampleRows
+          total={form.total}
+          value={form.sample}
+          onChange={form.setDraft}
+          counting={form.counting}
+          each={form.shared}
+        />
+      )}
 
       <div className={forms.field}>
         <label className={forms.label} htmlFor="import-engine">
@@ -222,6 +271,15 @@ export function ReadFields({ form }: { form: ReadForm }) {
   );
 }
 
+/** The name of a separator: "Semicolon (;)". */
+export function useSeparatorLabel() {
+  const { t } = useTranslation();
+  return (value: string) => {
+    const known = SEPARATORS.find((option) => option.value === value);
+    return known ? t(known.key) : `«${value}»`;
+  };
+}
+
 function Cell({ value }: { value: CellValue }) {
   if (value === null) return <span className={styles.null}>null</span>;
   return <>{String(value)}</>;
@@ -230,19 +288,19 @@ function Cell({ value }: { value: CellValue }) {
 /**
  * The first rows of the file as the form reads it, with what the preview found: the separator detected, columns of a
  * pickle that are text, or why the file cannot be read (``onOpenAgain``: read a pickle again after an error).
+ * ``suggest`` false: the options are not the form's to change, so it does not offer the separator detected.
  */
-export function FilePreview({ form, onOpenAgain }: { form: ReadForm; onOpenAgain?: () => void }) {
+export function FilePreview(
+  { form, onOpenAgain, suggest: offer = true }: { form: ReadForm; onOpenAgain?: () => void; suggest?: boolean },
+) {
   const { t, i18n } = useTranslation();
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const headingId = useId();
   const { data, preview, options, updating } = form;
 
-  const separatorLabel = (value: string) => {
-    const known = SEPARATORS.find((option) => option.value === value);
-    return known ? t(known.key) : `«${value}»`;
-  };
+  const separatorLabel = useSeparatorLabel();
   const detected = data?.detected_separator;
-  const suggest = form.isText && form.sepChoice === "" && detected && detected !== data?.separator;
+  const suggest = offer && form.isText && form.sepChoice === "" && detected && detected !== data?.separator;
   let status: string | null = null;
   if (!options) status = t(form.isPickle ? "import.previewUntrusted" : "import.previewWaiting");
   else if (!data && !preview.isError) status = t("import.previewLoading");

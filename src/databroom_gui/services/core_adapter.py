@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from databroom import i18n
 from databroom.core import registry
@@ -463,6 +463,34 @@ def file_type_of(path: str) -> Optional[str]:
     from pathlib import Path
 
     return importable_extensions().get(Path(path).suffix.lower())
+
+
+def scan_folder(path: str, recursive: bool, limit: int, stop: Callable[[], bool]) -> Dict[str, Any]:
+    """The files of a folder the GUI can import (Core ``folders.scan_folder``), at most ``limit`` and until ``stop()``.
+    No file is opened."""
+    from databroom.core import folders
+
+    scan = folders.scan_folder(path, recursive=recursive, limit=limit, stop=stop)
+    return {
+        "path": scan.folder,
+        "files": [{"name": file.name, "path": file.path, "relative_path": file.relative_path,
+                   "file_type": file.file_type, "size": file.size_bytes, "modified": file.modified}
+                  for file in scan.files],
+        "truncated": scan.truncated,
+        "unreadable": scan.unreadable,
+    }
+
+
+def text_separators(path: str) -> Dict[str, Optional[str]]:
+    """Of a delimited text file: the ``separator`` Core uses when none is chosen and the one ``detected`` in its first
+    lines (``None`` when there is none, as in a file with one column, or they cannot be read)."""
+    from databroom.core import file_io
+
+    try:
+        used = file_io.default_separator(path) or ","
+        return {"separator": used, "detected": file_io.sniff_separator(path, default="") or None}
+    except OSError:
+        return {"separator": ",", "detected": None}
 
 
 def convert_pickle(path: str, target: str) -> List[str]:
