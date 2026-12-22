@@ -12,6 +12,7 @@ import { ProjectsPage } from "../home/ProjectsPage";
 import { SettingsPage } from "../home/SettingsPage";
 import { ProjectDialogs } from "../projects/ProjectDialogs";
 import { AppShell } from "../shell/AppShell";
+import { initScale } from "../theme/scale";
 import { initTheme } from "../theme/theme";
 
 /** Browser warning before closing the tab with unsaved changes, in the project or in the editor of the Code module. */
@@ -50,6 +51,7 @@ export function AppRoutes() {
 export function App() {
   const [queryClient] = useState(() => new QueryClient());
   useEffect(() => initTheme(), []);
+  useEffect(() => initScale(), []);
   return (
     <QueryClientProvider client={queryClient}>
       <AppRoutes />

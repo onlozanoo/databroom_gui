@@ -33,6 +33,7 @@ import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 
 import type { CodeLanguageId } from "../api/types";
+import { rem } from "../theme/scale";
 import type { CodeEditorProps, MarkedLines } from "./CodeEditor";
 
 /** Colors come from the theme tokens (--code-*), so light and dark need no second style. */
@@ -48,7 +49,7 @@ const highlight = HighlightStyle.define([
 const theme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "var(--surface)", color: "var(--ink)" },
   "&.cm-focused": { outline: "2px solid var(--accent)", outlineOffset: "-2px" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", fontSize: "13px", lineHeight: "20px" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", fontSize: rem(13), lineHeight: rem(20) },
   ".cm-content": { caretColor: "var(--ink)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)" },
   ".cm-gutters": {

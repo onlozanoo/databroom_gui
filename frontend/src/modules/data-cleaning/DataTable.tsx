@@ -3,6 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { fetchCopy, MAX_COPY_CELLS, MAX_EDIT_CELLS, useEditCells, useRowPages, type EditCellsVariables } from "../../api/datasets";
 import type { CellValue, ColumnInfo, DatasetPreview } from "../../api/types";
 import { errorText } from "../../i18n/errors";
+import { useScale } from "../../theme/scale";
 import { dtypeCategory, editText, equalsCondition, invalidReason } from "./cellText";
 import styles from "./DataTable.module.css";
 import {
@@ -33,20 +35,24 @@ import {
   type GridSelection,
 } from "./gridSelection";
 
+/** Lengths in px at 100 %: virtualization needs them as numbers, so they follow the size of the interface here. */
 const ROW_HEIGHT = 28;
 const HEADER_HEIGHT = 64;
+const MIN_INDEX = 56;
 const MIN_COLUMN = 96;
 const MAX_COLUMN = 320;
+const MIN_EDITOR = 160;
 const CHAR_WIDTH = 8;
+const CELL_PADDING = 24;
 
-/** A fixed width per column (virtualization needs it): fits the header and a typical value. */
+/** A fixed width per column, in px at 100 %: fits the header and a typical value. */
 function columnWidth(column: ColumnInfo, sample: CellValue[][], index: number): number {
   let chars = Math.max(column.name.length, column.dtype.length, 12);
   for (const row of sample.slice(0, 50)) {
     const value = row[index];
     if (value !== null && value !== undefined) chars = Math.max(chars, String(value).length);
   }
-  return Math.min(MAX_COLUMN, Math.max(MIN_COLUMN, chars * CHAR_WIDTH + 24));
+  return Math.min(MAX_COLUMN, Math.max(MIN_COLUMN, chars * CHAR_WIDTH + CELL_PADDING));
 }
 
 function Cell({ value }: { value: CellValue }) {
@@ -129,9 +135,13 @@ export function DataTable({
   const editCells = useEditCells();
   const categories = useMemo(() => columns.map((column) => dtypeCategory(column.dtype)), [columns]);
 
+  // whole px: rows and columns stay aligned and their lines sharp at every size
+  const scale = useScale((state) => state.scale);
+  const rowHeight = Math.ceil(ROW_HEIGHT * scale);
+  const headerHeight = Math.ceil(HEADER_HEIGHT * scale);
   const widths = useMemo(
-    () => columns.map((column, index) => columnWidth(column, preview.rows, index)),
-    [columns, preview.rows],
+    () => columns.map((column, index) => Math.ceil(columnWidth(column, preview.rows, index) * scale)),
+    [columns, preview.rows, scale],
   );
   const offsets = useMemo(() => {
     const starts: number[] = [];
@@ -142,13 +152,13 @@ export function DataTable({
     }
     return starts;
   }, [widths]);
-  const indexWidth = Math.max(56, String(total).length * CHAR_WIDTH + 24);
+  const indexWidth = Math.ceil(Math.max(MIN_INDEX, String(total).length * CHAR_WIDTH + CELL_PADDING) * scale);
 
   const rowVirtualizer = useVirtualizer({
     count: total,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
-    scrollMargin: HEADER_HEIGHT,
+    estimateSize: () => rowHeight,
+    scrollMargin: headerHeight,
     overscan: 10,
   });
   const columnVirtualizer = useVirtualizer({
@@ -159,6 +169,22 @@ export function DataTable({
     scrollMargin: indexWidth,
     overscan: 3,
   });
+
+  // another size of the interface: every row and column is measured again, and the first row shown stays the first
+  const measuredScale = useRef(scale);
+  useLayoutEffect(() => {
+    if (measuredScale.current === scale) return;
+    const element = scrollRef.current;
+    const row = element ? element.scrollTop / Math.ceil(ROW_HEIGHT * measuredScale.current) : 0;
+    const across = element ? element.scrollLeft / measuredScale.current : 0;
+    measuredScale.current = scale;
+    rowVirtualizer.measure();
+    columnVirtualizer.measure();
+    if (element) {
+      element.scrollTop = row * rowHeight;
+      element.scrollLeft = across * scale;
+    }
+  }, [scale, rowHeight, rowVirtualizer, columnVirtualizer]);
 
   const virtualRows = rowVirtualizer.getVirtualItems();
   const virtualColumns = columnVirtualizer.getVirtualItems();
@@ -193,10 +219,10 @@ export function DataTable({
   const reveal = (cell: CellPos) => {
     const element = scrollRef.current;
     if (!element || !element.clientHeight) return;
-    const top = HEADER_HEIGHT + cell.row * ROW_HEIGHT;
-    if (top < element.scrollTop + HEADER_HEIGHT) element.scrollTop = top - HEADER_HEIGHT;
-    else if (top + ROW_HEIGHT > element.scrollTop + element.clientHeight) {
-      element.scrollTop = top + ROW_HEIGHT - element.clientHeight;
+    const top = headerHeight + cell.row * rowHeight;
+    if (top < element.scrollTop + headerHeight) element.scrollTop = top - headerHeight;
+    else if (top + rowHeight > element.scrollTop + element.clientHeight) {
+      element.scrollTop = top + rowHeight - element.clientHeight;
     }
     const left = indexWidth + offsets[cell.col];
     const right = left + widths[cell.col];
@@ -374,7 +400,7 @@ export function DataTable({
       return;
     }
     if (event.altKey) return;
-    const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 0) - HEADER_HEIGHT) / ROW_HEIGHT) - 1);
+    const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 0) - headerHeight) / rowHeight) - 1);
     const next = moveSelection(current, key, { shift: event.shiftKey, ctrl }, total, columns.length, page);
     if (!next) return;
     event.preventDefault();
@@ -613,7 +639,7 @@ export function DataTable({
                 }
               }}
             >
-              <thead className={styles.head} style={{ height: HEADER_HEIGHT }}>
+              <thead className={styles.head} style={{ height: headerHeight }}>
                 <tr className={styles.row} style={{ width: rowWidth }} aria-rowindex={1}>
                   <th
                     scope="col"
@@ -659,7 +685,7 @@ export function DataTable({
                     <tr
                       key={virtual.key}
                       className={styles.row}
-                      style={{ width: rowWidth, height: ROW_HEIGHT, transform: `translateY(${virtual.start - HEADER_HEIGHT}px)` }}
+                      style={{ width: rowWidth, height: rowHeight, transform: `translateY(${virtual.start - headerHeight}px)` }}
                       aria-rowindex={virtual.index + 2}
                       aria-busy={row ? undefined : true}
                     >
@@ -713,16 +739,16 @@ export function DataTable({
               <div
                 className={styles.editor}
                 style={{
-                  top: HEADER_HEIGHT + editor.row * ROW_HEIGHT,
+                  top: headerHeight + editor.row * rowHeight,
                   left: indexWidth + offsets[editor.col],
-                  width: Math.max(widths[editor.col], 160),
+                  width: Math.max(widths[editor.col], Math.ceil(MIN_EDITOR * scale)),
                 }}
               >
                 <input
                   ref={editorRef}
                   autoFocus
                   className={styles.editorInput}
-                  style={{ height: ROW_HEIGHT }}
+                  style={{ height: rowHeight }}
                   value={editor.text}
                   aria-label={t("table.editCell", { row: number.format(editor.row + 1), column: columns[editor.col]?.name ?? "" })}
                   aria-invalid={editor.error ? true : undefined}

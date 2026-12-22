@@ -3,7 +3,9 @@ import { Check, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { isLanguage, LANGUAGES, setLanguage } from "../i18n";
+import { SCALES, useScale, type ScalePreference } from "../theme/scale";
 import { useTheme, type ThemePreference } from "../theme/theme";
+import { useScaleText } from "./scaleText";
 import styles from "./SettingsMenu.module.css";
 
 const THEMES: { value: ThemePreference; key: string }[] = [
@@ -17,6 +19,9 @@ export function SettingsMenu({ label }: { label?: string }) {
   const text = label ?? t("topbar.settings");
   const preference = useTheme((state) => state.preference);
   const setPreference = useTheme((state) => state.setPreference);
+  const size = useScale((state) => state.preference);
+  const setSize = useScale((state) => state.setPreference);
+  const sizeText = useScaleText();
 
   return (
     <DropdownMenu.Root>
@@ -37,6 +42,20 @@ export function SettingsMenu({ label }: { label?: string }) {
                   <Check size={14} aria-hidden="true" />
                 </DropdownMenu.ItemIndicator>
                 {t(theme.key)}
+              </DropdownMenu.RadioItem>
+            ))}
+          </DropdownMenu.RadioGroup>
+
+          <DropdownMenu.Separator className={styles.separator} />
+
+          <DropdownMenu.Label className={styles.label}>{t("settings.scale")}</DropdownMenu.Label>
+          <DropdownMenu.RadioGroup value={size} onValueChange={(value) => setSize(value as ScalePreference)}>
+            {SCALES.map((value) => (
+              <DropdownMenu.RadioItem key={value} value={value} className={styles.item}>
+                <DropdownMenu.ItemIndicator className={styles.indicator}>
+                  <Check size={14} aria-hidden="true" />
+                </DropdownMenu.ItemIndicator>
+                {sizeText(value)}
               </DropdownMenu.RadioItem>
             ))}
           </DropdownMenu.RadioGroup>

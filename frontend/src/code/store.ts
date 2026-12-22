@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { setFunctionLimit } from "../api/client";
 import type { CodeLanguageId, EditorBackup, OwnScope } from "../api/types";
 import type { FormValues } from "../operations/form";
+import { useScale } from "../theme/scale";
 
 /**
  * Shared code service (GUI-040-003): the state of the Code module's editor. It lives outside the modules so
@@ -36,7 +37,7 @@ function initialLanguage(): CodeLanguageId {
 function initialPreview(): boolean {
   const saved = localStorage.getItem(CODE_PREVIEW_KEY);
   if (saved === "open" || saved === "closed") return saved === "open";
-  return window.innerWidth >= CODE_PREVIEW_MIN_WIDTH;
+  return window.innerWidth / useScale.getState().scale >= CODE_PREVIEW_MIN_WIDTH;
 }
 
 /** Generated code edited by hand: ``base`` is the generated text it started from. */

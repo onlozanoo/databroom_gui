@@ -3,9 +3,11 @@ import { useTranslation } from "react-i18next";
 import { limitText } from "../code/RunParts";
 import { RUN_TIMEOUTS, useCodeWorkspace } from "../code/store";
 import { isLanguage, LANGUAGES, setLanguage } from "../i18n";
+import { SCALES, useScale } from "../theme/scale";
 import { useTheme, type ThemePreference } from "../theme/theme";
 import { ENGINES, useWorkspaceDialogs } from "../workspace/store";
 import styles from "./PreferencesControls.module.css";
+import { useScaleText } from "./scaleText";
 
 const THEMES: { value: ThemePreference; key: string }[] = [
   { value: "light", key: "settings.themeLight" },
@@ -13,11 +15,14 @@ const THEMES: { value: ThemePreference; key: string }[] = [
   { value: "system", key: "settings.themeSystem" },
 ];
 
-/** Theme, language, the engine offered when importing and the time limit of runs as radio groups (Home > Settings). */
+/** Theme, size, language, the engine offered when importing and the time limit of runs as radio groups (Home > Settings). */
 export function PreferencesControls() {
   const { t, i18n } = useTranslation();
   const preference = useTheme((state) => state.preference);
   const setPreference = useTheme((state) => state.setPreference);
+  const size = useScale((state) => state.preference);
+  const setSize = useScale((state) => state.setPreference);
+  const sizeText = useScaleText();
   const runTimeout = useCodeWorkspace((state) => state.runTimeout);
   const setRunTimeout = useCodeWorkspace((state) => state.setRunTimeout);
   const defaultEngine = useWorkspaceDialogs((state) => state.defaultEngine);
@@ -37,6 +42,16 @@ export function PreferencesControls() {
               onChange={() => setPreference(theme.value)}
             />
             {t(theme.key)}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className={styles.group}>
+        <legend className={styles.legend}>{t("settings.scale")}</legend>
+        <p className={styles.hint}>{t("settings.scaleHint")}</p>
+        {SCALES.map((value) => (
+          <label key={value} className={styles.option}>
+            <input type="radio" name="scale" value={value} checked={size === value} onChange={() => setSize(value)} />
+            {sizeText(value)}
           </label>
         ))}
       </fieldset>

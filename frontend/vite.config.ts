@@ -1,11 +1,15 @@
 import react from "@vitejs/plugin-react";
 import { configDefaults, defineConfig } from "vitest/config";
 
+import { pxToRemPlugin } from "./pxToRem.ts";
+
 // The FastAPI server (databroom-gui --no-browser) listens on 8765 during development
 const API_URL = process.env.DATABROOM_API_URL ?? "http://127.0.0.1:8765";
 
 export default defineConfig({
   plugins: [react()],
+  // the size of the interface is the root font size (src/theme/scale.ts)
+  css: { postcss: { plugins: [pxToRemPlugin] } },
   build: {
     // Bundled into the Python package (src/databroom_gui/static)
     outDir: "../src/databroom_gui/static",

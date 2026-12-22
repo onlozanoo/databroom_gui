@@ -231,9 +231,13 @@
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
-/* the column's type is muted, which is below 4.5:1 on these backgrounds (theme/contrast.test.ts) */
+/* the colors of the column's type and nulls are below 4.5:1 on these backgrounds (theme/contrast.test.ts) */
 .table thead th.headerMarked .dtype,
-.table thead th.headerFull .dtype {
+.table thead th.headerMarked .complete,
+.table thead th.headerMarked .missing,
+.table thead th.headerFull .dtype,
+.table thead th.headerFull .complete,
+.table thead th.headerFull .missing {
   color: var(--ink);
 }
 

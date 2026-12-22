@@ -6,11 +6,15 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>databroom</title>
     <script>
-      // Apply the saved theme before the first paint (avoids a light flash in dark mode)
+      // Apply the saved theme and size before the first paint (src/theme/theme.ts and scale.ts)
       (function () {
         var pref = localStorage.getItem("databroom.theme") || "system";
         var dark = pref === "dark" || (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.dataset.theme = dark ? "dark" : "light";
+        var size = { 100: 1, 90: 0.9, 80: 0.8 }[localStorage.getItem("databroom.scale")];
+        var height = screen.height;
+        if (!size) size = height > 0 && height <= 800 ? 0.8 : height > 0 && height <= 960 ? 0.9 : 1;
+        document.documentElement.style.fontSize = 16 * size + "px";
       })();
     </script>
   </head>

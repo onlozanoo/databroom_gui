@@ -13,7 +13,8 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "e2e", "vite.config.ts", "playwright.config.ts", "playwright.perf.config.ts"]
+  "include": ["src", "e2e", "pxToRem.ts", "vite.config.ts", "playwright.config.ts", "playwright.perf.config.ts"]
 }

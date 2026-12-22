@@ -30,6 +30,27 @@ button {
   outline-offset: 2px;
 }
 
+/* Icons are drawn at the size they ask for, in px: they follow the size of the interface as the text does */
+.lucide[width="12"] {
+  width: 12px;
+  height: 12px;
+}
+
+.lucide[width="14"] {
+  width: 14px;
+  height: 14px;
+}
+
+.lucide[width="16"] {
+  width: 16px;
+  height: 16px;
+}
+
+.lucide[width="20"] {
+  width: 20px;
+  height: 20px;
+}
+
 code,
 kbd,
 pre {

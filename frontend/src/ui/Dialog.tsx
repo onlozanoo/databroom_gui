@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { rem } from "../theme/scale";
 import buttons from "./buttons.module.css";
 import styles from "./Dialog.module.css";
 
@@ -13,6 +14,7 @@ interface DialogProps {
   description?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
+  /** In px at 100 % (it follows the size of the interface). */
   width?: number;
 }
 
@@ -23,7 +25,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className={styles.overlay} />
-        <RadixDialog.Content className={styles.content} style={{ width: `min(${width}px, calc(100vw - 32px))` }}>
+        <RadixDialog.Content className={styles.content} style={{ width: `min(${rem(width)}, calc(100vw - ${rem(32)}))` }}>
           <div className={styles.header}>
             <RadixDialog.Title className={styles.title}>{title}</RadixDialog.Title>
             <RadixDialog.Close className={buttons.icon} aria-label={t("common.close")}>

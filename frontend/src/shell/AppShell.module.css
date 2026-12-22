@@ -12,6 +12,7 @@
 
 .main {
   grid-area: main;
+  container: main / inline-size; /* the Code module folds its columns by this width */
   min-height: 0;
   overflow: hidden;
   background: var(--bg);

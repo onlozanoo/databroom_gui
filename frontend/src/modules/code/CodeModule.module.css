@@ -171,8 +171,10 @@
   grid-template-columns: var(--code-steps-width) minmax(0, 1fr);
 }
 
-/* narrower windows: tighter columns (the preview also starts folded below 1366 px, see code/store.ts) */
-@media (max-width: 1365px) {
+/* a narrower central area (.main of the shell): tighter columns. It depends on the window, the size of the interface and
+   the width of the side panel. In rem, as conditions are not compiled from px: 1125 px and 859 px at 100 %, a window of
+   1365 px and 1099 px with the side panel at 240 px (the preview starts folded below 1366 px, see code/store.ts) */
+@container main (max-width: 70.3125rem) {
   .columns {
     grid-template-columns: 200px minmax(0, 1fr) minmax(220px, 26%);
     gap: var(--space-2);
@@ -180,7 +182,7 @@
 }
 
 /* the preview folds first on narrow screens */
-@media (max-width: 1099px) {
+@container main (max-width: 53.6875rem) {
   .columns,
   .columns.noPreview {
     grid-template-columns: 200px minmax(0, 1fr);

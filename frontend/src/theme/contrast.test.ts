@@ -112,9 +112,11 @@ describe.each(Object.entries(THEMES))("contrast of the %s theme", (_, theme) => 
     // the table's selection: what is written on each background
     [".table td.selected", ["ink", "muted"]], // cells, and null in muted
     [".table td.selected.active", ["ink", "muted"]],
-    // the column's name, and its type (muted, unless the marked header gives it another color)
-    [".table thead th.headerMarked", ["ink", textColor(".table thead th.headerMarked .dtype", textColor(".dtype", "ink"))]],
-    [".table thead th.headerFull", ["ink", textColor(".table thead th.headerFull .dtype", textColor(".dtype", "ink"))]],
+    // the column's name, its type and its nulls (their own color, unless the marked header gives them another)
+    ...[".table thead th.headerMarked", ".table thead th.headerFull"].map((header): [string, string[]] => [
+      header,
+      ["ink", ...[".dtype", ".complete", ".missing"].map((part) => textColor(`${header} ${part}`, textColor(part, "ink")))],
+    ]),
   ])("text on %s is 4.5:1", (selector, names) => {
     const background = mixed(selector as string, theme);
     for (const name of names as string[]) expect(ratio(color(name), background), name).toBeGreaterThanOrEqual(4.5);
