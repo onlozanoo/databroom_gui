@@ -189,8 +189,8 @@ export function SavePipelineDialog({ datasetId, onClose }: { datasetId: string; 
             reset();
           }}
           onListing={(listing) => {
-            setListed(listing.path);
-            setPipelineFolder(listing.path);
+            setListed(listing?.path ?? null);
+            if (listing) setPipelineFolder(listing.path);
           }}
         />
       )}
@@ -279,7 +279,7 @@ export function ApplyPipelineDialog({
             mode="file"
             fileKind="pipeline"
             onNavigate={setFolder}
-            onListing={(listing) => setPipelineFolder(listing.path)}
+            onListing={(listing) => listing && setPipelineFolder(listing.path)}
             selectedFile={file?.path ?? null}
             onSelectFile={setFile}
             onActivateFile={(entry) => {

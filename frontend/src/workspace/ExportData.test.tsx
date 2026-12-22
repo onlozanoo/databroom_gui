@@ -91,6 +91,33 @@ describe("Export data", () => {
     expect(exportBodies(api).at(-1)).toEqual({ folder: "C:\\Data", name: "ventas", format: "xlsx" });
   });
 
+  it("waits for the folder it goes to: nothing is written in the one before", async () => {
+    const api = installFakeApi({ project: withSteps(), previews: { ds_1: makePreview("ds_1") } });
+    const answer = globalThis.fetch;
+    let release = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (/\/api\/fs\/folders\?.*Data$/.test(String(input))) await late; // the listing of C:\Data is slow
+      return answer(input, init);
+    });
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await screen.findByRole("grid");
+
+    const dialog = await openExport(user);
+    await within(dialog).findByRole("list", { name: "Carpetas en C:\\Docs\\Databroom" });
+    const path = within(dialog).getByRole("textbox", { name: "Ruta" });
+    await user.clear(path);
+    await user.type(path, "C:\\Data{Enter}");
+    expect(within(dialog).getByRole("button", { name: "Exportar" })).toBeDisabled();
+    release();
+    await within(dialog).findByRole("list", { name: "Carpetas en C:\\Data" });
+    await user.click(within(dialog).getByRole("radio", { name: "Excel (.xlsx)" }));
+    await user.click(within(dialog).getByRole("button", { name: "Exportar" }));
+    expect(await within(dialog).findByText("C:\\Data\\ventas.xlsx")).toBeInTheDocument();
+    expect(exportBodies(api).map((body) => (body as { folder: string }).folder)).toEqual(["C:\\Data"]);
+  });
+
   it("exports the earlier state being viewed and says which step it is", async () => {
     const api = installFakeApi({ project: withSteps(), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();

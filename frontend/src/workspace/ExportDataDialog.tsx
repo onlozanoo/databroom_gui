@@ -125,8 +125,8 @@ export function ExportDataDialog({ datasetId, at, onClose }: { datasetId: string
           reset();
         }}
         onListing={(listing) => {
-          setListed(listing.path);
-          setExportFolder(listing.path);
+          setListed(listing?.path ?? null);
+          if (listing) setExportFolder(listing.path);
         }}
       />
 

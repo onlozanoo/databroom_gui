@@ -188,8 +188,8 @@ function CodeFileDialog({
             reset();
           }}
           onListing={(listing) => {
-            setListed(listing.path);
-            setScriptFolder(listing.path);
+            setListed(listing?.path ?? null);
+            if (listing) setScriptFolder(listing.path);
           }}
         />
       )}

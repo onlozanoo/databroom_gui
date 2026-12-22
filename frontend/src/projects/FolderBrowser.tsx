@@ -32,7 +32,8 @@ interface FolderBrowserProps {
   onSelect?: (entry: FolderEntry | null) => void;
   /** Double click / Enter on a project folder. */
   onActivate?: (entry: FolderEntry) => void;
-  onListing?: (listing: FolderListing) => void;
+  /** The folder shown; null while another one is read, or when it cannot be: nothing may go to the one before. */
+  onListing?: (listing: FolderListing | null) => void;
   /** "file" mode: path of the selected file, selection and double click / Enter. */
   selectedFile?: string | null;
   onSelectFile?: (file: DataFileEntry | null) => void;
@@ -62,10 +63,8 @@ export function FolderBrowser({
   const editing = useRef(false);
 
   useEffect(() => {
-    if (listing) {
-      if (!editing.current) setTyped(listing.path);
-      onListing?.(listing);
-    }
+    if (listing && !editing.current) setTyped(listing.path);
+    onListing?.(listing ?? null);
   }, [listing]);
 
   const go = (target: string) => {

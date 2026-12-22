@@ -88,7 +88,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           path={folder}
           mode="file"
           onNavigate={setFolder}
-          onListing={(listing) => setImportFolder(listing.path)}
+          onListing={(listing) => listing && setImportFolder(listing.path)}
           selectedFile={file?.path ?? null}
           onSelectFile={choose}
           onActivateFile={(entry) => {

@@ -70,7 +70,7 @@ export function ImportFunctionDialog({ onClose }: { onClose: () => void }) {
           setFolder(path);
           run.reset();
         }}
-        onListing={(listing) => setFunctionFolder(listing.path)}
+        onListing={(listing) => listing && setFunctionFolder(listing.path)}
         selectedFile={file?.path ?? null}
         onSelectFile={(entry) => {
           setFile(entry);
