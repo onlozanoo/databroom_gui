@@ -335,3 +335,48 @@ def test_a_workflow_path_outside_its_folder_is_refused(api, tmp_path, path):
     assert failed(api.post("/api/projects/open", json={"path": str(folder)})) == (400, "invalid_manifest")
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(document, SCHEMA)
+
+
+def test_the_catalog_has_the_node_kinds_and_every_operation(api):
+    catalog = ok(api.get("/api/workflow-catalog"))
+    kinds = {item["kind"]: item for item in catalog["nodes"]}
+    assert set(kinds) == {"source", "operation", "combine", "validation", "subpipeline", "output"}
+    assert {item["name"] for item in catalog["port_types"]} >= {"dataset", "float", "date"}
+    # parameters and texts are the ones of /api/operations: the catalog only adds what the graph needs
+    named = [operation["name"] for item in catalog["nodes"] for operation in item.get("operations", [])]
+    assert sorted(named) == sorted(item["name"] for item in ok(api.get("/api/operations")))
+    join = next(item for item in kinds["combine"]["operations"] if item["name"] == "join")
+    assert [port["name"] for port in join["inputs"]] == ["left", "right"]
+    assert "params" not in join and "description" not in join
+
+
+def test_a_workflow_that_cannot_run_is_saved_with_its_problems(api, tmp_path):
+    new_project(api, tmp_path)
+    workflow = create(api)
+    assert workflow["graph"] == {"issues": [], "ports": {}}
+    document = edited(workflow["document"])
+    document["definition"]["edges"] = []
+    saved = ok(update(api, workflow, document))["workflow"]
+    assert [(item["code"], item["node_id"]) for item in saved["graph"]["issues"]] == [("workflow_missing_input", "n_2")]
+    assert [port["name"] for port in saved["graph"]["ports"]["n_2"]["inputs"]] == ["input"]
+    ok(api.post("/api/project/save"))
+    assert get(api, workflow["id"]) == saved
+
+
+def test_checking_a_document_changes_nothing(api, tmp_path):
+    new_project(api, tmp_path)
+    workflow = create(api)
+    ok(api.post("/api/project/save"))
+    document = edited(workflow["document"])
+    document["definition"]["nodes"].insert(1, {"id": "n_3", "kind": "operation",
+                                               "config": {"operation": "drop_duplicates"}})
+    document["definition"]["edges"] = [
+        {"id": "e_1", "from": {"node": "n_3", "port": "result"}, "to": {"node": "n_3", "port": "input"}},
+        {"id": "e_2", "from": {"node": "n_1", "port": "dataset"}, "to": {"node": "n_2", "port": "rows"}},
+    ]
+    report = ok(api.post("/api/workflows/check", json={"document": document}))
+    found = {(item["code"], item["node_id"], item["edge_id"]) for item in report["issues"]}
+    assert found == {("workflow_cycle", "n_3", None), ("workflow_unknown_port", "n_2", "e_2"),
+                     ("workflow_missing_input", "n_2", None)}
+    assert get(api, workflow["id"]) == workflow and not ok(api.get("/api/project"))["dirty"]
+    assert failed(api.post("/api/workflows/check", json={"document": {}})) == (422, "workflow_invalid_format")
