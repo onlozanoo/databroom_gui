@@ -66,6 +66,10 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   `POST /api/workflows/{id}/export`. A `PUT` sends the `revision` the change was made on (409 `revision_conflict` when
   it is not the current one) and Core checks the document (422 `workflow_<code>`). Like steps, changes are unsaved
   until the project is saved and are part of the recovery copy. Nothing in a workflow is run by these requests.
+- **Workflow graphs:** `GET /api/workflow-catalog` gives the node kinds and port types (an operation's parameters and
+  texts stay in `/api/operations`). Each workflow comes with `graph`: `issues` (`workflow_<code>`, `node_id`,
+  `edge_id`) and the `ports` of its nodes; `POST /api/workflows/check` gives the same for a document that is not saved.
+  A graph with problems is saved as it is: Core decides what can run.
 - Recent projects live in the user config dir (`%APPDATA%\databroom\recent.json`, `~/Library/Application
   Support/databroom`, `~/.config/databroom`), never inside a project.
 

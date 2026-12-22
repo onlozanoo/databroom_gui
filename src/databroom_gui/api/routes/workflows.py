@@ -4,6 +4,8 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from databroom_gui.projects.session import ProjectSession
+from databroom_gui.projects.workflows import inspect
+from databroom_gui.services import core_adapter
 
 router = APIRouter()
 
@@ -21,6 +23,10 @@ class UpdateBody(BaseModel):
     revision: str  # of the document the change was made on
 
 
+class CheckBody(BaseModel):
+    document: Dict[str, Any]
+
+
 class ImportBody(BaseModel):
     path: str
 
@@ -29,6 +35,18 @@ class ExportBody(BaseModel):
     folder: str
     name: Optional[str] = None
     overwrite: bool = False
+
+
+@router.get("/workflow-catalog")
+def catalog() -> Dict[str, Any]:
+    """The port types and node kinds, with the ports of every operation (its parameters: /api/operations)."""
+    return core_adapter.workflow_catalog()
+
+
+@router.post("/workflows/check")
+def check(body: CheckBody) -> Dict[str, Any]:
+    """The problems and ports of a document that is being edited, without saving it: ``issues`` and ``ports``."""
+    return inspect(body.document)
 
 
 @router.get("/workflows")

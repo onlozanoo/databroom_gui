@@ -32,6 +32,19 @@ def _error(exc: CoreOperationError, path: Optional[Path] = None) -> ProjectError
     return ProjectError(exc.code, exc.message, str(path) if path else None, 422, exc.details)
 
 
+def inspect(document: Dict[str, Any]) -> Dict[str, Any]:
+    """The problems and ports of a document's graph (``workflow_<code>`` when it is not a workflow)."""
+    try:
+        return core_adapter.inspect_workflow(document)
+    except CoreOperationError as exc:
+        raise _error(exc) from exc
+
+
+def described(workflow_id: str, document: Dict[str, Any]) -> Dict[str, Any]:
+    """A workflow as the interface gets it."""
+    return {"id": workflow_id, "revision": revision(document), "document": document, "graph": inspect(document)}
+
+
 def read_file(path: Path) -> Dict[str, Any]:
     """A workflow file, checked by Core."""
     try:
@@ -90,7 +103,7 @@ class WorkflowsMixin:
 
     def _workflow_state(self, workflow_id: str, document: Dict[str, Any]) -> Dict[str, Any]:
         state = self.state()
-        state["workflow"] = {"id": workflow_id, "revision": revision(document), "document": document}
+        state["workflow"] = described(workflow_id, document)
         return state
 
     def _add_workflow(self, document: Dict[str, Any]) -> Dict[str, Any]:
@@ -122,8 +135,7 @@ class WorkflowsMixin:
 
     def workflow(self, workflow_id: str) -> Dict[str, Any]:
         with self._lock:
-            document = self._workflow_document(self._workflow_entry(workflow_id))
-            return {"id": workflow_id, "revision": revision(document), "document": document}
+            return described(workflow_id, self._workflow_document(self._workflow_entry(workflow_id)))
 
     def create_workflow(self, name: str) -> Dict[str, Any]:
         with self._lock:

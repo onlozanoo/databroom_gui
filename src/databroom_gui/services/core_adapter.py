@@ -135,6 +135,32 @@ def write_workflow(document: Dict[str, Any], path: str) -> None:
     _workflow(lambda core: core.save_workflow(core.parse_workflow(document), path))
 
 
+def workflow_catalog() -> Dict[str, Any]:
+    """The port types and node kinds of a workflow. An operation's parameters and texts are in
+    :func:`list_operations`; here are only its ports, engines and translations."""
+    from databroom import workflow
+
+    return {"port_types": workflow.port_types(), "nodes": workflow.describe_nodes()}
+
+
+def inspect_workflow(document: Dict[str, Any]) -> Dict[str, Any]:
+    """What stops the graph from running (``issues``, coded like the errors) and the ports of each node that can
+    tell them (``ports``)."""
+    def inspect(core):
+        parsed = core.parse_workflow(document)
+        ports = {}
+        for node in parsed.nodes:
+            try:
+                ports[node["id"]] = core.node_ports(node)
+            except core.WorkflowError:  # check_graph reports it
+                pass
+        issues = [{"code": f"workflow_{problem.code}", "message": problem.message, "node_id": problem.node_id,
+                   "edge_id": problem.edge_id} for problem in core.check_graph(parsed)]
+        return {"issues": issues, "ports": ports}
+
+    return _workflow(inspect)
+
+
 # ---------------------------------------------------------------------------
 # The user's own functions (Core custom): read without running them, run in another process
 # ---------------------------------------------------------------------------
