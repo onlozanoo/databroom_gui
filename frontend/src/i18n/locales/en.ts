@@ -19,6 +19,7 @@ const en: Messages = {
     save: "Save",
     saveShortcut: "Save (Ctrl+S)",
     modules: "Modules",
+    moduleInUse: "Module: {{module}}",
     settings: "Settings",
     preferences: "Preferences",
   },

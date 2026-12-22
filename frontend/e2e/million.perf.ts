@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 
 import { expect, test, type Server } from "./fixtures";
-import { chooseFile, expectRows, openOperation, statusBar, step } from "./steps";
+import { chooseFile, expectRows, openModule, openOperation, statusBar, step } from "./steps";
 import { number } from "./texts";
 
 /*
@@ -118,7 +118,7 @@ for (const engine of ["pandas", "polars"] as const) {
 
     // the Code module, opened for the first time: its code and CodeMirror load then
     await measure("code", async () => {
-      await page.getByRole("navigation", { name: t("topbar.modules") }).getByRole("link", { name: t("modules.code.title") }).click();
+      await openModule(page, t, "code");
       await expect(page.locator(".cm-content")).toContainText("drop_duplicates", { timeout: 120_000 });
     });
 

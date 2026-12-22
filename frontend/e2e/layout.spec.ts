@@ -164,3 +164,34 @@ test("the workspace panel is as wide as the user wants, with the mouse and with 
   await page.keyboard.press("Home");
   expect((await box(panel)).width).toBe(200);
 });
+
+test("the modules drop from the top bar over the screen, and each one is described under the pointer", async ({ page, t, api, server }) => {
+  await newProject(page, api, server, `Módulos ${test.info().project.name}`);
+  await api("POST", "/datasets/import", { path: dataFile("ventas.csv") });
+  await page.reload();
+  await expectRows(page, t, 12);
+  const button = page.getByRole("button", { name: t("topbar.moduleInUse", { module: t("modules.dataCleaning.title") }) });
+  await expect(button).toHaveText(t("modules.dataCleaning.title"));
+  const table = page.locator("[data-virtual-scroll]");
+  const before = await box(table);
+  const top = await box(button);
+
+  await button.click();
+  const menu = page.getByRole("menu");
+  await expectAccessible(page, "the modules menu");
+  const code = menu.getByRole("menuitem", { name: t("modules.code.title"), exact: true });
+  const [list, item] = [await box(menu), await box(code)];
+  expect(list.y).toBeGreaterThan(top.y + top.height);
+  expect(await box(table)).toEqual(before); // over the screen: nothing moves
+  const description = page.getByTestId("module-description");
+  await expect(description).toContainText(t("modules.dataCleaning.description"));
+  await code.hover();
+  await expect(description).toContainText(t("modules.code.description"));
+  expect(await box(code)).toEqual(item); // nor does the list
+  expect(await box(menu)).toEqual(list);
+  await expectAccessible(page, "a module under the pointer");
+
+  await code.click();
+  await expect(page).toHaveURL(/\/m\/code$/);
+  await expect(page.getByRole("button", { name: t("topbar.moduleInUse", { module: t("modules.code.title") }) })).toBeVisible();
+});

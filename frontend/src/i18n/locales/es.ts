@@ -17,6 +17,7 @@ const es = {
     save: "Guardar",
     saveShortcut: "Guardar (Ctrl+S)",
     modules: "Módulos",
+    moduleInUse: "Módulo: {{module}}",
     settings: "Ajustes",
     preferences: "Preferencias",
   },

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import { DATA } from "./fixtures";
-import { number, type Texts } from "./texts";
+import { number, pattern, type Texts } from "./texts";
 
 /** What a user does often in the journeys, through the interface. */
 
@@ -13,6 +13,12 @@ export function workspace(page: Page, t: Texts): Locator {
 
 export function statusBar(page: Page, t: Texts): Locator {
   return page.getByRole("contentinfo", { name: t("status.label") });
+}
+
+/** Changes the module with the menu of the top bar. */
+export async function openModule(page: Page, t: Texts, module: "code" | "dataCleaning"): Promise<void> {
+  await page.getByRole("banner").getByRole("button", { name: pattern(t, "topbar.moduleInUse", ["module"]) }).click();
+  await page.getByRole("menuitem", { name: t(`modules.${module}.title`), exact: true }).click();
 }
 
 /** The rows of the state shown, as the status bar says them. */

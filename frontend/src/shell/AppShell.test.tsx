@@ -28,7 +28,7 @@ describe("AppShell", () => {
     expect(screen.getByRole("complementary", { name: "Espacio de trabajo" })).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
     expect(screen.getByRole("contentinfo", { name: "Barra de estado" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Data Cleaning" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Módulo: Data Cleaning" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Ventas/ })).toBeInTheDocument();
     for (const name of ["Datasets", "Pipelines", "Scripts", "Snapshots", "Pasos"]) {
       expect(screen.getByRole("heading", { name })).toBeInTheDocument();

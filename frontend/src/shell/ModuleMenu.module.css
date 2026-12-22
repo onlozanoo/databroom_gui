@@ -1,0 +1,135 @@
+.trigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  margin-left: var(--space-3);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-control);
+  background: transparent;
+  font: var(--text-body-strong);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trigger:hover,
+.trigger[data-state="open"] {
+  background: var(--surface-alt);
+}
+
+.chevron {
+  transition: transform 180ms ease-out;
+}
+
+.trigger[data-state="open"] .chevron {
+  transform: rotate(180deg);
+}
+
+/* Drops from the top bar over the screen: it is not part of the page's layout, so nothing moves */
+.content {
+  width: 300px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  padding: var(--space-2);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.16);
+  font: var(--text-body);
+  z-index: 10;
+  animation: drop 180ms ease-out;
+}
+
+.content[data-state="closed"] {
+  animation: lift 120ms ease-in;
+}
+
+/* the clip goes past the edges, where the shadow is */
+@keyframes drop {
+  from {
+    clip-path: inset(0 -24px 100% -24px);
+    transform: translateY(-8px);
+  }
+  to {
+    clip-path: inset(0 -24px -32px -24px);
+    transform: none;
+  }
+}
+
+@keyframes lift {
+  from {
+    clip-path: inset(0 -24px -32px -24px);
+  }
+  to {
+    clip-path: inset(0 -24px 100% -24px);
+  }
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  outline: none;
+}
+
+.item + .item {
+  margin-top: var(--space-1);
+}
+
+.logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  background: var(--surface-alt);
+  color: var(--ink);
+}
+
+/* The module in use: border and weight, not only color */
+.active {
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.item[data-highlighted] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Room for two lines of description, so the list keeps its height */
+.description {
+  min-height: 60px;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-2) 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.description strong {
+  display: block;
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content,
+  .content[data-state="closed"] {
+    animation: none;
+  }
+
+  .chevron {
+    transition: none;
+  }
+}

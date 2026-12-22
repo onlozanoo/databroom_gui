@@ -1,11 +1,11 @@
 import { House, Pencil, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { NavLink, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 
 import type { ProjectState } from "../api/types";
-import { MODULES } from "../modules/registry";
 import { useProjectActions } from "../projects/actions";
 import { Logo } from "./Logo";
+import { ModuleMenu } from "./ModuleMenu";
 import { SettingsMenu } from "./SettingsMenu";
 import styles from "./TopBar.module.css";
 
@@ -65,18 +65,7 @@ export function TopBar({ project }: { project: ProjectState }) {
         <span>{t("topbar.save")}</span>
       </button>
 
-      <nav className={styles.modules} aria-label={t("topbar.modules")}>
-        {MODULES.map((module) => (
-          <NavLink
-            key={module.id}
-            to={`/m/${module.id}`}
-            className={({ isActive }) => (isActive ? `${styles.module} ${styles.active}` : styles.module)}
-          >
-            <module.icon size={16} aria-hidden="true" />
-            <span>{t(module.titleKey)}</span>
-          </NavLink>
-        ))}
-      </nav>
+      <ModuleMenu />
 
       <div className={styles.end}>
         <SettingsMenu />

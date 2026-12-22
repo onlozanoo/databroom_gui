@@ -8,6 +8,7 @@ import { RUN_TIMEOUT_KEY, useCodeWorkspace } from "../../code/store";
 import i18n from "../../i18n";
 import { useProjectDialogs } from "../../projects/actions";
 import { installFakeApi, makePreview, makeProjectWithDataset } from "../../test/fakeApi";
+import { openModule } from "../../test/openModule";
 import { renderAt } from "../../test/render";
 import { useWorkspaceDialogs } from "../../workspace/store";
 
@@ -62,8 +63,7 @@ describe("Code module", () => {
     await user.keyboard("{Escape}");
     expect(codeCalls(api)).toHaveLength(0);
 
-    const modules = screen.getByRole("navigation", { name: "Módulos" });
-    await user.click(within(modules).getByRole("link", { name: "Código" }));
+    await openModule(user, "Código");
     expect(await screen.findByRole("heading", { level: 1, name: "ventas" })).toBeInTheDocument();
     // the module and CodeMirror load when first needed
     expect(await screen.findByRole("tab", { name: "Generado · ventas" })).toHaveAttribute("aria-selected", "true");

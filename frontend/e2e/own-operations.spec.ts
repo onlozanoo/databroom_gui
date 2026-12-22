@@ -1,6 +1,6 @@
 import { expectAccessible } from "./a11y";
 import { expect, test } from "./fixtures";
-import { applyStep, dataFile, expectRows, importFile, step, toolbar, workspace } from "./steps";
+import { applyStep, dataFile, expectRows, importFile, openModule, step, toolbar, workspace } from "./steps";
 import { pattern } from "./texts";
 
 /** An operation as a user writes it in the Code module. */
@@ -35,7 +35,7 @@ test("own operations: a macro of steps and a function written in Code, applied t
   await expect(mine.getByRole("button", { name: t("own.macro.editNamed", { name: "Limpiar ventas" }) })).toBeVisible();
 
   // a function written in the Code module, tried and saved in the project
-  await page.getByRole("navigation", { name: t("topbar.modules") }).getByRole("link", { name: t("modules.code.title") }).click();
+  await openModule(page, t, "code");
   await workspace(page, t).getByRole("button", { name: t("own.new") }).click();
   const editor = page.getByRole("tabpanel").locator(".cm-content");
   await editor.click();
@@ -52,7 +52,7 @@ test("own operations: a macro of steps and a function written in Code, applied t
   await expect(mine.getByRole("button", { name: t("own.openNamed", { name: "Con IVA" }) })).toBeVisible();
 
   // both on another dataset, from "My operations"
-  await page.getByRole("navigation", { name: t("topbar.modules") }).getByRole("link", { name: t("modules.dataCleaning.title") }).click();
+  await openModule(page, t, "dataCleaning");
   await importFile(page, t, "ventas.csv");
   await expectRows(page, t, 12);
   const choose = async (title: string) => {
