@@ -358,7 +358,7 @@ polars), **R** (tidyverse) or **SQL Server** (T-SQL). Choose a step to see its l
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/code-dark.png">
     <img src="assets/code-light.png" width="860"
-         alt="The Code module: the steps of the dataset on the left and the generated Python script on the right, with the line of the chosen step marked">
+         alt="The Code module: the steps of the dataset on the left and the generated Python script on the right, with the description and the code of the chosen step marked">
   </picture>
 </p>
 

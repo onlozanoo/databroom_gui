@@ -252,6 +252,19 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     encima sobresale un poco; con un clic abre el aviso sobre la tabla, que se cierra al sacar el cursor, con `Esc` o al
     pulsar fuera. Pulsa **Procesar todo** y saca el cursor: la pestaña marca cómo termina. El aviso de Polars (punto 30)
     funciona igual, debajo.
+36. Importar una carpeta (1.0.1): prepara una carpeta con varios CSV (uno separado por `;`), un Excel y una subcarpeta con
+    otro archivo. En el primer paso de **Importar**, **Importar toda la carpeta…** lista los archivos que se pueden
+    importar; marca *Incluir subcarpetas* y desmarca alguno. Configura la lectura una vez para todos los CSV y aparte la
+    del archivo separado de otra forma, que sale señalado. Al importar, cada archivo es un dataset; si uno no se puede
+    leer, los demás se importan y el error dice cuál fue.
+37. Eliminar filas (1.0.1): haz clic en el número de una fila y `Ctrl` + clic en otras no seguidas; el resumen dice cuántas
+    hay. Elimínalas con el menú contextual o con `Ctrl+Supr`: queda un paso con sus posiciones. Elimina otra más: se une
+    al mismo paso. **Deshacer** las devuelve. Después desactiva o cambia un paso anterior: el paso avisa de que revises las
+    filas, y en su menú está **Las filas son correctas**.
+38. Descripción de un paso (1.0.1): en el menú de un paso, **Añadir descripción…**; escribe Markdown (una lista, negrita)
+    y mira *Vista previa*. El paso muestra la primera línea y, al desplegarla, el texto con formato. En **Código** sale
+    como comentario encima del código del paso y, en el notebook exportado, en una celda de texto entre el título y el
+    código. Guarda y reabre el proyecto: sigue ahí.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.

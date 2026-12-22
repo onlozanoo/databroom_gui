@@ -5,8 +5,8 @@ Inventory of what the Streamlit GUI shipped with Databroom Core (`databroom.gui`
 of Streamlit"), is kept up to date at each release and records the full parity check of v0.4.2, the last item of the
 v0.4 roadmap (0.4.0 and 0.4.1 were released before it by the user's decisions of 2026-12-19 and 2026-12-20).
 
-Last reviewed: 2026-12-21, for GUI 1.0.0 (Core 1.0.0), when Core retires the Streamlit interface (see the conclusion
-for v1.0.0); 1.0.1 changes the layout only. The two differences that the full check of 0.4.2 left without a version were closed in 0.4.3. The full check of 0.4.2 was made against the legacy code
+Last reviewed: 2026-12-22, for GUI 1.0.1 (Core 1.0.1); Core retired the Streamlit interface in 1.0.0 (see the
+conclusion for v1.0.0). The two differences that the full check of 0.4.2 left without a version were closed in 0.4.3. The full check of 0.4.2 was made against the legacy code
 (`databroom/gui/app.py` and `components/`: import, controls, operations, catalog, additional datasets, tabs and the
 Learn tab).
 
@@ -14,7 +14,7 @@ Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on p
 
 ## Inventory
 
-| Legacy feature (Streamlit) | Databroom GUI 1.0.0 | Planned |
+| Legacy feature (Streamlit) | Databroom GUI 1.0.1 | Planned |
 |---|---|---|
 | Import CSV / TSV / TXT, Excel (sheet), JSON, Parquet | ✅ in-app file browser, linked or copied into the project | — |
 | Separator presets and custom separator; encoding (utf-8, latin-1, cp1252) | ✅ any single symbol or `\t`; same encodings; automatic = UTF-8 with Core's latin-1 fallback | — |
@@ -104,6 +104,8 @@ and "Reload Broom", which the app does not need).
 
 ## Conclusion for v1.0.1
 
-No feature is added or removed: the layout changes (interface size, adjustable workspace panel, modules in a menu,
-notices at the right edge; see *Window* in [reference.md](reference.md)). It departs from the design guide in one point,
-asked for by the user on 2026-12-22: the workspace panel can be wider than its 220 to 260 px.
+No feature of the legacy GUI changes state. 1.0.1 adds three it never had: importing a whole folder, removing rows by
+hand in the table and describing each step in Markdown. They need Core 1.0.1. The layout changes too (interface size,
+adjustable workspace panel, modules in a menu, notices at the right edge; see *Window* in [reference.md](reference.md)).
+It departs from the design guide in one point, asked for by the user on 2026-12-22: the workspace panel can be wider
+than its 220 to 260 px.
