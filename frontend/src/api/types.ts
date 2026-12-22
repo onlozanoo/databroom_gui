@@ -200,6 +200,7 @@ export interface ProjectManifest {
   pipelines: PipelineEntry[];
   scripts: ScriptEntry[];
   snapshots: SnapshotEntry[];
+  workflows?: { id: string; name: string; path: string; updated_at: string }[];
   ui: { active_dataset?: string | null; active_module?: string | null; active_view?: string | null };
   [key: string]: unknown;
 }

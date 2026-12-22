@@ -97,7 +97,7 @@ The first stable version, with Databroom Core 1.0.
 - **Recovery**: changes not yet saved go to a recovery copy, and after an unexpected close Home offers to
   recover or discard them; also the text not yet saved in the Code module's tabs, and what you could undo and
   redo. **Continue** opens the last project where you left it.
-- Opening a project asks which module to open (Data Cleaning or Code).
+- Opening a project asks which module to open (Data Cleaning, Code or Pipeline Builder).
 - Spanish and English, light and dark themes.
 
 ## Compatibility

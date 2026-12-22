@@ -1,7 +1,7 @@
 # Modules
 
-Databroom GUI is a shell (top bar, workspace panel, status bar) with modules in its central area: **Data Cleaning**
-and **Code** today. This page is the contract between the shell and the modules. It is internal, not a plugin API:
+Databroom GUI is a shell (top bar, workspace panel, status bar) with modules in its central area: **Data Cleaning**,
+**Code** and **Pipeline Builder** today. This page is the contract between the shell and the modules. It is internal, not a plugin API:
 modules are part of the app and ship with it. It can change in any version, as long as the app stays as described
 in [reference.md](reference.md).
 
@@ -57,6 +57,7 @@ shown, sample, tasks, running functions), so a module does not need to tell them
 2. Code outside the modules imports only `modules/registry` and `modules/types`, never a module's files.
 3. The registry imports only each module's `index`.
 4. Every folder of `modules/` is registered, under its own name as `id`.
+5. Only the canvas of Pipeline Builder (`Canvas.tsx`) and its adapter (`graphAdapter.ts`) import the graph library.
 
 State that a module and the shell, or two modules, both need goes to a shared service, as `historyView.ts` did in
 1.0. A module keeps its own state (Data Cleaning: the step being edited, the "new dataset from here" dialog).

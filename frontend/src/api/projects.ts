@@ -32,15 +32,16 @@ export function useDiscardRecovery() {
   });
 }
 
-/** Files a folder can list: importable data, pipelines (*.json) or functions (*.py). */
-export type FileKind = "data" | "pipeline" | "function";
+/** Files a folder can list: importable data, pipelines or workflows (*.json) or functions (*.py). */
+export type FileKind = "data" | "pipeline" | "function" | "workflow";
 
 /** Subfolders of ``path``; with ``files`` also its files of ``kind``. */
 export function useFolders(path: string | null, files = false, kind: FileKind = "data") {
   const params = new URLSearchParams();
   if (path) params.set("path", path);
   if (files) params.set("files", "true");
-  if (files && kind !== "data") params.set("kind", kind);
+  // the server lists workflows as it lists pipelines: both are *.json
+  if (files && kind !== "data") params.set("kind", kind === "workflow" ? "pipeline" : kind);
   const query = params.size ? `?${params}` : "";
   return useQuery({
     queryKey: ["fs", "folders", path, files, kind],
@@ -49,6 +50,8 @@ export function useFolders(path: string | null, files = false, kind: FileKind = 
   });
 }
 
+/** Cached workflows (api/workflows.ts), dropped with another project for the same reason. */
+export const workflowsKey = ["workflows"] as const;
 /** Cached dataset previews; dropped whenever another project (or session) is loaded. */
 export const datasetsKey = ["datasets"] as const;
 /** The user's own operations and the steps that use them (api/custom.ts). */
@@ -67,7 +70,10 @@ export function useProjectMutation<V, R extends ProjectState | null = ProjectSta
   return useMutation({
     mutationFn: (variables: V) => withReview(() => request(variables)),
     onSuccess: (state) => {
-      if (switchesProject) queryClient.removeQueries({ queryKey: datasetsKey });
+      if (switchesProject) {
+        queryClient.removeQueries({ queryKey: datasetsKey });
+        queryClient.removeQueries({ queryKey: workflowsKey });
+      }
       queryClient.setQueryData(projectKey, state);
       void queryClient.invalidateQueries({ queryKey: projectsKey });
       void queryClient.invalidateQueries({ queryKey: customKey });

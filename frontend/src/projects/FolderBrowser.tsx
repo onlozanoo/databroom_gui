@@ -16,8 +16,14 @@ const SHORTCUTS = {
   projects: { key: "folders.shortcutProjects", icon: Library },
 } as const;
 
-const LIST_TEXT = { data: "folders.listFiles", pipeline: "folders.listPipelines", function: "folders.listFunctions" };
-const EMPTY_TEXT = { data: "folders.emptyFiles", pipeline: "folders.emptyPipelines", function: "folders.emptyFunctions" };
+const LIST_TEXT = {
+  data: "folders.listFiles", pipeline: "folders.listPipelines", function: "folders.listFunctions",
+  workflow: "folders.listWorkflows",
+};
+const EMPTY_TEXT = {
+  data: "folders.emptyFiles", pipeline: "folders.emptyPipelines", function: "folders.emptyFunctions",
+  workflow: "folders.emptyWorkflows",
+};
 
 interface FolderBrowserProps {
   /** Folder shown; null = the server default (projects folder or home). */

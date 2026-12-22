@@ -444,6 +444,28 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
     could stop keeps its result.
   - The answer of a task is kept 10 minutes after it ends (the last 50).
 
+## Pipeline Builder
+
+The module `/m/pipeline-builder` (1.0.2) draws one of the project's workflows as a graph that flows from top to bottom.
+Each change is an edit of the workflow's document, sent at once with `PUT /api/workflows/{id}` and written to its file
+when the project is saved. Nothing is run from here yet, and the parameters of a step are shown but not edited.
+
+- **Workflows:** pick one in the toolbar; **New**, **Import…** (a workflow file), **Export…**, **Delete**.
+- **Adding nodes:** from the list on the left (sources are the project's datasets; the operations are those Data
+  Cleaning offers, and Output) by click or Enter, under the selected node if there is one, or by dragging to a place.
+- **Connecting:** drag from the point under a node to one over another, or choose in the panel of the selected node,
+  which also disconnects and sets the order of the tables that go into a concatenation. A connection Core finds wrong
+  (a taken input, a type, a cycle) is not made, and the reason is shown.
+- **Selection:** click; Ctrl+click or Shift+drag for several; arrows move the selected nodes; Delete or Backspace,
+  with the focus on the canvas, remove them.
+- **View:** drag the background to pan, the wheel to zoom, the buttons to zoom, fit everything or center on the
+  selection, and a map of the graph. Where nodes are and the view are part of the workflow file.
+- **Problems:** the toolbar says how many the graph has; each one of the list selects its node.
+- A change the project refuses (it changed meanwhile, no answer) stays on screen with **Try again** and **Discard**.
+
+The canvas is [React Flow](https://reactflow.dev) (MIT), loaded the first time the module is opened. Only
+`Canvas.tsx` and `graphAdapter.ts` know it: the document holds nothing of the library.
+
 ## Window
 
 How the window is laid out (since 1.0.1). These choices belong to this computer (`localStorage`), not to the project.
