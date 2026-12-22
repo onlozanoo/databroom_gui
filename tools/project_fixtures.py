@@ -35,6 +35,7 @@ TAGS = {
     "databroom-gui-v0.4.1": "databroom-v0.9.1",
     "databroom-gui-v0.4.2": "databroom-v0.9.2",
     "databroom-gui-v0.4.3": "databroom-v0.9.3",
+    "databroom-gui-v1.0.0": "databroom-v1.0.0",
 }
 
 # Runs inside the environment with the old versions installed. Uses what every version since 0.1 has
