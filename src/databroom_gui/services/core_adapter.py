@@ -538,9 +538,7 @@ def convert_to_parquet(path: str, read_options: Dict[str, Any], target: str) -> 
 
 def source_rows(frame) -> int:
     """Rows the frame read from its source, before any step."""
-    from databroom.core import engine as eng
-
-    return int(eng.shape(frame.pipeline.df_original)[0])
+    return int(frame.original_shape[0])
 
 
 def schema(frame) -> Dict[str, str]:
@@ -991,7 +989,7 @@ def register_datasets(frame, sources: Dict[str, Any]) -> Dict[str, str]:
 
 
 def unregister_dataset(frame, alias: str) -> None:
-    frame.pipeline.datasets.remove(alias)
+    frame.remove_dataset(alias)
 
 
 def frame_data(frame):
@@ -1178,7 +1176,7 @@ class Recipe:
 def recipe(frame) -> Recipe:
     history = [record for record in frame.get_history() if isinstance(record, dict) and record.get("function")]
     report = frame.load_report
-    return Recipe(history, frame.pipeline.datasets.sources(), frame.engine,
+    return Recipe(history, frame.dataset_sources(), frame.engine,
                   report.separator if report is not None else None, report.file_type if report is not None else None)
 
 
