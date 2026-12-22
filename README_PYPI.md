@@ -24,8 +24,9 @@ More room for the data, and the same comfort on small screens:
 - **Notices that take no room**: that a dataset works on a sample, or that Polars could not read its file, is a tab at
   the right edge that opens over the table. The status bar still says when a sample is shown.
 - **Fixed**: pressing *Export*, *Save* or *Choose* while the folder you had just gone to was still being read wrote the
-  file in the folder before it. Closing a dialog gives the focus back to the button that opened it. The text of
-  missing values in a selected column's header has enough contrast.
+  file in the folder before it. A path pasted while the first folder was being read was added to the one that appeared.
+  Closing a dialog gives the focus back to the button that opened it. The text of missing values in a selected
+  column's header has enough contrast.
 
 ## What's new in 1.0
 

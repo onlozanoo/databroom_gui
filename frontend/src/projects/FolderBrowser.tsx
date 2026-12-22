@@ -1,5 +1,5 @@
 import { ArrowUp, FileSpreadsheet, FileText, Folder, FolderCheck, HardDrive, House, Library } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useFolders, type FileKind } from "../api/projects";
@@ -61,11 +61,17 @@ export function FolderBrowser({
   const [typed, setTyped] = useState(path ?? "");
   // a path the user is typing: a listing that arrives meanwhile (a slow folder) does not replace it
   const editing = useRef(false);
+  const box = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (listing && !editing.current) setTyped(listing.path);
     onListing?.(listing ?? null);
   }, [listing]);
+
+  // the folder's path appears while the user is in the box: selected, so what they write or paste replaces it
+  useLayoutEffect(() => {
+    if (!editing.current && document.activeElement === box.current) box.current?.select();
+  }, [typed]);
 
   const go = (target: string) => {
     editing.current = false;
@@ -102,6 +108,7 @@ export function FolderBrowser({
           {t("folders.path")}
         </label>
         <input
+          ref={box}
           id="folder-path"
           className={`${forms.input} ${forms.grow} ${forms.path}`}
           value={typed}
