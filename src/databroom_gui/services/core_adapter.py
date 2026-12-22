@@ -6,6 +6,7 @@ rest of the backend depends on plain, JSON-serializable data.
 
 import functools
 import hashlib
+import importlib
 import json
 import os
 import tempfile
@@ -29,6 +30,18 @@ def core_version() -> str:
         return version("databroom")
     except PackageNotFoundError:  # pragma: no cover - Core always installed with the GUI
         return "unknown"
+
+
+# The libraries that Core and pandas import the first time a file of their kind is read
+LAZY_READERS = ("openpyxl", "xlrd", "fastexcel")
+
+
+def preload_readers() -> None:
+    """Import the file readers before the first request. Requests run in several threads (the import dialog asks
+    for the preview and the row count at once), and a library imported for the first time by two of them is seen
+    half made by one: "partially initialized module 'openpyxl'"."""
+    for name in LAZY_READERS:
+        importlib.import_module(name)
 
 
 def languages() -> Dict[str, str]:
