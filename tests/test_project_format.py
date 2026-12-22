@@ -51,6 +51,8 @@ def _full_manifest():
     manifest["operations"] = [{"id": "op_1", "name": "add_tax", "kind": "function", "path": "operations/add_tax.py",
                                "updated_at": mf.now_iso()},
                               {"id": "op_2", "name": "tidy", "kind": "macro", "path": "operations/tidy.json"}]
+    manifest["workflows"] = [{"id": "wf_1", "name": "monthly", "path": "workflows/wf_1.json",
+                              "updated_at": mf.now_iso()}]
     manifest["ui"].update({"active_dataset": "ds_1", "active_view": "profile"})
     return manifest
 
@@ -85,6 +87,7 @@ def test_a_new_project_and_a_full_one_follow_the_schema(tmp_path):
     lambda m: m["datasets"][0]["steps"][0].pop("function"),
     lambda m: m["datasets"][0]["steps"][0].update(enabled="yes"),
     lambda m: m["operations"][0].update(kind="plugin"),
+    lambda m: m["workflows"][0].update(path="../wf_1.json"),
 ])
 def test_the_schema_rejects_what_the_app_rejects(change):
     manifest = _full_manifest()

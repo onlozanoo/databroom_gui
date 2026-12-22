@@ -21,6 +21,7 @@ from databroom_gui.projects import trust
 from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.operations import OperationsMixin, project_error, untrusted
 from databroom_gui.projects.pickles import OpenedPickle
+from databroom_gui.projects.workflows import WorkflowsMixin, saved_paths
 from databroom_gui.services import core_adapter, function_runner, script_runner
 from databroom_gui.services.core_adapter import CoreOperationError
 from databroom_gui.services.function_runner import Cancellation, functions
@@ -47,7 +48,7 @@ def _prepare_target(parent: str, name: str) -> Path:
     return target
 
 
-class ProjectSession(OperationsMixin):
+class ProjectSession(OperationsMixin, WorkflowsMixin):
     def __init__(self) -> None:
         self._lock = threading.RLock()
         # One dataset is processed whole at a time (memory). Taken before _lock, never while holding it
@@ -80,6 +81,8 @@ class ProjectSession(OperationsMixin):
         self._view: Optional[Tuple[str, str, Any]] = None
         # The one pipeline result shown in the Code module: (what it was built from, frame, issue, its datasets)
         self._pipeline_view: Optional[Tuple[str, Any, Optional[Dict[str, Any]], Dict[str, Any]]] = None
+        # workflow id -> its document, for the ones changed since the project was saved
+        self._workflows: Dict[str, Dict[str, Any]] = {}
         # Datasets that work on a sample -> the last time all their rows were processed (no data is kept)
         self._full_runs: Dict[str, Dict[str, Any]] = {}
         self._pipeline_run: Optional[Dict[str, Any]] = None  # the same for the pipeline in the Code module
@@ -136,10 +139,11 @@ class ProjectSession(OperationsMixin):
         if not self._hold.owned and not recovery.take_over(self._hold):
             return {"saved_at": None, "problem": "in_use"}
         history = self._history_copy()
-        text = json.dumps([self.manifest, self._editor, history], ensure_ascii=False)
+        text = json.dumps([self.manifest, self._editor, history, self._workflows], ensure_ascii=False)
         if text != self._copy_text:
             try:
-                self._copy_at = recovery.write(self.folder, self.manifest, self._base, self._editor, history)
+                self._copy_at = recovery.write(self.folder, self.manifest, self._base, self._editor, history,
+                                               self._workflows)
             except OSError:
                 return {"saved_at": self._copy_at, "problem": "failed"}
             self._copy_text = text
@@ -231,6 +235,7 @@ class ProjectSession(OperationsMixin):
         self._redo = {}
         self._view = None
         self._pipeline_view = None
+        self._workflows = {}
         self._full_runs = {}
         self._pipeline_run = None
         self._snapshot_undo = {}
@@ -292,7 +297,9 @@ class ProjectSession(OperationsMixin):
             self._release()
             if copy is not None and recover:
                 self._start(folder, copy["manifest"], hold)
-                self.dirty = recovery.changed(copy["manifest"], saved)  # a copy may hold only the editor's text
+                self._workflows = copy["workflows"]
+                # a copy may hold only the editor's text
+                self.dirty = recovery.changed(copy["manifest"], saved) or bool(self._workflows)
                 self._editor = copy["editor"]
                 self._recover_history(copy["history"])
                 used, before = (sn.referenced_files(item["snapshots"]) for item in (copy["manifest"], saved))
@@ -310,7 +317,9 @@ class ProjectSession(OperationsMixin):
     def _pending_copy(folder: Path, saved: Dict[str, Any], recover: Optional[bool],
                       owned: bool) -> Optional[Dict[str, Any]]:
         """The unsaved changes of a session that did not close, once ``recover`` says what to do with them."""
-        copy = recovery.pending(folder, saved, core_adapter.validate_steps) if owned else None
+        copy = None
+        if owned:
+            copy = recovery.pending(folder, saved, core_adapter.validate_steps, core_adapter.check_workflow)
         if copy is None:
             if recover and not owned:
                 raise ProjectError("project_in_use", "The project is open in another window", str(folder), 409)
@@ -405,10 +414,14 @@ class ProjectSession(OperationsMixin):
                                    status_code=409)
             manifest["updated_at"] = mf.now_iso()
             manifest["written_by"] = _written_by()
+            before = saved_paths(self.folder)
+            self._write_workflows(self.folder)  # first: the manifest never lists a file that was not written
             try:
                 mf.write(self.folder, manifest)
             except OSError as exc:
                 raise ProjectError("write_failed", f"Cannot save the project: {exc}", str(self.folder)) from exc
+            self._delete_removed_workflows(before)
+            self._workflows = {}
             self.dirty = False
             self._drop_copy()
             self._base = recovery.fingerprint(self.folder)
@@ -428,12 +441,14 @@ class ProjectSession(OperationsMixin):
                 manifest["name"] = target.name
                 manifest["updated_at"] = mf.now_iso()
                 manifest["written_by"] = _written_by()
+                self._write_workflows(target)
                 mf.write(target, manifest)
             except OSError as exc:
                 raise ProjectError("write_failed", f"Cannot save the project: {exc}", str(target)) from exc
             old, hold = self.folder, self._hold
             self._drop_copy()
             self._start(target, manifest, self._held(target))
+            self._workflows = {}
             self.dirty = False
             self._clean_files()
             recovery.delete_session(old)

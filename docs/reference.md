@@ -12,7 +12,7 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
 ```text
 <project>/
 ├── project.broom.json
-├── datasets/  pipelines/  scripts/  snapshots/  operations/
+├── datasets/  pipelines/  scripts/  snapshots/  operations/  workflows/
 └── .databroom/                # working files: cache/ (regenerable), logs/, recovery.json (unsaved changes)
 ```
 
@@ -61,6 +61,11 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
 - **Continuing:** the active dataset, the module and the view of Data Cleaning (*Data*, *Profile*, *Schema*) are
   remembered as the user moves, without saving (`ui` in `recent.json`), and a project opens there. With nothing
   open, Home offers the last project with **Continue**.
+- **Workflows (1.0.2, API):** the graphs of the project, one Core `databroom-workflow` file each.
+  `GET/POST /api/workflows`, `GET/PUT/DELETE /api/workflows/{id}`, `POST /api/workflows/import` and
+  `POST /api/workflows/{id}/export`. A `PUT` sends the `revision` the change was made on (409 `revision_conflict` when
+  it is not the current one) and Core checks the document (422 `workflow_<code>`). Like steps, changes are unsaved
+  until the project is saved and are part of the recovery copy. Nothing in a workflow is run by these requests.
 - Recent projects live in the user config dir (`%APPDATA%\databroom\recent.json`, `~/Library/Application
   Support/databroom`, `~/.config/databroom`), never inside a project.
 
