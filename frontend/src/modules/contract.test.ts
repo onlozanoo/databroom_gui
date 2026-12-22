@@ -73,6 +73,16 @@ describe("module contract", () => {
     ]);
   });
 
+  it("only the canvas of the Pipeline Builder and its adapter know the graph library", () => {
+    const users = Object.entries(SOURCES)
+      .filter(([file, text]) => !/\.test\.tsx?$/.test(file) && /["']@xyflow\//.test(text))
+      .map(([file]) => file);
+    expect(users.sort()).toEqual([
+      "/src/modules/pipeline-builder/Canvas.tsx",
+      "/src/modules/pipeline-builder/graphAdapter.ts",
+    ]);
+  });
+
   it("every module folder is registered under its own id and opens at /m/<id>", () => {
     const folders = [...new Set(Object.keys(SOURCES).map((path) => moduleOf(path)).filter(Boolean))].sort();
     expect(MODULES.map((module) => module.id).sort()).toEqual(folders);

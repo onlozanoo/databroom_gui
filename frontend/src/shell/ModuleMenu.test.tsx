@@ -27,7 +27,7 @@ describe("ModuleMenu", () => {
     expect(button).toHaveTextContent(/^Data Cleaning$/);
     expect(screen.queryByRole("menuitem")).not.toBeInTheDocument();
     await user.click(button);
-    expect((await screen.findAllByRole("menuitem")).map((item) => item.getAttribute("aria-current"))).toEqual(["page", null]);
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.getAttribute("aria-current"))).toEqual(["page", null, null]);
   });
 
   it("describes the module under the pointer", async () => {

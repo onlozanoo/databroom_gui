@@ -2,6 +2,7 @@ import { vi } from "vitest";
 
 import type { TaskSummary } from "../api/client";
 import { ownRoutes, type FakeOwn } from "./fakeOwn";
+import { noWorkflows, workflowRoutes, type FakeWorkflows } from "./fakeWorkflows";
 import { OPERATIONS } from "./operations";
 import type {
   CodeLanguage, CodeLanguageId, EditorBackup, RunInfo,
@@ -93,6 +94,7 @@ interface FakeState {
   recoverable: RecoverableProject[];
   folders: Record<string, FolderListing>;
   calls: { method: string; url: string; body: unknown }[];
+  workflows: FakeWorkflows;
   /** Earlier / undone step lists per dataset id (any history change can be undone). */
   undo: Record<string, Steps[]>;
   redo: Record<string, Steps[]>;
@@ -177,6 +179,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     fullRuns: {},
     processing: null,
     own: { project: {}, library: {}, trusted: new Set(), runs: [], running: null },
+    workflows: noWorkflows(),
     ...initial,
   };
   const counts = (stacks: Record<string, Steps[]>) =>
@@ -248,6 +251,15 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     setIssue: (id, issue) => { state.issues[id] = issue; },
   });
 
+  const workflows = workflowRoutes(state.workflows, {
+    json, fail,
+    project: () => state.project,
+    list: (entries) => {
+      state.project = { ...state.project!, dirty: true, manifest: { ...state.project!.manifest, workflows: entries } };
+      return state.project;
+    },
+  });
+
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -260,6 +272,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       }
       const answer = path.startsWith("/api/custom") ? await own.handle(method, path, body, query) : null;
       if (answer) return answer;
+      const workflow = path.startsWith("/api/workflow") ? workflows(method, path, body) : null;
+      if (workflow) return workflow;
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(

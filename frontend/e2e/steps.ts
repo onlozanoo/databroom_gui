@@ -16,7 +16,7 @@ export function statusBar(page: Page, t: Texts): Locator {
 }
 
 /** Changes the module with the menu of the top bar. */
-export async function openModule(page: Page, t: Texts, module: "code" | "dataCleaning"): Promise<void> {
+export async function openModule(page: Page, t: Texts, module: "code" | "dataCleaning" | "pipelineBuilder"): Promise<void> {
   await page.getByRole("banner").getByRole("button", { name: pattern(t, "topbar.moduleInUse", ["module"]) }).click();
   await page.getByRole("menuitem", { name: t(`modules.${module}.title`), exact: true }).click();
 }

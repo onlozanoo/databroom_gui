@@ -308,6 +308,9 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   Código; recuperar los cambios de un servidor que se cerró de golpe; un archivo de 1,2 millones de filas con una
   muestra, Procesar todo y la exportación completa; y uno **solo con teclado** (crear el proyecto, importar, aplicar
   un paso y guardar con Ctrl+S), que además exige que cada elemento por el que pasa el foco lo muestre.
+- **Pipeline Builder** (`workflow.spec.ts`): crear un workflow, añadir nodos (teclado, clic y arrastre), conectar,
+  rechazar una conexión, mover, desplazar, centrar, selección múltiple, guardar, reabrir y borrar. En Vitest, el
+  adaptador (`graphAdapter.test.ts`) y el canvas (`Canvas.test.tsx`, con `test/flow.ts` para lo que jsdom no tiene).
 - **El espacio de trabajo** (`layout.spec.ts`, 5 recorridos): el tamaño de la interfaz en una pantalla de 1280×720 y su
   ajuste, el ancho del panel (ratón y teclado), el menú de módulos y los avisos del borde derecho, que se abren sin
   mover la tabla.

@@ -483,7 +483,7 @@ src/databroom_gui/
 
 frontend/src/
 ├── shell/  home/  projects/  workspace/   # the frame shared by every module
-├── modules/                  # data-cleaning/ and code/; modules never import each other
+├── modules/                  # data-cleaning/, code/ and pipeline-builder/; modules never import each other
 ├── code/  operations/        # shared code service, operation forms
 ├── ui/  api/                 # components and API client
 ├── theme/                    # design tokens, light and dark themes
