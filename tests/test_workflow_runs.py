@@ -6,6 +6,7 @@ import time
 
 import pandas as pd
 import pytest
+from databroom import workflow as core_workflow
 from databroom.workflow import executor
 
 from databroom_gui.services import tasks as task_service
@@ -101,6 +102,10 @@ def runs(api, workflow):
 def rows(api, workflow, result, node_id, **params):
     return ok(api.get(f"/api/workflows/{workflow['id']}/runs/{result['run_id']}/rows",
                       params={"node": node_id, **params}))
+
+
+def get(api, workflow_id):
+    return ok(api.get(f"/api/workflows/{workflow_id}"))
 
 
 def publish(api, workflow, result, folder, name="totals", fmt="csv", **extra):
@@ -273,3 +278,14 @@ def test_an_export_never_replaces_a_workflow_file(api, totals, datasets, tmp_pat
     response = api.post(f"/api/datasets/{datasets['clients']}/export",
                         json={"folder": str(folder), "name": totals["id"], "format": "json", "overwrite": True})
     assert failed(response) == (409, "protected_file")
+
+
+def test_an_exported_workflow_runs_in_core_with_the_same_data(api, totals, out_dir, data_dir):
+    written = ok(api.post(f"/api/workflows/{totals['id']}/export", json={"folder": str(out_dir)}))["written"]
+    loaded = core_workflow.load_workflow(written)
+    result = core_workflow.run_workflow(loaded, base_dir=out_dir)  # no inputs: it says where its data is
+    assert sorted(result.data("out")["total"]) == [200, 300]
+    (data_dir / "may.csv").write_text("loan_id,client_id,balance\n7,10,100\n8,10,900\n", encoding="utf-8")
+    other = core_workflow.run_workflow(loaded, inputs={"s_loans": str(data_dir / "may.csv")}, base_dir=out_dir)
+    assert list(other.data("out")["total"]) == [900]  # the history of the dataset runs on the new file
+    assert "definition" not in get(api, totals["id"])["document"]["definition"]["nodes"][0]["config"]
