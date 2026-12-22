@@ -5,8 +5,8 @@ with this version.
 Each pair of tags is installed in turn, without dependencies, into a Python environment that already has them, and a
 small script runs there with that version: it creates a project, imports tests/fixtures/projects/data/*.csv (copied
 into the project, so it can be moved) and applies steps with the features that version has (snapshots of a join from
-0.3, a sample from 0.4.1, an engine, a macro step and an own operation from 0.4.2), saves it and writes each dataset's
-data as Parquet.
+0.3, a sample from 0.4.1, an engine, a macro step and an own operation from 0.4.2, rows removed in the table and a
+described step from 1.0.1), saves it and writes each dataset's data as Parquet.
 
     python tools/project_fixtures.py --python <throwaway env>/python [--tags databroom-gui-v0.4.3]
                                      [--core ../databroom_core]
@@ -36,7 +36,7 @@ TAGS = {
     "databroom-gui-v0.4.2": "databroom-v0.9.2",
     "databroom-gui-v0.4.3": "databroom-v0.9.3",
     "databroom-gui-v1.0.0": "databroom-v1.0.0",
-    "databroom-gui-v1.0.1": "databroom-v1.0.0",
+    "databroom-gui-v1.0.1": "databroom-v1.0.1",
 }
 
 # Runs inside the environment with the old versions installed. Uses what every version since 0.1 has
@@ -139,6 +139,18 @@ if hasattr(session, "save_operation"):  # 0.4.2: own operations and macros
     attempt("operation", lambda: session.save_operation(FUNCTION))
     attempt("macro step", lambda: session.apply_step(orders, "macro", [],
                                                      {"definition": MACRO, "params": {"column": ["city"]}}))
+
+if hasattr(session, "remove_rows"):  # 1.0.1: rows removed in the table and steps described in Markdown
+    def removed():
+        session.import_dataset(data("orders.csv"), copy=True, name="orders by hand")
+        session.remove_rows(last(), [[1, 1], [3, 3]])
+        session.remove_rows(last(), [[3, 3]])  # joins the step before it
+    attempt("removed rows", removed)
+
+    def described():
+        step = session.manifest["datasets"][-1]["steps"][-1]["id"]
+        session.comment_step(last(), step, "Checked with the **shop**:\n\n- the refund\n- the empty row")
+    attempt("description", described)
 
 session.save()
 for dataset in session.manifest["datasets"]:

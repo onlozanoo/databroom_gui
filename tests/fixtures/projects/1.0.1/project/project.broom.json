@@ -1,13 +1,13 @@
 {
   "format": "databroom-project",
   "version": 2,
-  "id": "55745be5-e63a-4733-b70e-9eba2cd2d522",
+  "id": "c4d62f1b-383d-4ed1-ad16-25e79185fac7",
   "name": "project",
-  "created_at": "2026-12-22T05:48:36Z",
-  "updated_at": "2026-12-22T05:48:37Z",
+  "created_at": "2026-12-22T08:11:47Z",
+  "updated_at": "2026-12-22T08:11:48Z",
   "written_by": {
     "databroom_gui": "1.0.1",
-    "databroom": "1.0.0"
+    "databroom": "1.0.1"
   },
   "settings": {
     "engine": "auto"
@@ -36,17 +36,23 @@
       "storage": "copied",
       "file_type": "csv",
       "read_options": {}
+    },
+    "orders_by_hand": {
+      "path": "datasets/orders (4).csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
     }
   },
   "datasets": [
     {
-      "id": "ds_6c916500e69d",
+      "id": "ds_3c91420ed1a2",
       "name": "orders",
       "source": "orders",
-      "created_at": "2026-12-22T05:48:36Z",
+      "created_at": "2026-12-22T08:11:47Z",
       "steps": [
         {
-          "id": "st_3e2169ea9e66",
+          "id": "st_c1f627260a9a",
           "enabled": true,
           "function": "clean_columns",
           "args": [],
@@ -55,7 +61,7 @@
           }
         },
         {
-          "id": "st_7e820997a8bf",
+          "id": "st_530085a6c15f",
           "enabled": true,
           "function": "filter_rows",
           "args": [],
@@ -64,7 +70,7 @@
           }
         },
         {
-          "id": "st_593353ca3a20",
+          "id": "st_0c0c0ee73f87",
           "enabled": true,
           "function": "handle_missing",
           "args": [],
@@ -77,7 +83,7 @@
           }
         },
         {
-          "id": "st_4f25320cdc7c",
+          "id": "st_38a68c473ace",
           "enabled": true,
           "function": "derive",
           "args": [],
@@ -88,7 +94,7 @@
           }
         },
         {
-          "id": "st_d13f38df7149",
+          "id": "st_de4d38700676",
           "enabled": true,
           "function": "transform_text",
           "args": [],
@@ -103,7 +109,7 @@
           }
         },
         {
-          "id": "st_51adce93175f",
+          "id": "st_da44325609a1",
           "enabled": true,
           "function": "sort_rows",
           "args": [],
@@ -115,7 +121,7 @@
           }
         },
         {
-          "id": "st_1d097e3fbbda",
+          "id": "st_966e244ed6e9",
           "enabled": false,
           "function": "drop_columns",
           "args": [],
@@ -126,7 +132,7 @@
           }
         },
         {
-          "id": "st_78caf5e37cd3",
+          "id": "st_08b5c9026373",
           "enabled": true,
           "function": "join",
           "args": [],
@@ -139,7 +145,7 @@
           }
         },
         {
-          "id": "st_534d7c12fe1c",
+          "id": "st_72b7cb48c5d3",
           "enabled": true,
           "function": "macro",
           "args": [],
@@ -193,17 +199,17 @@
       ]
     },
     {
-      "id": "ds_730a5509806e",
+      "id": "ds_18c5a69657f7",
       "name": "clients",
       "source": "clients",
-      "created_at": "2026-12-22T05:48:36Z",
+      "created_at": "2026-12-22T08:11:47Z",
       "steps": []
     },
     {
-      "id": "ds_a592cfaaaf87",
+      "id": "ds_80e6b6c988f3",
       "name": "orders sample",
       "source": "orders_sample",
-      "created_at": "2026-12-22T05:48:37Z",
+      "created_at": "2026-12-22T08:11:48Z",
       "steps": [],
       "sample": {
         "rows": 4,
@@ -212,13 +218,13 @@
       }
     },
     {
-      "id": "ds_8ec582ad70b8",
+      "id": "ds_f985259a3576",
       "name": "orders polars",
       "source": "orders_polars",
-      "created_at": "2026-12-22T05:48:37Z",
+      "created_at": "2026-12-22T08:11:48Z",
       "steps": [
         {
-          "id": "st_fa990254272e",
+          "id": "st_d6aa422b58b8",
           "enabled": true,
           "function": "clean_columns",
           "args": [],
@@ -228,16 +234,40 @@
         }
       ],
       "engine": "polars"
+    },
+    {
+      "id": "ds_76ed52790930",
+      "name": "orders by hand",
+      "source": "orders_by_hand",
+      "created_at": "2026-12-22T08:11:48Z",
+      "steps": [
+        {
+          "id": "st_c3f16a8eccf6",
+          "enabled": true,
+          "function": "remove_rows",
+          "args": [],
+          "kwargs": {
+            "rows": [
+              1,
+              3,
+              5
+            ]
+          },
+          "source": "grid",
+          "rows_state": "36edd91f636801ad",
+          "comment": "Checked with the **shop**:\n\n- the refund\n- the empty row"
+        }
+      ]
     }
   ],
   "pipelines": [],
   "scripts": [],
   "snapshots": [
     {
-      "id": "sn_70e24e17e380",
+      "id": "sn_24fd3b4eec1c",
       "alias": "clients",
       "name": "clients",
-      "path": "snapshots/clients_5767a910.parquet",
+      "path": "snapshots/clients_4983f81d.parquet",
       "sha256": "5982a093b56a55c76982cff98054d74254fc80ecbd46523e309d34319a2fbc04",
       "rows": 4,
       "columns": 2,
@@ -252,25 +282,25 @@
         }
       ],
       "origin": {
-        "dataset": "ds_730a5509806e",
+        "dataset": "ds_18c5a69657f7",
         "name": "clients",
         "state": "c3b55e35b985175d"
       },
-      "created_at": "2026-12-22T05:48:36Z",
-      "updated_at": "2026-12-22T05:48:36Z"
+      "created_at": "2026-12-22T08:11:48Z",
+      "updated_at": "2026-12-22T08:11:48Z"
     }
   ],
   "operations": [
     {
-      "id": "op_c89b1a2d0503",
+      "id": "op_b4ded8aeae37",
       "name": "add_tax",
       "kind": "function",
       "path": "operations/add_tax.py",
-      "updated_at": "2026-12-22T05:48:37Z"
+      "updated_at": "2026-12-22T08:11:48Z"
     }
   ],
   "ui": {
-    "active_dataset": "ds_8ec582ad70b8",
+    "active_dataset": "ds_76ed52790930",
     "active_module": "data-cleaning"
   }
 }

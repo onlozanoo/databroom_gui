@@ -32,7 +32,8 @@ FEATURES = {
     "0.4.2": ["steps", "disabled step", "snapshot", "sample", "engine", "operation", "macro step"],
     "0.4.3": ["steps", "disabled step", "snapshot", "sample", "engine", "operation", "macro step"],
     "1.0.0": ["steps", "disabled step", "snapshot", "sample", "engine", "operation", "macro step"],
-    "1.0.1": ["steps", "disabled step", "snapshot", "sample", "engine", "operation", "macro step"],
+    "1.0.1": ["steps", "disabled step", "snapshot", "sample", "engine", "operation", "macro step", "removed rows",
+              "description"],
 }
 
 
