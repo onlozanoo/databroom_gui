@@ -16,6 +16,7 @@ from databroom_gui.api.security import LOOPBACK_HOSTS, FunctionLimitMiddleware, 
 from databroom_gui.projects import pickles, recovery
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.session import ProjectSession
+from databroom_gui.services import core_adapter
 from databroom_gui.services.function_runner import functions
 from databroom_gui.services.script_runner import ScriptRunner
 from databroom_gui.services.tasks import TaskManager
@@ -36,6 +37,7 @@ def create_app(static_dir: Optional[Path] = None, allowed_hosts: Iterable[str] =
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        core_adapter.preload_readers()  # before requests can race to import them
         recovery.clean_sessions()
         pickles.clean_leftovers(started)
         functions.start()
