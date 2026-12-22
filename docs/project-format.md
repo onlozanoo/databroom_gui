@@ -108,7 +108,9 @@ characters (`ds_`, `st_`, `pl_`, `sc_`, `sn_`, `op_`).
   "steps": [
     {"id": "st_3d06bc38f07c", "enabled": true, "function": "filter_rows", "args": [], "kwargs": {"where": "amount > 0"}},
     {"id": "st_9a1f0c2b4e55", "enabled": true, "function": "edit_cells", "args": [], "source": "grid",
-     "kwargs": {"edits": [{"row": 0, "column": "city", "old": "bogota", "new": "Bogotá"}]}}
+     "kwargs": {"edits": [{"row": 0, "column": "city", "old": "bogota", "new": "Bogotá"}]}},
+    {"id": "st_5c7e21a80f13", "enabled": true, "function": "remove_rows", "args": [], "source": "grid",
+     "kwargs": {"rows": [3, [10, 19]]}, "comment": "**Test records**, confirmed by sales.", "rows_state": "9b1c…"}
   ]
 }]
 ```
@@ -116,8 +118,13 @@ characters (`ds_`, `st_`, `pl_`, `sc_`, `sn_`, `op_`).
 - `source`: a key of `sources`.
 - `steps`: the dataset's linear history. Each step is a Databroom Core pipeline v2 step (`function`, `args`,
   `kwargs`; Core's operation ids and parameters never change in 1.x) plus `id` and `enabled`. `"source": "grid"`
-  marks an `edit_cells` step made in the table. The steps that use an own operation or a macro carry its whole
+  marks an `edit_cells` or `remove_rows` step made in the table. The steps that use an own operation or a macro carry its whole
   definition (`custom_function`, `macro`).
+- `comment` (1.0.1, optional, in a step): what the user wrote about it, in Markdown. It is part of Core's pipeline
+  format too, and never empty.
+- `rows_state` (1.0.1, optional, in a `remove_rows` step made in the table): a fingerprint of the source file and of the
+  enabled steps before it (with their snapshots) when its rows were chosen. When it is no longer the same the app asks to check the rows; the
+  step runs all the same. Without it nothing is asked.
 - `engine` (0.4.2, optional): `auto`, `pandas` or `polars`. Without it, the dataset uses the project's.
 - `sample` (0.4.1, optional): the dataset works on some rows of its source: `rows` (1 or more), `take` (`first`,
   `last` or `random`) and, for random rows, `seed`. `null` or no key means every row. Exports and code always use

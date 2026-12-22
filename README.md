@@ -39,6 +39,7 @@
   - [Explore and profile](#explore-and-profile)
   - [Clean and transform](#clean-and-transform)
   - [Edit cells and paste](#edit-cells-and-paste)
+  - [Remove rows by hand](#remove-rows-by-hand)
   - [Work with the history](#work-with-the-history)
   - [Large files](#large-files)
   - [Combine datasets](#combine-datasets)
@@ -235,6 +236,15 @@ Press Enter, F2 or double-click a cell to edit it, and `Ctrl+V` to paste a block
 checked against the column type first. These edits are steps too: each remembers the value it replaced, so if an earlier
 step later changes that cell, the edit fails visibly instead of overwriting the wrong value.
 
+### Remove rows by hand
+
+Click a row number to select the row, `Shift` + click or drag for a group, and `Ctrl` + click to add rows that are not
+together. Then right-click and choose **Remove rows**, or press `Ctrl+Delete`. Undo brings them back.
+
+The step keeps the **positions** of the rows, so it removes the same ones every time. If the file or an earlier step
+changes, other rows may be in those positions: the step is marked so that you check it, and **The rows are right** in its
+**⋯** menu takes the mark away.
+
 The context menu (right click) starts the usual operations from the selected cell or columns: filter by this value,
 replace it, sort, rename, change type.
 
@@ -245,6 +255,8 @@ The **Steps** panel is the recipe of your dataset. From it you can:
 - **View any earlier state** by clicking a step. From there you can insert a step, replace the ones that follow or
   start a new dataset.
 - **Edit, disable, reorder or remove** a step from its **⋯** menu, or by dragging it. The later steps run again.
+- **Describe a step** with **⋯ → Add a description…**: why it is there, in Markdown. It appears under the step, in the
+  generated code as a comment, and in notebooks as text between the title of the step and its code.
 - **Undo and redo** every change.
 
 If a change makes a later step fail, that step is **kept and marked** with the reason, and the table shows the last
@@ -395,6 +407,8 @@ It also works the other way: a pipeline saved by the CLI or the Python API opens
 | `Ctrl+A` | Select the whole table |
 | `Ctrl+C` · `Ctrl+Shift+C` | Copy the selection · copy it with the column names |
 | `Ctrl+V` · `Delete` | Paste · empty the selected cells |
+| `Ctrl` + click on row numbers | Select rows that are not together |
+| `Ctrl+Delete` | Remove the selected rows |
 | `Enter` or `F2` · `Esc` | Edit the cell · cancel |
 | `Shift+F10` | Context menu |
 | `Ctrl+F` | Search in the code editor |

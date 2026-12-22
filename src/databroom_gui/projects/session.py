@@ -15,6 +15,7 @@ from databroom_gui.config import SAMPLE_ROWS, SAMPLE_THRESHOLD, state_memory_mb
 from databroom_gui.projects import datasets as ds
 from databroom_gui.projects import manifest as mf
 from databroom_gui.projects import recent, recovery
+from databroom_gui.projects import rows as row_positions
 from databroom_gui.projects import snapshots as sn
 from databroom_gui.projects import trust
 from databroom_gui.projects.errors import ProjectError, check_name
@@ -30,7 +31,7 @@ PREVIEW_SAMPLE_ROWS = 1000  # rows a disabled step is validated on when its para
 MAX_COPY_CELLS = 1_000_000  # cells one copy to the clipboard may hold
 MODULE_ID = re.compile(r"[a-z][a-z0-9-]{0,39}")  # frontend module ids (/m/<id>)
 MAX_EDIT_CELLS = 10_000  # cells one edit, paste or clear may change (each one is stored in the project)
-GRID_EDIT = "grid"  # ``source`` of edit_cells steps made in the table: consecutive ones are merged
+GRID_EDIT = "grid"  # ``source`` of edit_cells / remove_rows steps made in the table: consecutive ones are merged
 
 
 def _written_by() -> Dict[str, str]:
@@ -114,6 +115,7 @@ class ProjectSession(OperationsMixin):
                 "samples": {dataset["id"]: self._sample_status(dataset) for dataset in self.manifest["datasets"]
                             if self._is_sample(dataset)},
                 "fallbacks": self._fallbacks(),
+                "rows_to_check": self._rows_to_check(),
                 "session": self._session_id,
                 "editor": self._editor,
             }
@@ -621,7 +623,8 @@ class ProjectSession(OperationsMixin):
         return frame is None or core_adapter.source_rows(frame) >= sample["rows"]
 
     def _cells_editable(self, dataset: Dict[str, Any]) -> bool:
-        """A cell edit names its row by position: in a sample, it has to be the same row of the whole data."""
+        """A cell edit or a row removed names the row by position: in a sample, it has to be the same row of the
+        whole data."""
         return not self._is_sample(dataset) or (dataset["sample"]["take"] == "first"
                                                 and core_adapter.positions_match(dataset["steps"]))
 
@@ -1281,15 +1284,19 @@ class ProjectSession(OperationsMixin):
         ``remember`` (the previous steps) is pushed to be undone, and a new change drops what was undone."""
         dataset_id = dataset["id"]
         if remember is not None:
-            stack = self._undo.setdefault(dataset_id, [])
-            stack.append(remember)
-            del stack[:-MAX_UNDO]
-            self._redo.pop(dataset_id, None)
+            self._remember(dataset_id, remember)
         dataset["steps"] = new_steps
         self._frames[dataset_id] = frame
         self._issues[dataset_id] = issue
         self.dirty = True
         return self.state()
+
+    def _remember(self, dataset_id: str, previous: List[Dict[str, Any]]) -> None:
+        """``previous`` (steps) can be put back with undo; what was undone can no longer be redone."""
+        stack = self._undo.setdefault(dataset_id, [])
+        stack.append(previous)
+        del stack[:-MAX_UNDO]
+        self._redo.pop(dataset_id, None)
 
     def _change(self, dataset: Dict[str, Any], new_steps: List[Dict[str, Any]], first: int,
                 remember: bool = True, required: Sequence[int] = ()) -> Dict[str, Any]:
@@ -1477,8 +1484,86 @@ class ProjectSession(OperationsMixin):
         if not combined:  # every cell is back to its value before the edits: the step goes away
             return self._change(dataset, copy.deepcopy(steps[:index]), index)
         frame, step = self._run_new_step(dataset, index, "edit_cells", [], {"edits": combined})
-        replaced = {**ds.new_step(step), "id": last["id"], "source": GRID_EDIT}
+        replaced = self._merged(last, step)
         return self._commit(dataset, copy.deepcopy(steps[:index]) + [replaced], frame, None, copy.deepcopy(steps))
+
+    @staticmethod
+    def _merged(last: Dict[str, Any], step: Dict[str, Any]) -> Dict[str, Any]:
+        """The step ``last``, made in the table, with the parameters of ``step``: what else it has stays."""
+        return {**copy.deepcopy(last), "args": list(step.get("args") or []), "kwargs": dict(step.get("kwargs") or {})}
+
+    def remove_rows(self, dataset_id: str, rows: List[List[int]]) -> Dict[str, Any]:
+        """Remove rows of the current state chosen in the table, recorded as a Core ``remove_rows`` step.
+
+        ``rows``: ``[first, last]`` ranges of positions, both included. When the last step also removed rows in the
+        table both become one step: the new positions are turned into those of the data that step receives. The
+        step keeps in ``rows_state`` what the positions were chosen on (see ``_rows_state``)."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            self._guard_issue(dataset)
+            frame = self._frame(dataset)
+            if not self._cells_editable(dataset):
+                raise ProjectError("sample_positions", "The rows of this sample are not at the same positions in the "
+                                   "whole dataset: load every row to remove some by hand", status_code=409)
+            total = core_adapter.shape(frame)[0]
+            if not rows or any(not 0 <= first <= last < total for first, last in rows):
+                raise ProjectError("invalid_request", "Give rows inside the data", status_code=422)
+            steps = dataset["steps"]
+            index = len(steps) - 1
+            last = steps[-1] if steps else None
+            if last is not None and last.get("function") == "remove_rows" and last.get("source") == GRID_EDIT \
+                    and last.get("enabled", True) and last.get("rows_state") == self._rows_state(dataset, steps, index):
+                removed = last["kwargs"]["rows"]
+                together = row_positions.ranges([*removed, *row_positions.before_removal(removed, rows)])
+                frame, step = self._run_new_step(dataset, index, "remove_rows", [], {"rows": together})
+                return self._commit(dataset, copy.deepcopy(steps[:index]) + [self._merged(last, step)], frame, None,
+                                    copy.deepcopy(steps))
+            try:
+                step = core_adapter.apply_step(frame, "remove_rows", [], {"rows": row_positions.ranges(rows)})
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, status_code=422) from exc
+            new = {**ds.new_step(step), "source": GRID_EDIT, "rows_state": self._rows_state(dataset, steps, len(steps))}
+            return self._commit(dataset, copy.deepcopy(steps) + [new], frame, None, copy.deepcopy(steps))
+
+    def _rows_state(self, dataset: Dict[str, Any], steps: List[Dict[str, Any]], index: int) -> str:
+        """Fingerprint of the data step ``index`` receives: the source, the enabled steps before it with the snapshots
+        they use and, when the dataset works on rows that are not the first ones, which ones. When it changes, other
+        rows may be at the positions chosen."""
+        before = [step for step in steps[:index] if step.get("enabled", True)]
+        signature = self._signature(before, len(before))
+        aliases = core_adapter.referenced_aliases(before)
+        if aliases:
+            known = sn.by_alias(self.manifest)
+            signature += json.dumps([[alias, known.get(alias, {}).get("sha256")] for alias in aliases])
+        sample = dataset.get("sample")
+        if sample and sample["take"] != "first":
+            signature += json.dumps(sample, sort_keys=True)
+        return sn.origin_state(self.folder, self.manifest, dataset, signature)
+
+    def _rows_to_check(self) -> Dict[str, List[str]]:
+        """Dataset -> its enabled steps that remove rows chosen when the data before them was other."""
+        found: Dict[str, List[str]] = {}
+        for dataset in self.manifest["datasets"]:
+            steps = dataset["steps"]
+            changed = [step["id"] for index, step in enumerate(steps)
+                       if step.get("rows_state") and step.get("enabled", True)
+                       and step["rows_state"] != self._rows_state(dataset, steps, index)]
+            if changed:
+                found[dataset["id"]] = changed
+        return found
+
+    def accept_rows(self, dataset_id: str, step_id: str) -> Dict[str, Any]:
+        """The rows a step removes are the right ones, though something before it changed: nothing runs."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            index = self._index(dataset, step_id)
+            step = dataset["steps"][index]
+            if step.get("rows_state"):
+                state = self._rows_state(dataset, dataset["steps"], index)
+                if step["rows_state"] != state:
+                    step["rows_state"] = state
+                    self.dirty = True
+            return self.state()
 
     def _sample_shown(self, dataset: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return {key: dataset["sample"][key] for key in ("rows", "take")} if self._is_sample(dataset) else None
@@ -1659,6 +1744,26 @@ class ProjectSession(OperationsMixin):
                 return self.state()
             return self._change(dataset, new_steps, first)
 
+    def comment_step(self, dataset_id: str, step_id: str, comment: str) -> Dict[str, Any]:
+        """Describe a step (Markdown text; blank: no description). It can be undone and nothing runs: the
+        description only appears in the interface and in the code written from the steps."""
+        with self._lock:
+            dataset = ds.find(self._require(), dataset_id)
+            index = self._index(dataset, step_id)
+            text = comment.replace("\r\n", "\n").strip("\n") if comment.strip() else None
+            if text == dataset["steps"][index].get("comment"):
+                return self.state()
+            previous = copy.deepcopy(dataset["steps"])
+            new_steps = copy.deepcopy(previous)
+            if text is None:
+                del new_steps[index]["comment"]
+            else:
+                new_steps[index]["comment"] = text
+            self._remember(dataset_id, previous)
+            dataset["steps"] = new_steps
+            self.dirty = True
+            return self.state()
+
     def move_step(self, dataset_id: str, step_id: str, to: int) -> Dict[str, Any]:
         """Move a step to position ``to``; the history runs again from the first position that changed."""
         with self._lock:
@@ -1738,7 +1843,7 @@ class ProjectSession(OperationsMixin):
 
         Decision D8: the snapshots the steps use are copied beside the file
         (``<name>_snapshots/<alias>.parquet``, with their SHA-256 in the ``datasets`` section) and the answer
-        lists ``warnings`` (``snapshots``, ``edit_cells``): such a pipeline depends on that data.
+        lists ``warnings`` (``snapshots``, ``edit_cells``, ``remove_rows``): such a pipeline depends on that data.
         """
         with self._lock:
             manifest = self._require()
@@ -1783,9 +1888,10 @@ class ProjectSession(OperationsMixin):
             warnings = []
             if aliases:
                 warnings.append({"code": "snapshots", "aliases": aliases})
-            edits = sum(1 for step in enabled if step.get("function") == "edit_cells")
-            if edits:
-                warnings.append({"code": "edit_cells", "count": edits})
+            for function in ("edit_cells", "remove_rows"):  # by position: for data with the same rows
+                found = sum(1 for step in enabled if step.get("function") == function)
+                if found:
+                    warnings.append({"code": function, "count": found})
             if not folder:
                 relative = f"pipelines/{target.name}"
                 entry = next((item for item in manifest["pipelines"] if item.get("path") == relative), None)
@@ -1911,11 +2017,13 @@ class ProjectSession(OperationsMixin):
             shown = {key: dataset.get(key) for key in ("id", "name", "steps")}
             recipe = core_adapter.recipe(self._frame_at(dataset, at))
             if not self._is_sample(dataset) or not recipe.history:
-                return shown, recipe, self._issues.get(dataset_id), source
+                return shown, recipe.commented(shown["steps"]), self._issues.get(dataset_id), source
+            comments = {step["id"]: step.get("comment") for step in shown["steps"]}
         run = self._full_run(dataset_id)
         steps = run["steps"]
         ran = sum(1 for step in (steps if at is None else steps[:at]) if step.get("enabled", True))
-        return dict(shown, steps=steps), run["recipe"].first(ran), run["issue"], source
+        now = [dict(step, comment=comments.get(step["id"])) for step in steps]  # processed before they were written
+        return dict(shown, steps=steps), run["recipe"].commented(now).first(ran), run["issue"], source
 
     @staticmethod
     def _number_steps(data: Dict[str, Any], steps: List[Dict[str, Any]], at: Optional[int]) -> None:
@@ -2004,7 +2112,8 @@ class ProjectSession(OperationsMixin):
         """``(state, recipe, source args)`` like :meth:`_code_source`, for a project pipeline."""
         with self._lock:
             state = self._pipeline_state(pipeline_id, dataset_id, at)
-            source, recipe = self._source_args(state["dataset"]), core_adapter.recipe(state["frame"])
+            source = self._source_args(state["dataset"])
+            recipe = core_adapter.recipe(state["frame"]).commented(state["steps"])
             if not self._is_sample(state["dataset"]) or not recipe.history:
                 return state, recipe, source
             steps = state["steps"] if state["at"] is None else state["steps"][:state["at"]]
@@ -2013,7 +2122,7 @@ class ProjectSession(OperationsMixin):
             run = self._pipeline_run
             if run is None or run["key"] != self._full_key(inputs):
                 run = self._pipeline_run = self._process(inputs)[1]
-        return dict(state, issue=run["issue"]), run["recipe"], source
+        return dict(state, issue=run["issue"]), run["recipe"].commented(steps), source
 
     def _source_args(self, dataset: Dict[str, Any]) -> Tuple[str, Dict[str, Any], Optional[str]]:
         """Path, read options and file type of the dataset's source, as a generated script reads it."""
@@ -2025,14 +2134,16 @@ class ProjectSession(OperationsMixin):
         steps = state["steps"]
         return {"pipeline_id": state["entry"]["id"], "dataset_id": state["dataset"]["id"], "at": state["at"],
                 "steps": len(steps), "issue": state["issue"],
-                "pipeline_steps": [{"function": step.get("function"), "kwargs": step.get("kwargs") or {}}
+                "pipeline_steps": [{"function": step.get("function"), "kwargs": step.get("kwargs") or {},
+                                    **({"comment": step["comment"]} if step.get("comment") else {})}
                                    for step in steps]}
 
     def pipeline_code(self, pipeline_id: str, dataset_id: str, language: str,
                       at: Optional[int] = None) -> Dict[str, Any]:
         """The script that applies the project pipeline (its first ``at`` steps, or all) to the dataset's source
         file, generated like a dataset's code (:meth:`generate_code`). ``spans`` index the pipeline's steps,
-        ``pipeline_steps`` lists them (``function``, ``kwargs``; a pipeline file holds only steps that run).
+        ``pipeline_steps`` lists them (``function``, ``kwargs`` and ``comment``; a pipeline file holds only steps
+        that run).
         Nothing is saved."""
         state, recipe, source = self._pipeline_code_source(pipeline_id, dataset_id, at)
         try:

@@ -23,7 +23,7 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client";
 import { MACRO, OWN_FUNCTION, useOwnOperations, useUpdateSteps } from "../../api/custom";
-import { useActiveDataset, useDatasetIssue, useStepChange, type StepChange } from "../../api/datasets";
+import { useAcceptRows, useActiveDataset, useDatasetIssue, useStepChange, type StepChange } from "../../api/datasets";
 import { useSample } from "../../api/samples";
 import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
@@ -31,10 +31,11 @@ import type { DatasetEntry, Operation, Step, StepIssue } from "../../api/types";
 import { errorText, issueText } from "../../i18n/errors";
 import panel from "../../shell/SidePanel.module.css";
 import styles from "./DataCleaningModule.module.css";
-import { useBranchDialog, useStepEditor } from "./history";
+import { useBranchDialog, useCommentDialog, useStepEditor } from "./history";
 import { useHistoryView, useViewedStep } from "../../workspace/historyView";
 import { isEditable } from "../../operations/form";
 import { stepDetail } from "../../operations/detail";
+import { StepComment } from "../../operations/StepComment";
 import { useStepTitle } from "../../operations/titles";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import workspace from "../../workspace/Workspace.module.css";
@@ -50,6 +51,21 @@ export function editCellsDetail(t: TFunction, step: Step): string {
   return t("steps.editCells", { count: edits.length, columns: columns.join(", ") });
 }
 
+const SHOWN_ROWS = 30;
+
+/** Rows a remove_rows step removes, numbered from 1 like in the table: "5 rows · 1, 4–6, 10". */
+export function removeRowsDetail(t: TFunction, step: Step, language: string): string {
+  const rows = (step.kwargs?.rows ?? []) as (number | [number, number])[];
+  const number = new Intl.NumberFormat(language);
+  const ranges = rows.map((item) => (typeof item === "number" ? [item, item] : item));
+  const count = ranges.reduce((sum, [first, last]) => sum + last - first + 1, 0);
+  const shown = ranges
+    .slice(0, SHOWN_ROWS)
+    .map(([first, last]) => [...new Set([first, last])].map((row) => number.format(row + 1)).join("–"));
+  if (ranges.length > SHOWN_ROWS) shown.push("…");
+  return t("steps.removeRows", { count, value: number.format(count), rows: shown.join(", ") });
+}
+
 interface StepRowProps {
   dataset: DatasetEntry;
   step: Step;
@@ -61,6 +77,8 @@ interface StepRowProps {
   /** The dataset works on a sample and this step fails on every row. */
   fullIssue: StepIssue | null;
   busy: boolean;
+  /** It removes rows by position and something before it changed since they were chosen: says they are right. */
+  onAcceptRows?: () => void;
   onChange: (change: StepChange) => void;
   /** It runs an earlier version of an operation of the project: gives it the current one. */
   onUpdate?: () => void;
@@ -68,16 +86,20 @@ interface StepRowProps {
 
 /** One step of the list: drag handle, the button that shows the state after it, and its actions menu. */
 function StepRow({
-  dataset, step, index, title, operation, shown, issue, fullIssue, busy, onChange, onUpdate,
+  dataset, step, index, title, operation, shown, issue, fullIssue, busy, onAcceptRows, onChange, onUpdate,
 }: StepRowProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const show = useHistoryView((state) => state.show);
   const edit = useStepEditor((state) => state.edit);
   const openBranch = useBranchDialog((state) => state.open);
+  const describe = useCommentDialog((state) => state.describe);
   const sortable = useSortable({ id: step.id, disabled: busy });
   const position = index + 1;
   const count = dataset.steps.length;
-  const detail = step.function === "edit_cells" ? editCellsDetail(t, step) : stepDetail(step);
+  const detail =
+    step.function === "edit_cells" ? editCellsDetail(t, step)
+    : step.function === "remove_rows" ? removeRowsDetail(t, step, i18n.language)
+    : stepDetail(step);
   const failing = issue?.index === index;
   const notRun = issue !== null && index > issue.index;
   const failsOnAll = issue === null && fullIssue?.index === index;
@@ -154,6 +176,14 @@ function StepRow({
               >
                 {t("steps.edit")}
               </DropdownMenu.Item>
+              <DropdownMenu.Item className={styles.menuItem} onSelect={() => describe(dataset.id, step.id)}>
+                {t(step.comment ? "steps.comment.edit" : "steps.comment.add")}
+              </DropdownMenu.Item>
+              {onAcceptRows && (
+                <DropdownMenu.Item className={styles.menuItem} onSelect={onAcceptRows}>
+                  {t("steps.rowsRight")}
+                </DropdownMenu.Item>
+              )}
               {onUpdate && (
                 <DropdownMenu.Item className={styles.menuItem} onSelect={onUpdate}>
                   {t("own.updateStep")}
@@ -197,6 +227,17 @@ function StepRow({
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       </div>
+      {onAcceptRows && (
+        <p className={styles.issueText} title={t("steps.checkRowsHint")}>
+          <AlertTriangle size={12} className={styles.checkIcon} aria-hidden="true" />
+          {t("steps.checkRows")}
+        </p>
+      )}
+      {step.comment && (
+        <div className={styles.stepComment}>
+          <StepComment comment={step.comment} step={title} />
+        </div>
+      )}
       {failing && (
         <p className={styles.issueText}>
           <span className={styles.issueLabel}>{t(issue.code === "untrusted_code" ? "own.waits" : "steps.fails")}</span>{" "}
@@ -234,6 +275,7 @@ export function DataCleaningContext() {
   const issue = useDatasetIssue(dataset);
   const fullIssue = useSample(dataset)?.full?.issue ?? null;
   const stepChange = useStepChange();
+  const acceptRows = useAcceptRows();
   const stepTitle = useStepTitle();
   const own = useOwnOperations().data;
   const update = useUpdateSteps();
@@ -266,10 +308,12 @@ export function DataCleaningContext() {
   const ids = ordered.map((step) => step.id);
   // the state in the table: the one viewed, else the end of the history (the last valid one when a step fails)
   const shown = viewed ?? (issue ? issue.index : dataset.steps.length);
-  const busy = stepChange.isPending || update.isPending;
+  const busy = stepChange.isPending || update.isPending || acceptRows.isPending;
+  const toCheck = project.data?.rows_to_check?.[dataset.id] ?? [];
 
   const run = (change: StepChange) => {
     stepChange.reset();
+    acceptRows.reset();
     update.reset();
     void stepChange.change(change).catch(() => undefined);
   };
@@ -365,6 +409,11 @@ export function DataCleaningContext() {
                 issue={pendingOrder ? null : issue}
                 fullIssue={pendingOrder ? null : fullIssue}
                 busy={busy}
+                onAcceptRows={
+                  toCheck.includes(step.id)
+                    ? () => acceptRows.mutate({ datasetId: dataset.id, stepId: step.id })
+                    : undefined
+                }
                 onChange={run}
                 onUpdate={own?.steps[step.id]?.outdated ? () => updateStep(step, index + 1) : undefined}
               />
@@ -377,9 +426,9 @@ export function DataCleaningContext() {
           {t("steps.updating")}
         </p>
       )}
-      {stepChange.isError && (
+      {(stepChange.isError || acceptRows.isError) && (
         <p role="alert" className={styles.stepsError}>
-          {errorText(t, stepChange.error)}
+          {errorText(t, stepChange.error ?? acceptRows.error)}
         </p>
       )}
       {notUpdated && (

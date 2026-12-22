@@ -146,6 +146,7 @@ describe("From a historical state", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Nuevo dataset hasta este paso…" }));
     let dialog = await screen.findByRole("dialog", { name: "Nuevo dataset desde el paso 2" });
     expect(within(dialog).getByRole("textbox", { name: "Nombre" })).toHaveValue("ventas (paso 2)");
+    expect(within(dialog).getByRole("textbox", { name: "Nombre" })).toHaveFocus();
     await user.click(within(dialog).getByRole("button", { name: "Crear dataset" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(posts(api, "/api/datasets/ds_1/branch").at(-1)?.body).toEqual({ at: 2, name: "ventas (paso 2)" });

@@ -1,0 +1,74 @@
+/* Texts written by the user: headings keep the size of the text around them, so a "# Title" does not break a narrow
+   panel */
+.markdown {
+  overflow-wrap: anywhere;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :is(p, ul, ol, pre, blockquote, h1, h2, h3, h4, h5, h6) {
+  margin: 0 0 var(--space-2);
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  font: inherit;
+  font-weight: 700;
+}
+
+.markdown :is(h1, h2) {
+  font-size: 1.15em;
+}
+
+.markdown :is(ul, ol) {
+  padding-left: var(--space-4);
+}
+
+.markdown li > :is(ul, ol) {
+  margin-bottom: 0;
+}
+
+.markdown code {
+  padding: 0 3px;
+  border-radius: var(--radius-cell);
+  background: var(--surface-alt);
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+
+.markdown pre {
+  padding: var(--space-2);
+  overflow-x: auto;
+  border-radius: var(--radius-cell);
+  background: var(--surface-alt);
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+  overflow-wrap: normal;
+}
+
+.markdown blockquote {
+  padding-left: var(--space-2);
+  border-left: 3px solid var(--line);
+}
+
+.markdown a {
+  color: var(--accent);
+}
+
+.markdown hr {
+  margin: var(--space-2) 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.plain {
+  white-space: pre-wrap;
+}

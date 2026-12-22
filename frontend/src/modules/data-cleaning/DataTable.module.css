@@ -330,6 +330,14 @@
   color: inherit;
 }
 
+.menuNote {
+  max-width: 280px;
+  padding: var(--space-1) var(--space-3);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .menuLabel {
   padding: var(--space-2) var(--space-3) var(--space-1);
   color: var(--muted);

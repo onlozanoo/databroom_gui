@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useBranchDataset } from "../../api/datasets";
@@ -26,6 +26,7 @@ export function BranchDialog({ dataset, at, onClose }: { dataset: DatasetEntry; 
   const branch = useBranchDataset();
   const backToEnd = useHistoryView((state) => state.backToEnd);
   const [name, setName] = useState(() => branchName(t, dataset, at));
+  const field = useRef<HTMLInputElement>(null);
   const clean = name.trim();
 
   const submit = async () => {
@@ -43,6 +44,7 @@ export function BranchDialog({ dataset, at, onClose }: { dataset: DatasetEntry; 
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
+      initialFocus={field}
       title={at === 0 ? t("branch.titleSource") : t("branch.title", { k: at })}
       description={
         at === 0
@@ -75,10 +77,10 @@ export function BranchDialog({ dataset, at, onClose }: { dataset: DatasetEntry; 
         <label className={forms.field}>
           <span className={forms.label}>{t("branch.name")}</span>
           <input
+            ref={field}
             className={forms.input}
             value={name}
             maxLength={100}
-            autoFocus
             onChange={(event) => setName(event.target.value)}
           />
         </label>

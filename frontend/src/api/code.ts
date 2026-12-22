@@ -17,11 +17,13 @@ export function useCodeLanguages() {
 }
 
 /**
- * Identity of what a dataset's code depends on: its steps and the snapshots of the project. Part of the
- * query key, so the code is generated again after any history change or snapshot update.
+ * Identity of what a dataset's code depends on: its steps (their descriptions are in it) and the snapshots of the
+ * project. Part of the query key, so the code is generated again after any history change or snapshot update.
  */
 function codeRevision(dataset: DatasetEntry, project: ProjectState | null | undefined): string {
-  const steps = dataset.steps.map((step) => [step.function, step.args ?? [], step.kwargs ?? {}, step.enabled]);
+  const steps = dataset.steps.map((step) => [
+    step.function, step.args ?? [], step.kwargs ?? {}, step.enabled, step.comment ?? "",
+  ]);
   const snapshots = (project?.manifest.snapshots ?? []).map((entry) => [entry.alias, entry.sha256]);
   return JSON.stringify([dataset.source, steps, snapshots]);
 }

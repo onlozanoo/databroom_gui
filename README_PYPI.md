@@ -15,11 +15,17 @@ Python 3.10 or newer. The package ships the compiled web app: Node.js is not nee
 
 ## What's new in 1.0.1
 
-Whole folders, more room for the data, and the same comfort on small screens (it needs Databroom Core 1.0.1):
+Whole folders, rows removed by hand, steps that explain themselves, and more room for the data (it needs Databroom
+Core 1.0.1):
 
 - **Import a whole folder**: see the files it has that can be imported, subfolders too, choose which ones, and set how
   they are read once for all the files of a type, or one by one. Files separated in another way are marked, and one that
   cannot be read does not stop the others.
+- **Remove rows in the table**: choose them one by one with `Ctrl` + click on their numbers, or in groups, and remove them
+  with the menu or `Ctrl+Delete`. It is a step with their positions, so it can be undone and repeated anywhere. If
+  something before it changes, the app asks you to check the rows.
+- **Describe each step in Markdown**: why it is there, with its format. It goes into the generated code as a comment and
+  into notebooks as a text cell between the title of the step and its code.
 - **Interface size**: on screens up to 960 px high everything is drawn smaller (90 %, or 80 % up to 800 px), so a 720p
   screen fits what a 1080p one does. *Settings* can fix it at 100, 90 or 80 %.
 - **A workspace panel of adjustable width**: drag its edge, or use the keyboard; a double click resets it.
@@ -28,7 +34,8 @@ Whole folders, more room for the data, and the same comfort on small screens (it
   the right edge that opens over the table. The status bar still says when a sample is shown.
 - **Fixed**: pressing *Export*, *Save* or *Choose* while the folder you had just gone to was still being read wrote the
   file in the folder before it. A path pasted while the first folder was being read was added to the one that appeared.
-  Closing a dialog gives the focus back to the button that opened it. The text of missing values in a selected
+  Closing a dialog gives the focus back to the button that opened it, and *New dataset* opened from a step's menu starts
+  on its name. The text of missing values in a selected
   column's header has enough contrast.
 
 ## What's new in 1.0
@@ -68,6 +75,7 @@ The first stable version, with Databroom Core 1.0.
   combined datasets use every row, and **Process all** tells what the whole file gives.
 - **Clean and transform** with the cleaning and transformation operations of the Databroom catalog,
   through forms with a live preview on a sample before running on all rows.
+- **Remove rows by hand** and **describe each step** in Markdown, for whoever reads the project or its code later.
 - **Edit cells directly and paste** from a spreadsheet: each change is a reproducible `edit_cells` step that
   fails loudly, instead of editing the wrong cell, when earlier steps change the data.
 - **Manage the history**: edit, reorder (drag or keyboard), disable, insert or remove steps; view any

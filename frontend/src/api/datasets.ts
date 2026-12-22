@@ -427,6 +427,51 @@ export function useEditCells() {
   };
 }
 
+export interface RemoveRowsVariables {
+  datasetId: string;
+  /** ``[first, last]`` ranges of positions, both included. */
+  rows: [number, number][];
+}
+
+/** Removes rows of the current state (a Core remove_rows step; consecutive removals become one step). */
+export function useRemoveRows() {
+  const queryClient = useQueryClient();
+  const mutation = useProjectMutation(({ datasetId, rows }: RemoveRowsVariables) =>
+    sendJson<ProjectState>("POST", `/datasets/${encodeURIComponent(datasetId)}/remove-rows`, { rows }),
+  );
+  return {
+    ...mutation,
+    remove: async (variables: RemoveRowsVariables) => {
+      const state = await mutation.mutateAsync(variables);
+      await queryClient.invalidateQueries({ queryKey: previewKey(variables.datasetId) });
+      return state;
+    },
+  };
+}
+
+/** What a request to describe a step changes: its text ("" removes it). */
+export interface StepCommentVariables {
+  datasetId: string;
+  stepId: string;
+  comment: string;
+}
+
+/** The longest description of a step (backend MAX_COMMENT). */
+export const MAX_COMMENT = 10_000;
+
+const patchStep = (datasetId: string, stepId: string, body: Record<string, unknown>) =>
+  sendJson<ProjectState>("PATCH", `/datasets/${encodeURIComponent(datasetId)}/steps/${encodeURIComponent(stepId)}`, body);
+
+/** Describes a step. No step runs, so the tables stay as they are. */
+export const useStepComment = () =>
+  useProjectMutation(({ datasetId, stepId, comment }: StepCommentVariables) => patchStep(datasetId, stepId, { comment }));
+
+/** The rows a step removes are the right ones, though something before it changed. */
+export const useAcceptRows = () =>
+  useProjectMutation(({ datasetId, stepId }: { datasetId: string; stepId: string }) =>
+    patchStep(datasetId, stepId, { rows_checked: true }),
+  );
+
 export interface BranchVariables {
   datasetId: string;
   /** The new dataset starts from the state after this many steps (0 = the source). */
@@ -477,7 +522,7 @@ function sendStepChange(change: StepChange): Promise<ProjectState> {
     case "edit":
       return sendJson<ProjectState>("PUT", url, { function: change.function, kwargs: change.kwargs });
     case "enable":
-      return sendJson<ProjectState>("PATCH", url, { enabled: change.enabled });
+      return patchStep(change.datasetId, change.stepId, { enabled: change.enabled });
     case "move":
       return sendJson<ProjectState>("POST", `${url}/move`, { to: change.to });
     case "remove":

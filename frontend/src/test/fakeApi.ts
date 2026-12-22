@@ -98,6 +98,7 @@ interface FakeState {
   redo: Record<string, Steps[]>;
   /** Failing step per dataset id (Core reports it when the history runs). */
   issues: Record<string, StepIssue | null>;
+  rowsToCheck: Record<string, string[]>;
   nextStep: number;
   /** Pipeline and data files written so far (full paths). */
   written: string[];
@@ -115,6 +116,8 @@ interface FakeState {
   /** Operations of each project pipeline file (pipeline id -> functions); by default clean_columns, then
    *  remove_empty_rows as many times as the entry's step count asks. */
   pipelineSteps: Record<string, string[]>;
+  /** Description of each of those steps. */
+  pipelineComments: Record<string, (string | undefined)[]>;
   /** Data files of a folder and its subfolders, per folder path (``GET /fs/data-files``); ``sep``: the separator in
    *  a delimited text file. */
   folderFiles: Record<string, FakeFile[]>;
@@ -157,6 +160,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     undo: {},
     redo: {},
     issues: {},
+    rowsToCheck: {},
     nextStep: 100,
     written: [],
     snapshots: {},
@@ -166,6 +170,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     tasks: [],
     trusted: {},
     pipelineSteps: {},
+    pipelineComments: {},
     folderFiles: {},
     importErrors: {},
     rowCounts: {},
@@ -186,6 +191,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
   const changed = () => {
     state.project = {
       ...state.project!, dirty: true, undo: counts(state.undo), redo: redoCounts(), issues: { ...state.issues },
+      rows_to_check: { ...state.rowsToCheck },
       snapshots: { ...state.snapshots }, snapshot_undo: { ...state.snapshotUndo },
       // the result on every row was of the steps before the change
       samples: Object.fromEntries(
@@ -257,7 +263,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/source-rows|\/source|\/parquet-copy|\/sample|\/process-all|\/retry|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/remove-rows|\/source-rows|\/source|\/parquet-copy|\/sample|\/process-all|\/retry|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview", "count-rows", "separators"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -356,7 +362,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             : [];
           const comment = language === "tsql" ? "--" : "#";
           const code = ran.length
-            ? [`${comment} Date: ${state.calls.length}`, `${comment} ${found.label}`, ...ran.map((step) => `df.${step.function}()`)].join("\n") + "\n"
+            ? [`${comment} Date: ${state.calls.length}`, `${comment} ${found.label}`, ...ran.map((step) => `df.${step.function}()${step.comment ? ` ${comment} ${step.comment.split("\n")[0]}` : ""}`)].join("\n") + "\n"
             : "";
           // step j of the ones that ran is on line 3 + j (after the two header lines)
           const spans = ran.map((step, j) => ({ index: dataset.steps.indexOf(step), first: 3 + j, last: 3 + j }));
@@ -497,6 +503,24 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           }
           return changed();
         }
+        if (route === "POST /remove-rows") {
+          // like the backend: a removal joins the last one made in the table (here its positions stay as they came)
+          if (state.issues[id]) return fail("step_failing", 409);
+          const total = state.previews[id].total_rows;
+          const ranges = body.rows as [number, number][];
+          if (!ranges.length || ranges.some(([a, b]) => a > b || b >= total)) return fail("invalid_request", 422);
+          const rows = ranges.map(([a, b]) => (a === b ? a : [a, b]));
+          remember(id, dataset.steps);
+          const last = dataset.steps[dataset.steps.length - 1];
+          if (last?.function === "remove_rows" && last.source === "grid") {
+            last.kwargs = { rows: [...(last.kwargs.rows as unknown[]), ...rows] };
+          } else {
+            dataset.steps.push({ id: `st_${state.nextStep++}`, enabled: true, function: "remove_rows", args: [],
+              kwargs: { rows }, source: "grid", rows_state: "now" });
+          }
+          state.previews[id].total_rows -= ranges.reduce((sum, [a, b]) => sum + b - a + 1, 0);
+          return changed();
+        }
         if (route === "POST /branch") {
           // a new dataset with the same source and a copy of the first ``at`` steps (plus ``step``)
           if (body.at > dataset.steps.length) return fail("invalid_request", 422);
@@ -551,8 +575,13 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
               ? { index: index + 1, function: steps[index + 1]?.function ?? "?", message: "Columns not found: ['amount']" }
               : issue && issue.index === index ? null : issue ?? null;
           } else if (route === "PATCH /steps/:id") {
-            steps[index] = { ...steps[index], enabled: body.enabled };
-            if (issue && issue.index === index && !body.enabled) state.issues[id] = null;
+            if (body.rows_checked) {
+              state.rowsToCheck[id] = (state.rowsToCheck[id] ?? []).filter((step) => step !== steps[index].id);
+              return changed(); // nothing to undo
+            }
+            if (body.comment !== undefined) steps[index] = { ...steps[index], comment: body.comment.trim() ? body.comment : undefined };
+            if (body.enabled !== undefined) steps[index] = { ...steps[index], enabled: body.enabled };
+            if (issue && issue.index === index && body.enabled === false) state.issues[id] = null;
           } else if (route === "POST /steps/:id/move") {
             if (body.to < 0 || body.to >= steps.length) return fail("invalid_step_edit", 422);
             steps.splice(body.to, 0, steps.splice(index, 1)[0]);
@@ -662,7 +691,9 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         return json({
           ...shown, history_steps: ran.length, language, label: found.label, extension: found.extension, code,
           problems: [], notes: [], spans: ran.map((_, j) => ({ index: j, first: 3 + j, last: 3 + j })),
-          pipeline_steps: functions.map((name) => ({ function: name, kwargs: {} })),
+          pipeline_steps: functions.map((name, i) => ({
+            function: name, kwargs: {}, comment: state.pipelineComments[entry.id ?? ""]?.[i],
+          })),
         });
       }
       const runRoute = path.match(/^\/api\/runs\/([^/]+)(\/cancel)?$/);
@@ -894,9 +925,11 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           const used = dataset.steps.filter((step) => step.enabled !== false);
           const aliases = used.filter((step) => step.function === "join").map((step) => String(step.kwargs.other));
           const edits = used.filter((step) => step.function === "edit_cells").length;
+          const removals = used.filter((step) => step.function === "remove_rows").length;
           const warnings = [
             ...(aliases.length ? [{ code: "snapshots", aliases }] : []),
             ...(edits ? [{ code: "edit_cells", count: edits }] : []),
+            ...(removals ? [{ code: "remove_rows", count: removals }] : []),
           ];
           return json({ ...state.project!, written: target, warnings });
         }

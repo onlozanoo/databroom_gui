@@ -253,8 +253,12 @@ export interface Step {
   function: string;
   args: unknown[];
   kwargs: Record<string, unknown>;
-  /** "grid": an edit_cells step made by editing the table (the next edit there is merged into it). */
+  /** What the user wrote about the step (Markdown). */
+  comment?: string;
+  /** "grid": an edit_cells or remove_rows step made in the table (the next change of that kind is merged into it). */
   source?: string;
+  /** remove_rows made in the table: what its rows were chosen on (``ProjectState.rows_to_check``). */
+  rows_state?: string;
 }
 
 export interface DatasetEntry {
@@ -467,6 +471,8 @@ export interface ProjectState {
   samples?: Record<string, SampleStatus>;
   /** Datasets whose source polars could not read directly (Core read it with pandas), per dataset id. */
   fallbacks?: Record<string, { reason: string }>;
+  /** Steps that remove rows by position and whose data changed since the rows were chosen, per dataset id. */
+  rows_to_check?: Record<string, string[]>;
   /** This opening of the project: it changes when another project is opened (not on "save as project"). */
   session?: string;
   /** The unsaved text of the Code module's tabs kept in the recovery copy (recovered with the project). */
@@ -661,4 +667,6 @@ export interface GeneratedCode {
 export interface PipelineStep {
   function: string;
   kwargs: Record<string, unknown>;
+  /** Its description (Markdown). */
+  comment?: string;
 }

@@ -14,7 +14,9 @@ export interface SavePipelineVariables {
 }
 
 /** Something a saved pipeline depends on (decision D8): snapshots copied beside it, manual cell edits. */
-export type PipelineWarning = { code: "snapshots"; aliases: string[] } | { code: "edit_cells"; count: number };
+export type PipelineWarning =
+  | { code: "snapshots"; aliases: string[] }
+  | { code: "edit_cells" | "remove_rows"; count: number };
 
 /** Saves the dataset's steps as a Core pipeline file; ``written`` is the path of the file. */
 export const useSavePipeline = () =>

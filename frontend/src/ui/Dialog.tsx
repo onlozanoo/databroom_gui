@@ -1,6 +1,6 @@
 import * as RadixDialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { rem } from "../theme/scale";
@@ -18,6 +18,9 @@ interface DialogProps {
   width?: number;
   /** What had the focus before a dialog that this one replaces (``currentOpener`` when that one opened). */
   opener?: HTMLElement | null;
+  /** What takes the focus when it opens (else ``autoFocus`` or the first control). Needed when a menu opens it: the menu,
+   *  still closing, takes the focus back from an ``autoFocus`` field. */
+  initialFocus?: RefObject<HTMLElement | null>;
 }
 
 /** What has the focus when a dialog opens; for an item of a menu, which closes, the button of the menu. */
@@ -31,7 +34,9 @@ export function currentOpener(): HTMLElement | null {
  * Modal with focus trap, Esc to close and focus restored to what opened it (DESIGN_GUIDE section 7). Rendered only while
  * it is open: Radix gives the focus back to its own Trigger alone, which these dialogs do not have.
  */
-export function Dialog({ open, onOpenChange, title, description, children, footer, width = 520, opener: given }: DialogProps) {
+export function Dialog({
+  open, onOpenChange, title, description, children, footer, width = 520, opener: given, initialFocus,
+}: DialogProps) {
   const { t } = useTranslation();
   const [opener] = useState(() => (given === undefined ? currentOpener() : given));
   const giveFocusBack = (event: Event) => {
@@ -46,6 +51,11 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <RadixDialog.Content
           className={styles.content}
           style={{ width: `min(${rem(width)}, calc(100vw - ${rem(32)}))` }}
+          onOpenAutoFocus={(event) => {
+            if (!initialFocus?.current) return;
+            event.preventDefault();
+            initialFocus.current.focus();
+          }}
           onCloseAutoFocus={giveFocusBack}
         >
           <div className={styles.header}>

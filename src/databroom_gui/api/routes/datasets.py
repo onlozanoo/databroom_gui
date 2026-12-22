@@ -1,11 +1,12 @@
 from pathlib import PurePath
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, NonNegativeInt
 
 from databroom_gui.api.routes.tasks import as_task, dataset_name
 from databroom_gui.api.waiting import while_wanted
+from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.session import ProjectSession
 from databroom_gui.services.filesystem import MAX_SCAN_FILES
 
@@ -19,6 +20,8 @@ PREVIEW_STEP_SHOWN = 100  # rows of the preview result sent to the modal
 PROFILE_TOP = 5  # most frequent values listed per column
 IMPORT_PREVIEW_ROWS = 50  # first rows read from a file before importing it
 MAX_SEED = 2 ** 53 - 1  # the largest whole number a browser keeps exactly
+MAX_COMMENT = 10_000  # characters of the description of a step
+MAX_ROW_RANGES = 10_000  # separate groups of rows one request may remove
 
 
 def _session(request: Request) -> ProjectSession:
@@ -87,8 +90,10 @@ class PreviewStepBody(StepBody):
     at: Optional[int] = Field(None, ge=0)  # edit: the step's index; insert: the new step's position
 
 
-class EnabledBody(BaseModel):
-    enabled: bool
+class StepChangeBody(BaseModel):
+    enabled: Optional[bool] = None
+    comment: Optional[str] = Field(None, max_length=MAX_COMMENT)  # Markdown; "" removes it
+    rows_checked: bool = False  # the rows a remove_rows step removes were reviewed: they are the right ones
 
 
 class MoveBody(BaseModel):
@@ -110,6 +115,11 @@ class EditCellsBody(BaseModel):
     width: int = Field(1, ge=1)
     mode: Literal["edit", "paste", "clear"]
     text: str = ""
+
+
+class RemoveRowsBody(BaseModel):
+    # [first, last] ranges of positions, both included
+    rows: List[Tuple[NonNegativeInt, NonNegativeInt]] = Field(min_length=1, max_length=MAX_ROW_RANGES)
 
 
 class SelectBody(BaseModel):
@@ -237,6 +247,13 @@ def edit_cells(dataset_id: str, body: EditCellsBody, request: Request) -> Dict[s
                                         body.width)
 
 
+@router.post("/datasets/{dataset_id}/remove-rows")
+def remove_rows(dataset_id: str, body: RemoveRowsBody, request: Request) -> Dict[str, Any]:
+    """Remove rows of the current state by position, recorded as a Core ``remove_rows`` step (consecutive removals in
+    the table become one step). Returns the project state."""
+    return _session(request).remove_rows(dataset_id, [list(item) for item in body.rows])
+
+
 @router.post("/datasets/{dataset_id}/preview-step")
 async def preview_step(dataset_id: str, body: PreviewStepBody, request: Request) -> Dict[str, Any]:
     """Run a Core operation on the first PREVIEW_STEP_SAMPLE rows of a state of the dataset without changing
@@ -278,9 +295,20 @@ def edit_step(dataset_id: str, step_id: str, body: StepBody, request: Request) -
 
 
 @router.patch("/datasets/{dataset_id}/steps/{step_id}")
-def set_step_enabled(dataset_id: str, step_id: str, body: EnabledBody, request: Request) -> Dict[str, Any]:
-    """Enable or disable a step (a disabled step is kept but not run)."""
-    return _session(request).set_step_enabled(dataset_id, step_id, body.enabled)
+def change_step(dataset_id: str, step_id: str, body: StepChangeBody, request: Request) -> Dict[str, Any]:
+    """Change what is given: ``enabled`` (a disabled step is kept but not run), ``comment`` (its description) and
+    ``rows_checked`` (``state["rows_to_check"]`` no longer lists it). Only ``enabled`` runs steps."""
+    session = _session(request)
+    if body.enabled is None and body.comment is None and not body.rows_checked:
+        raise ProjectError("invalid_request", "Say what to change in the step", status_code=422)
+    state = None
+    if body.comment is not None:
+        state = session.comment_step(dataset_id, step_id, body.comment)
+    if body.enabled is not None:
+        state = session.set_step_enabled(dataset_id, step_id, body.enabled)
+    if body.rows_checked:
+        state = session.accept_rows(dataset_id, step_id)
+    return state
 
 
 @router.post("/datasets/{dataset_id}/steps/{step_id}/move")

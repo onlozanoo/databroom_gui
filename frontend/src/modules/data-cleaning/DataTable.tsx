@@ -14,25 +14,34 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { fetchCopy, MAX_COPY_CELLS, MAX_EDIT_CELLS, useEditCells, useRowPages, type EditCellsVariables } from "../../api/datasets";
+import {
+  fetchCopy, MAX_COPY_CELLS, MAX_EDIT_CELLS, useEditCells, useRemoveRows, useRowPages, type EditCellsVariables,
+} from "../../api/datasets";
 import type { CellValue, ColumnInfo, DatasetPreview } from "../../api/types";
 import { errorText } from "../../i18n/errors";
 import { useScale } from "../../theme/scale";
 import { dtypeCategory, editText, equalsCondition, invalidReason } from "./cellText";
 import styles from "./DataTable.module.css";
 import {
+  chooseRows,
   clampSelection,
+  countRows,
+  hasRow,
   inRect,
   moveSelection,
   rectColumns,
   rectOf,
   rectRows,
+  rowsOf,
   selectAll,
   selectColumns,
   selectRows,
   single,
+  withoutRows,
+  withRows,
   type CellPos,
   type GridSelection,
+  type RowRange,
 } from "./gridSelection";
 
 /** Lengths in px at 100 %: virtualization needs them as numbers, so they follow the size of the interface here. */
@@ -94,7 +103,8 @@ function hit(target: EventTarget | null): { row?: number; col?: number; corner?:
  * the DOM and rows are fetched from the backend in windows of PAGE_ROWS as the user scrolls.
  *
  * Selection (DESIGN_GUIDE section 6): click a cell, Shift + click or drag for a rectangle, click a column
- * header or a row number for whole columns / rows (Shift extends), the corner or Ctrl+A for everything.
+ * header or a row number for whole columns / rows (Shift extends), the corner or Ctrl+A for everything. Ctrl + click
+ * (or drag) on the row numbers adds rows that are not together, or takes them out.
  * Keyboard: arrows, Shift + arrows, Ctrl + arrows (grid edge), Home / End, Page Up / Page Down, Esc. Ctrl+C
  * copies the selection as tab-separated text (Ctrl+Shift+C with the column names), built by the backend so
  * rows that are not loaded are included.
@@ -102,8 +112,9 @@ function hit(target: EventTarget | null): { row?: number; col?: number; corner?:
  * Editing (``editable``: the current state, no failing step): Enter, F2, a double click or typing opens the
  * cell editor (Enter / Tab save and move, Esc cancels); Delete empties the selection; Ctrl+V pastes
  * tab-separated text from the top-left cell (one value fills the selection; rows and columns are never
- * added). Each change is a Core edit_cells step. The context menu (right click, Shift+F10 or the menu key)
- * offers copy / paste / edit and opens operations filled for the cell, column or rows (``onAction``).
+ * added). Each change is a Core edit_cells step. Ctrl+Delete removes the rows of the selection (a remove_rows step).
+ * The context menu (right click, Shift+F10 or the menu key) offers all of it and opens operations filled for the cell
+ * or column (``onAction``).
  */
 export function DataTable({
   preview,
@@ -128,11 +139,14 @@ export function DataTable({
   const selection = clampSelection(rawSelection, total, columns.length);
   const [notice, setNotice] = useState<Notice | null>(null);
   const dragging = useRef<"cells" | "columns" | "rows" | null>(null);
+  /** While rows are added or taken out with Ctrl: the rows there were, where it started and which of the two. */
+  const toggling = useRef<{ base: RowRange[]; from: number; add: boolean } | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const editorRef = useRef<HTMLInputElement>(null);
   const editorClosing = useRef(false);
   const [menuTarget, setMenuTarget] = useState<MenuTarget | null>(null);
   const editCells = useEditCells();
+  const removeRows = useRemoveRows();
   const categories = useMemo(() => columns.map((column) => dtypeCategory(column.dtype)), [columns]);
 
   // whole px: rows and columns stay aligned and their lines sharp at every size
@@ -210,6 +224,7 @@ export function DataTable({
   useEffect(() => {
     const stop = () => {
       dragging.current = null;
+      toggling.current = null;
     };
     window.addEventListener("pointerup", stop);
     return () => window.removeEventListener("pointerup", stop);
@@ -236,8 +251,15 @@ export function DataTable({
     reveal(follow);
   };
 
+  /** Copy, paste and empty work on a rectangle: says so (and returns true) when the rows chosen are apart. */
+  const rowsApart = () => {
+    if (!selection?.rows) return false;
+    setNotice({ kind: "error", text: t("table.rowsApart") });
+    return true;
+  };
+
   const copy = async (header: boolean) => {
-    if (!selection) return;
+    if (!selection || rowsApart()) return;
     const rect = rectOf(selection);
     const cells = rectRows(rect) * rectColumns(rect);
     if (cells > MAX_COPY_CELLS) {
@@ -257,15 +279,38 @@ export function DataTable({
     }
   };
 
-  /** Send one change to the backend (a Core edit_cells step); the table is fetched again when it is done. */
-  const send = async (variables: Omit<EditCellsVariables, "datasetId">, done?: string) => {
+  /** Make one change (a step of the dataset); the table is fetched again when it is done. */
+  const save = async (change: () => Promise<unknown>, done?: string) => {
     setNotice({ kind: "busy", text: t("table.saving") });
     try {
-      await editCells.edit({ datasetId: preview.dataset_id, ...variables });
+      await change();
       setNotice(done ? { kind: "ok", text: done } : null);
+      return true;
     } catch (error) {
       setNotice({ kind: "error", text: errorText(t, error) });
+      return false;
     }
+  };
+
+  const send = (variables: Omit<EditCellsVariables, "datasetId">, done?: string) =>
+    save(() => editCells.edit({ datasetId: preview.dataset_id, ...variables }), done);
+
+  /** Remove the rows of the selection. Undo brings them back, so nothing is asked. */
+  const removeSelected = async () => {
+    if (!editable || !selection || removeRows.isPending) return;
+    const area = rectOf(selection);
+    if (!selection.rows && total > 1 && area.top === 0 && area.bottom === total - 1 && rectColumns(area) < columns.length) {
+      setNotice({ kind: "error", text: t("table.chooseRows") }); // whole columns: every row would go
+      return;
+    }
+    const rows = rowsOf(selection);
+    const count = countRows(rows);
+    const removed = await save(
+      () => removeRows.remove({ datasetId: preview.dataset_id, rows }),
+      t("table.removed", { count, value: number.format(count) }),
+    );
+    // the row that takes the place of the first one becomes the active one
+    if (removed) setSelection(single({ row: rows[0][0], col: selection.anchor.col }));
   };
 
   const startEdit = (cell: CellPos, typed?: string) => {
@@ -309,7 +354,7 @@ export function DataTable({
   };
 
   const clear = () => {
-    if (!editable || !selection) return;
+    if (!editable || !selection || rowsApart()) return;
     const { area, cells } = selectionSize(selection);
     if (cells > MAX_EDIT_CELLS) {
       setNotice({ kind: "error", text: t("errors.edit_too_large", { limit: number.format(MAX_EDIT_CELLS) }) });
@@ -327,7 +372,7 @@ export function DataTable({
       setNotice({ kind: "error", text: t("table.readOnly") });
       return;
     }
-    if (!text) return;
+    if (!text || rowsApart()) return;
     const { area } = selectionSize(selection);
     void send(
       { row: area.top, column: area.left, height: rectRows(area), width: rectColumns(area), mode: "paste", text },
@@ -374,6 +419,11 @@ export function DataTable({
       void copy(event.shiftKey);
       return;
     }
+    if (ctrl && !event.altKey && (key === "Delete" || key === "Backspace")) {
+      event.preventDefault();
+      void removeSelected();
+      return;
+    }
     if (ctrl || event.altKey) {
       // Ctrl+V: the paste event brings the clipboard text (see onPaste)
     } else if (key === "ContextMenu" || (key === "F10" && event.shiftKey)) {
@@ -393,7 +443,7 @@ export function DataTable({
       startEdit(current.anchor, key);
       return;
     }
-    if (key === "Escape" && selection && (selection.anchor.row !== selection.focus.row || selection.anchor.col !== selection.focus.col)) {
+    if (key === "Escape" && selection && (selection.rows || selection.anchor.row !== selection.focus.row || selection.anchor.col !== selection.focus.col)) {
       event.preventDefault();
       event.stopPropagation();
       choose(single(selection.anchor), selection.anchor);
@@ -405,6 +455,19 @@ export function DataTable({
     if (!next) return;
     event.preventDefault();
     choose(next);
+  };
+
+  /** Whether the selection is of whole rows. */
+  const isWholeRows = (current: GridSelection) => {
+    const area = rectOf(current);
+    return area.left === 0 && area.right === columns.length - 1;
+  };
+
+  /** The selection after adding the rows up to ``row`` to those there were, or taking them out. */
+  const toggled = (row: number): GridSelection => {
+    const { base, from, add } = toggling.current!;
+    const rows = (add ? withRows : withoutRows)(base, from, row);
+    return rows.length ? chooseRows(rows, row, columns.length) : single({ row, col: 0 });
   };
 
   const onPointerDown = (event: PointerEvent<HTMLTableElement>) => {
@@ -424,6 +487,12 @@ export function DataTable({
       const from = shift && selection ? selection.anchor.col : target.col;
       choose(selectColumns(from, target.col, total), { row: selection?.focus.row ?? 0, col: target.col });
       dragging.current = "columns";
+    } else if (target.row !== undefined && (event.ctrlKey || event.metaKey)) {
+      const base = selection && isWholeRows(selection) ? rowsOf(selection) : [];
+      const from = shift && selection && base.length ? selection.anchor.row : target.row;
+      toggling.current = { base, from, add: from !== target.row || !hasRow(base, target.row) };
+      choose(toggled(target.row), { row: target.row, col: selection?.focus.col ?? 0 });
+      dragging.current = "rows";
     } else if (target.row !== undefined) {
       const from = shift && selection ? selection.anchor.row : target.row;
       choose(selectRows(from, target.row, columns.length), { row: target.row, col: selection?.focus.col ?? 0 });
@@ -440,7 +509,7 @@ export function DataTable({
     } else if (dragging.current === "columns" && target.col !== undefined) {
       setSelection(selectColumns(selection.anchor.col, target.col, total));
     } else if (dragging.current === "rows" && target.row !== undefined) {
-      setSelection(selectRows(selection.anchor.row, target.row, columns.length));
+      setSelection(toggling.current ? toggled(target.row) : selectRows(selection.anchor.row, target.row, columns.length));
     }
   };
 
@@ -448,6 +517,9 @@ export function DataTable({
     const target = hit(event.target);
     if (target?.row !== undefined && target.col !== undefined) startEdit({ row: target.row, col: target.col });
   };
+
+  const isSelected = (row: number, col: number) =>
+    selection !== null && (selection.rows ? hasRow(selection.rows, row) : inRect(rectOf(selection), row, col));
 
   /** Right click: what was clicked becomes the menu's target (and the selection, unless it is inside it). */
   const onContextMenu = (event: MouseEvent<HTMLTableElement>) => {
@@ -462,7 +534,7 @@ export function DataTable({
       choose(selectAll(total, columns.length), { row: 0, col: 0 });
       setMenuTarget({ kind: "all" });
     } else if (target.row !== undefined && target.col !== undefined) {
-      if (!area || !inRect(area, target.row, target.col)) choose(single({ row: target.row, col: target.col }));
+      if (!isSelected(target.row, target.col)) choose(single({ row: target.row, col: target.col }));
       setMenuTarget({ kind: "cell", row: target.row, col: target.col });
     } else if (target.col !== undefined) {
       const whole = area !== null && area.top === 0 && area.bottom === total - 1;
@@ -471,8 +543,7 @@ export function DataTable({
       }
       setMenuTarget({ kind: "column", col: target.col });
     } else if (target.row !== undefined) {
-      const whole = area !== null && area.left === 0 && area.right === columns.length - 1;
-      if (!whole || target.row < area.top || target.row > area.bottom) {
+      if (!selection || !isWholeRows(selection) || !isSelected(target.row, 0)) {
         choose(selectRows(target.row, target.row, columns.length), { row: target.row, col: selection?.focus.col ?? 0 });
       }
       setMenuTarget({ kind: "row", row: target.row });
@@ -504,17 +575,32 @@ export function DataTable({
     );
     const separator = (key: string) => <ContextMenu.Separator key={key} className={styles.menuSeparator} />;
     const target = menuTarget ?? { kind: "all" as const };
+    const block = selection !== null && !selection.rows; // what copy, paste and empty need
     const items = [
-      item("copy", t("table.menu.copy"), () => void copy(false), { hint: "Ctrl+C", disabled: !selection }),
-      item("copyHeader", t("table.menu.copyHeader"), () => void copy(true), { hint: "Ctrl+Shift+C", disabled: !selection }),
+      item("copy", t("table.menu.copy"), () => void copy(false), { hint: "Ctrl+C", disabled: !block }),
+      item("copyHeader", t("table.menu.copyHeader"), () => void copy(true), { hint: "Ctrl+Shift+C", disabled: !block }),
     ];
+    if (selection?.rows) {
+      items.unshift(
+        <ContextMenu.Label key="apart" className={styles.menuNote}>{t("table.rowsApart")}</ContextMenu.Label>,
+      );
+    }
     if (editable) {
-      items.push(item("paste", t("table.menu.paste"), () => void pasteFromClipboard(), { hint: "Ctrl+V", disabled: !selection }));
+      items.push(item("paste", t("table.menu.paste"), () => void pasteFromClipboard(), { hint: "Ctrl+V", disabled: !block }));
     }
     if (target.kind === "cell" && editable) {
       items.push(item("edit", t("table.menu.edit"), () => startEdit({ row: target.row, col: target.col }), { hint: "F2" }));
     }
-    if (editable) items.push(item("clear", t("table.menu.clear"), clear, { hint: t("table.menu.deleteKey"), disabled: !selection }));
+    if (editable) items.push(item("clear", t("table.menu.clear"), clear, { hint: t("table.menu.deleteKey"), disabled: !block }));
+    if (editable && selection && (target.kind === "row" || target.kind === "cell")) {
+      const count = countRows(rowsOf(selection));
+      items.push(
+        separator("rows"),
+        item("removeRows", t("table.menu.removeRows", { count, value: number.format(count) }), () => void removeSelected(), {
+          hint: `Ctrl+${t("table.menu.deleteKey")}`,
+        }),
+      );
+    }
     if (!onAction) return items;
     if (target.kind === "cell") {
       const column = columns[target.col].name;
@@ -569,10 +655,13 @@ export function DataTable({
     virtualRows.some((item) => item.index === active.row) &&
     virtualColumns.some((item) => item.index === active.col);
   const wholeColumns = rect !== null && rect.top === 0 && rect.bottom === total - 1;
-  const wholeRows = rect !== null && rect.left === 0 && rect.right === columns.length - 1;
+  const wholeRows = selection !== null && isWholeRows(selection);
 
   let summary = "";
-  if (rect && active) {
+  if (selection?.rows) {
+    const count = countRows(selection.rows);
+    summary = t("table.selectionRows", { count, value: number.format(count) });
+  } else if (rect && active) {
     const cells = rectRows(rect) * rectColumns(rect);
     summary =
       cells === 1
@@ -680,7 +769,7 @@ export function DataTable({
               <tbody className={styles.body} style={{ height: rowVirtualizer.getTotalSize() }}>
                 {virtualRows.map((virtual) => {
                   const row = pages.row(virtual.index);
-                  const rowMarked = rect !== null && virtual.index >= rect.top && virtual.index <= rect.bottom;
+                  const rowMarked = selection !== null && hasRow(rowsOf(selection), virtual.index);
                   return (
                     <tr
                       key={virtual.key}
@@ -705,7 +794,7 @@ export function DataTable({
                       {virtualColumns.map((column) => {
                         const value = row ? row[column.index] : undefined;
                         const numeric = typeof value === "number";
-                        const selected = rect !== null && inRect(rect, virtual.index, column.index);
+                        const selected = rowMarked && rect !== null && column.index >= rect.left && column.index <= rect.right;
                         const isActive = active !== null && active.row === virtual.index && active.col === column.index;
                         return (
                           <td

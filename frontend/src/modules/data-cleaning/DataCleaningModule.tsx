@@ -25,7 +25,8 @@ import { ProfileView, SchemaView } from "./ProfileViews";
 import edgeStyles from "./EdgeNotice.module.css";
 import { FallbackNotice } from "./FallbackNotice";
 import { SampleNotice } from "./SampleNotice";
-import { useBranchDialog, useStepEditor } from "./history";
+import { CommentDialog } from "./CommentDialog";
+import { useBranchDialog, useCommentDialog, useStepEditor } from "./history";
 import { useHistoryView, useViewedStep } from "../../workspace/historyView";
 import type { DatasetEntry, DatasetPreview, Operation, Step, StepIssue } from "../../api/types";
 import { OperationDialog } from "./OperationDialog";
@@ -194,6 +195,8 @@ export function DataCleaningModule() {
   const closeEditor = useStepEditor((state) => state.close);
   const issue = useDatasetIssue(dataset);
   const sample = useSample(dataset);
+  const { describing, close: closeComment } = useCommentDialog();
+  const described = dataset?.steps.find((step) => step.id === describing?.stepId);
   const branching = useBranchDialog((state) => state.branching);
   const openBranch = useBranchDialog((state) => state.open);
   const closeBranch = useBranchDialog((state) => state.close);
@@ -444,6 +447,9 @@ export function DataCleaningModule() {
 
       {editing && editing.datasetId === dataset.id && (
         <EditStepDialog dataset={dataset} stepId={editing.stepId} onClose={closeEditor} />
+      )}
+      {describing && describing.datasetId === dataset.id && described && (
+        <CommentDialog dataset={dataset} step={described} onClose={closeComment} />
       )}
       {operation && ready && !blocked && (
         <OperationDialog

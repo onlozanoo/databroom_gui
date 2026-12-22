@@ -578,8 +578,9 @@ def schema(frame) -> Dict[str, str]:
 
 def positions_match(steps: List[Dict[str, Any]]) -> bool:
     """Whether row ``n`` after running ``steps`` on the first rows of a file is also row ``n`` after running them
-    on the whole file: every step works row by row (Core ``row_local``) or edits cells."""
-    return all(step["function"] == "edit_cells" or registry.get(step["function"]).is_row_local(step.get("kwargs"))
+    on the whole file: every step works row by row (Core ``row_local``), or edits cells or removes rows by position."""
+    return all(step["function"] in ("edit_cells", "remove_rows")
+               or registry.get(step["function"]).is_row_local(step.get("kwargs"))
                for step in steps if step.get("enabled", True))
 
 
@@ -1199,6 +1200,14 @@ class Recipe:
 
     def first(self, count: int) -> "Recipe":
         return replace(self, history=self.history[:count])
+
+    def commented(self, steps: List[Dict[str, Any]]) -> "Recipe":
+        """With the comments ``steps`` have now. ``steps`` is what the recipe comes from: writing a comment runs
+        nothing, so the operations recorded may have an older one. Disabled steps are not in the recipe."""
+        ran = [step for step in steps if step.get("enabled", True)]
+        return replace(self, history=[
+            {**{key: value for key, value in record.items() if key != "comment"}, "comment": step.get("comment")}
+            for record, step in zip(self.history, ran)] + self.history[len(ran):])
 
 
 def recipe(frame) -> Recipe:

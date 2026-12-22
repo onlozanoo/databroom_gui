@@ -141,5 +141,7 @@ def new_dataset(name: str, alias: str) -> Dict[str, Any]:
 
 
 def new_step(step: Dict[str, Any]) -> Dict[str, Any]:
+    """A step of a dataset from a Core pipeline step, with its comment when it has one."""
     return {"id": mf.new_id("st"), "enabled": True, "function": step["function"],
-            "args": list(step.get("args") or []), "kwargs": dict(step.get("kwargs") or {})}
+            "args": list(step.get("args") or []), "kwargs": dict(step.get("kwargs") or {}),
+            **({"comment": step["comment"]} if step.get("comment") else {})}

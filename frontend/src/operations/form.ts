@@ -27,8 +27,8 @@ export const SUPPORTED_KINDS = new Set([
 /** Operation kinds offered in the toolbar: transformations, and join / concat (menu Combine). */
 const OFFERED_KINDS = new Set(["transform", "integration"]);
 
-/** Operations made by other means than their form: edit_cells comes from editing the table itself. */
-export const TABLE_ONLY = new Set(["edit_cells"]);
+/** Operations made by other means than their form: cells are edited and rows removed in the table itself. */
+export const TABLE_ONLY = new Set(["edit_cells", "remove_rows"]);
 
 /** Operations offered in the toolbar menus: data transformations whose parameters all have a field. */
 export function isOffered(operation: Operation): boolean {

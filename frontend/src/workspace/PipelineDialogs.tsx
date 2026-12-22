@@ -18,13 +18,14 @@ function useDatasetName(datasetId: string): string {
   return project.data?.manifest.datasets.find((dataset) => dataset.id === datasetId)?.name ?? "";
 }
 
-/** Steps that tie a pipeline to this project's data (decision D8): manual edits and combined datasets. */
-function useDependencies(datasetId: string): { edits: number; combines: boolean } {
+/** Steps that tie a pipeline to this project's data (decision D8): changes made by hand and combined datasets. */
+function useDependencies(datasetId: string): { edits: number; removals: number; combines: boolean } {
   const project = useProject();
   const steps = project.data?.manifest.datasets.find((dataset) => dataset.id === datasetId)?.steps ?? [];
   const enabled = steps.filter((step) => step.enabled !== false);
   return {
     edits: enabled.filter((step) => step.function === "edit_cells").length,
+    removals: enabled.filter((step) => step.function === "remove_rows").length,
     combines: enabled.some((step) => step.function === "join" || step.function === "concat"),
   };
 }
@@ -32,7 +33,7 @@ function useDependencies(datasetId: string): { edits: number; combines: boolean 
 function warningText(t: ReturnType<typeof useTranslation>["t"], warning: PipelineWarning): string {
   return warning.code === "snapshots"
     ? t("pipelines.warnSnapshots", { count: warning.aliases.length, aliases: warning.aliases.join(", ") })
-    : t("pipelines.warnEdits", { count: warning.count });
+    : t(warning.code === "remove_rows" ? "pipelines.warnRows" : "pipelines.warnEdits", { count: warning.count });
 }
 
 /**
@@ -143,11 +144,12 @@ export function SavePipelineDialog({ datasetId, onClose }: { datasetId: string; 
           />
           <p className={forms.hint}>{t("pipelines.nameHint")}</p>
         </div>
-        {(dependencies.edits > 0 || dependencies.combines) && (
+        {(dependencies.edits > 0 || dependencies.removals > 0 || dependencies.combines) && (
           <p className={styles.warning}>
             {[
               dependencies.combines ? t("pipelines.dependsSnapshots") : "",
               dependencies.edits ? t("pipelines.dependsEdits", { count: dependencies.edits }) : "",
+              dependencies.removals ? t("pipelines.dependsRows", { count: dependencies.removals }) : "",
             ].filter(Boolean).join(" ")}
           </p>
         )}

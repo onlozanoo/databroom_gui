@@ -400,6 +400,17 @@
   vertical-align: -1px;
 }
 
+.checkIcon {
+  margin-right: 4px;
+  color: var(--warn);
+  vertical-align: -1px;
+}
+
+/* Under the name of the step, beside its handle */
+.stepComment {
+  margin: 0 24px 0 28px;
+}
+
 .issueText {
   margin: 2px 0 var(--space-1) 24px;
   color: var(--ink);

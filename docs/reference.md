@@ -130,7 +130,8 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   outside the session lock, so the table keeps answering meanwhile.
 - **Grid selection and copy:** the table is an ARIA grid with one tab stop. Click a cell, Shift + click
   or drag for a rectangle; click a column header or a row number for whole columns / rows (Shift + click or
-  drag extends), the corner or `Ctrl+A` for everything. Keyboard: arrows, Shift + arrows, Ctrl + arrows (edge
+  drag extends), the corner or `Ctrl+A` for everything. `Ctrl` + click or drag on the row numbers (1.0.1) adds rows
+  that are not together, or takes them out; copying, pasting and emptying need a single block and say so. Keyboard: arrows, Shift + arrows, Ctrl + arrows (edge
   of the grid), Home / End, Ctrl+Home / Ctrl+End, Page Up / Page Down, Esc (back to the active cell); the
   table scrolls to keep the moved corner visible. The caption shows the active cell or the size of the
   selection. `Ctrl+C` copies the selection as tab-separated text (empty for null, quoted when a value holds a
@@ -154,6 +155,17 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   the cell (keep / remove the rows with this value, replace it, fill missing values), for the selected
   columns (sort, rename, change type, fill missing values, remove duplicates, remove the columns); the form
   opens for review, nothing runs before **Apply step**. `edit_cells` steps are not edited in a form.
+- **Removing rows by hand (1.0.1):** *Remove N rows* in the menu of a row number or a cell, or `Ctrl+Delete`, removes the
+  rows of the selection, at once: undo brings them back. It is a Core `remove_rows` step with their positions, numbered
+  from 0 in the data the step receives (the steps panel shows them from 1, like the table), so the same positions
+  are removed every time the steps run, here or in a script. Removals made one after another in the table are one
+  step, whose positions are those of the data before the first one. It is offered where cells can be edited: in the
+  current state, with no step failing, and on a sample only when its rows are at the same positions in the whole
+  dataset (`sample_positions`). With whole columns selected `Ctrl+Delete` removes nothing.
+  Only positions are kept, not what the rows held: when the source file, the rows of it in use or an enabled
+  step before it changes, the step still removes those positions, and is marked *Check the rows: something before this
+  step changed*. *The rows are right* in its menu takes the mark away; so does going back to how it was. The mark
+  compares the date of the source file, so a project copied to another computer can show it with the same data.
 - **Steps:** the **Clean** menu (selection, cleaning, standardization, structure) and the **Transform** menu
   (transformation, aggregation, time series) list every Core operation of kind `transform`, grouped by category,
   catalog operations before the original (legacy) ones. Obsolete operations are not offered (old steps still
@@ -175,6 +187,12 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   it in the table (banner *Viewing step k of n · New dataset from here… · Back to the end*; undo, redo and
   applying pipelines wait until back at the end). That state comes from Core's own history (`Broom.at`),
   without reading the source again (see *States in memory*).
+- **Descriptions (1.0.1):** *Add a description…* in a step's menu writes what the step is for, in Markdown (up to 10 000
+  characters), with a preview. The list shows its first line, and all of it with its format when it is opened: HTML shows
+  as text, images as their description (nothing is requested from other sites) and links open in another tab. Saving it
+  runs nothing and can be undone. It stays with the step when it is edited, moved, disabled or copied to another
+  dataset, and goes with it to pipelines. In the generated code it is a comment above the code of the step, in every
+  language; in a notebook, a Markdown cell between the heading of the step and its code.
 - **From an earlier state:** while step k is viewed, Clean / Transform open the operation on that
   state and the modal asks where the step goes: **Insert as step k+1** (the later steps run again and
   the preview checks them; the view moves to the new step), **Replace the next steps** (they are named
@@ -228,8 +246,8 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   used are deleted when the project is saved or closed (never a file the saved manifest references).
 - **Pipelines that depend on data:** saving a pipeline whose steps use snapshots copies them beside the
   file (`<name>_snapshots/<alias>.parquet`, with their SHA-256 in the pipeline's `datasets` section, checked
-  by Core when it runs); the dialog warns about that and about `edit_cells` steps (they only fit data with
-  the same cells). Applying such a pipeline imports its datasets as snapshots of the project (one with the
+  by Core when it runs); the dialog warns about that and about `edit_cells` and `remove_rows` steps (they only fit data
+  with the same cells or rows). Applying such a pipeline imports its datasets as snapshots of the project (one with the
   same alias and content is reused; other content under the same alias is refused: `snapshot_conflict`).
 - **Exporting data:** **Export → Data…** writes the dataset with all its rows to a folder chosen in the
   in-app browser, as CSV, Excel (`.xlsx`), JSON (records) or Parquet, with Core `file_io.write_file` (the format
@@ -265,8 +283,8 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
     its step in the history, so a disabled step marks nothing and says so. Nothing is marked on hand-edited
     code, on the source, after a failing step, or with Core 0.8.
   - *Notebooks (Core >= 0.9):* **Export notebook…** writes the code of the state shown as a Jupyter notebook
-    (`.ipynb`, Core `render_notebook`): a title, the setup cell (imports, helpers, reading the data), a heading
-    and a code cell per step and the summary. Python kernel for the Python languages, IRkernel for R; T-SQL has
+    (`.ipynb`, Core `render_notebook`): a title, the setup cell (imports, helpers, reading the data), a heading,
+    its description if it has one, and a code cell per step, and the summary. Python kernel for the Python languages, IRkernel for R; T-SQL has
     none. It is made from the steps (hand edits are not included) and exported to the project's `scripts/`
     folder (not added to the list) or to another folder, replacing a file only after confirming. Like the
     `# Step N` comments of the scripts, its headings number the operations it contains: with a disabled step,

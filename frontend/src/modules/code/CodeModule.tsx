@@ -33,6 +33,7 @@ import { functionTab, scriptTab, useCodeWorkspace, type CodeTabId, type OpenScri
 import { targetKey, targetName, useCode, useCodeTarget, type CodeTarget } from "../../code/useCode";
 import { ReviewButton } from "../../code/ReviewDialog";
 import { errorText } from "../../i18n/errors";
+import { StepComment } from "../../operations/StepComment";
 import { useStepTitle, type TitledStep } from "../../operations/titles";
 import buttons from "../../ui/buttons.module.css";
 import { CodeEditor } from "../../ui/CodeEditor";
@@ -55,6 +56,8 @@ function useShownState(key: string, count: number): [number | null, (at: number 
 interface StepItem extends TitledStep {
   key: string;
   enabled: boolean;
+  /** Its description (Markdown). */
+  comment?: string;
 }
 
 interface StepsColumnProps {
@@ -103,6 +106,7 @@ function StepsColumn({ items, sourceLabel, issue, at, onSelect, loading = false 
                   <AlertTriangle size={14} className={styles.failing} aria-label={t("modules.code.failingStep")} />
                 )}
               </button>
+              {step?.comment && <StepComment comment={step.comment} step={label} />}
             </li>
           );
         })}

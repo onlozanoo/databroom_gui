@@ -118,6 +118,20 @@ def test_outdated_snapshot_update_and_revert(api, project):
     assert files(folder) == sorted([current, Path(entry["path"]).name])  # the reverted version is gone
 
 
+def test_rows_removed_by_hand_after_a_join_are_checked_when_its_snapshot_changes(api, project):
+    _, ids = project
+    entry = snapshots(join(api, ids).json())[0]
+    api.post(f"/api/datasets/{ids['orders']}/remove-rows", json={"rows": [[0, 0]]})
+    api.post(f"/api/datasets/{ids['clients']}/steps",
+             json={"function": "filter_rows", "kwargs": {"where": "client > 10"}})
+    state = api.get("/api/project").json()
+    assert state["rows_to_check"] == {}  # the snapshot is still the same
+    removal = state["manifest"]["datasets"][0]["steps"][1]["id"]
+    state = api.post(f"/api/snapshots/{entry['id']}/update").json()
+    assert state["rows_to_check"] == {ids["orders"]: [removal]}
+    assert api.post(f"/api/snapshots/{entry['id']}/revert").json()["rows_to_check"] == {}
+
+
 def test_remove_only_unused_snapshots(api, project):
     folder, ids = project
     entry = snapshots(join(api, ids).json())[0]

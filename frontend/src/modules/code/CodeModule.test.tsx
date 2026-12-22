@@ -438,6 +438,17 @@ describe("Code of a project pipeline", () => {
   const pipelineCalls = (api: ReturnType<typeof installFakeApi>, kind: "code" | "preview") =>
     api.calls.filter((call) => call.url.startsWith(`/api/pipelines/pl_1/${kind}?`)).map((call) => call.url);
 
+  it("shows the descriptions of the steps, and the code has a changed one at once", async () => {
+    const { api, user } = setupPipeline();
+    api.pipelineComments.pl_1 = [undefined, "**Vacías** del ERP"];
+    const origin = await screen.findByRole("combobox", { name: "Origen del código" });
+    expect(screen.queryByRole("button", { name: /^Descripción de/ })).not.toBeInTheDocument();
+    await user.selectOptions(origin, "limpieza");
+    const toggle = await screen.findByRole("button", { name: /^Descripción de .*: Vacías del ERP$/ });
+    await user.click(toggle);
+    expect((await screen.findByText("Vacías")).tagName).toBe("STRONG");
+  });
+
   it("applies a pipeline to the source of the chosen dataset, without changing it", async () => {
     const { api, user } = setupPipeline();
     const origin = await screen.findByRole("combobox", { name: "Origen del código" });

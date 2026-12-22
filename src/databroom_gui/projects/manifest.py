@@ -9,8 +9,10 @@ A project is a folder::
 
 The manifest only holds references and metadata (never data). Each dataset keeps
 its linear history as steps shaped like Databroom Core pipeline v2 steps
-(``function``, ``args``, ``kwargs``) plus GUI fields (``id``, ``enabled``, and
-``source: "grid"`` on the ``edit_cells`` steps made in the table).
+(``function``, ``args``, ``kwargs`` and, since 1.0.1, an optional ``comment`` in
+Markdown) plus GUI fields (``id``, ``enabled``, ``source: "grid"`` on the
+``edit_cells`` and ``remove_rows`` steps made in the table, and ``rows_state`` on
+the latter: a fingerprint of the data their rows were chosen on).
 Unknown keys are preserved when the manifest is rewritten.
 
 Version 2 (GUI 0.3) adds snapshots: the frozen state of another dataset used by a

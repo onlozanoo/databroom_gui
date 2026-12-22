@@ -77,7 +77,12 @@
         "function": {"type": "string", "minLength": 1},
         "args": {"type": "array"},
         "kwargs": {"type": "object"},
-        "source": {"type": "string", "description": "grid: an edit_cells step made in the table"}
+        "comment": {"type": "string", "minLength": 1, "description": "What the user wrote about the step (Markdown)"},
+        "source": {"type": "string", "description": "grid: an edit_cells or remove_rows step made in the table"},
+        "rows_state": {
+          "type": "string",
+          "description": "remove_rows: fingerprint of the source and the steps before it when its rows were chosen"
+        }
       }
     },
     "sample": {
