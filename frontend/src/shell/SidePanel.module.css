@@ -2,11 +2,40 @@
   grid-area: side;
   display: flex;
   flex-direction: column;
-  width: var(--sidepanel-width);
   min-height: 0;
   overflow: auto;
   background: var(--surface);
   border-right: 1px solid var(--line);
+}
+
+/* Over the panel's right border, mostly on the module's side so it leaves the panel's scroll bar free */
+.resizer {
+  grid-area: side;
+  position: relative;
+  z-index: 3;
+  justify-self: end;
+  width: 8px;
+  margin-right: -6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resizer::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 1px;
+  width: 3px;
+  background: transparent;
+  transition: background 120ms;
+}
+
+.resizer:hover::after,
+.resizer:active::after {
+  background: var(--accent);
+}
+
+.resizer:focus-visible {
+  outline-offset: -1px;
 }
 
 .section {

@@ -9,6 +9,7 @@ import { useProjectActions } from "../projects/actions";
 import { WorkspaceDialogs } from "../workspace/WorkspaceDialogs";
 import styles from "./AppShell.module.css";
 import { SidePanel } from "./SidePanel";
+import { SidePanelResizer } from "./SidePanelResizer";
 import { StatusBar } from "./StatusBar";
 import { TopBar } from "./TopBar";
 
@@ -52,6 +53,7 @@ function Shell({ project }: { project: ProjectState }) {
     <div className={styles.shell}>
       <TopBar project={project} />
       <SidePanel Context={module?.Context} />
+      <SidePanelResizer />
       <main className={styles.main}>
         {module ? (
           // a module may load its code when it is first opened (docs/modules.md)

@@ -65,7 +65,7 @@
 
   /* Shell (DESIGN_GUIDE section 5) */
   --topbar-height: 48px;
-  --sidepanel-width: 240px;
+  --sidepanel-width: 240px; /* in the shell, the width the user gave it (shell/SidePanelResizer.tsx) */
   --statusbar-height: 28px;
   /* Code module columns (GUI-040-003): steps | code | preview */
   --code-steps-width: 240px;

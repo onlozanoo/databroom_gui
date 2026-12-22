@@ -4,7 +4,7 @@ import { expectAccessible } from "./a11y";
 import { expect, newProject, test } from "./fixtures";
 import { dataFile, expectRows, step, toolbar, workspace } from "./steps";
 
-/** The layout of the workspace: the size of the interface on small screens. */
+/** The layout of the workspace: the size of the interface on small screens and the width of the panel. */
 
 const rootSize = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
 
@@ -107,4 +107,60 @@ test("the size of the interface can be chosen: the table keeps its place and its
   await page.reload();
   expect(await rootSize(page)).toBe("12.8px");
   await expectAccessible(page, "Settings");
+});
+
+test("the workspace panel is as wide as the user wants, with the mouse and with the keyboard", async ({ page, t, api, server }) => {
+  // setViewportSize changes the screen too, and the automatic size of the interface with it
+  await page.addInitScript(() => localStorage.setItem("databroom.scale", "100"));
+  await newProject(page, api, server, `Panel ${test.info().project.name}`);
+  const { manifest } = await api("POST", "/datasets/import", { path: dataFile("ventas.csv") });
+  await api("POST", `/datasets/${manifest.ui.active_dataset}/steps`, { function: "drop_duplicates", kwargs: {} });
+  await page.reload();
+  await expectRows(page, t, 11);
+  const panel = workspace(page, t);
+  const edge = page.getByRole("separator", { name: t("workspace.resize") });
+  const drag = async (by: number) => {
+    const { x, y, width } = await box(edge);
+    await page.mouse.move(x + width / 2, y + 300);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + by, y + 320, { steps: 6 });
+    await page.mouse.up();
+  };
+  expect((await box(panel)).width).toBe(240);
+
+  await drag(160);
+  expect((await box(panel)).width).toBe(400);
+  expect((await box(page.getByRole("main"))).x).toBe(400); // the module takes the rest
+  await expectAccessible(page, "a wide workspace panel");
+  await page.reload();
+  await expectRows(page, t, 11);
+  expect((await box(panel)).width).toBe(400);
+  // the same in the other modules; Home keeps its own
+  await page.goto("/m/code");
+  await expect(page.locator(".cm-content").first()).toBeVisible();
+  expect((await box(panel)).width).toBe(400);
+  await expectAccessible(page, "Code beside a wide workspace panel");
+  await page.goto("/modules");
+  expect((await box(page.getByRole("navigation", { name: t("home.navLabel") }))).width).toBe(240);
+  await page.goto("/m/data-cleaning");
+  await expectRows(page, t, 11);
+
+  // never narrower or wider than its limits: 560 px, and 45 % of the window (1280 px: 576)
+  await drag(900);
+  expect((await box(panel)).width).toBe(560);
+  await expectAccessible(page, "the widest workspace panel");
+  await page.setViewportSize({ width: 1100, height: 800 });
+  expect((await box(panel)).width).toBe(495);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await drag(-900);
+  expect((await box(panel)).width).toBe(200);
+  await edge.dblclick();
+  expect((await box(panel)).width).toBe(240);
+
+  await edge.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  expect((await box(panel)).width).toBe(272);
+  await page.keyboard.press("Home");
+  expect((await box(panel)).width).toBe(200);
 });

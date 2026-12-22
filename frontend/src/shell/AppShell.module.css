@@ -5,7 +5,8 @@
     "side main"
     "status status";
   grid-template-rows: var(--topbar-height) minmax(0, 1fr) var(--statusbar-height);
-  grid-template-columns: var(--sidepanel-width) minmax(0, 1fr);
+  /* the width is the user's (SidePanelResizer), up to 45 % of the window */
+  grid-template-columns: min(var(--sidepanel-width), 45vw) minmax(0, 1fr);
   height: 100vh;
   min-width: 1024px;
 }

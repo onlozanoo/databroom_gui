@@ -459,6 +459,9 @@ const es = {
   },
   workspace: {
     label: "Espacio de trabajo",
+    resize: "Ancho del espacio de trabajo",
+    resizeHint: "Arrastra para cambiar el ancho. Doble clic: ancho original.",
+    width: "{{width}} px",
     datasets: "Datasets",
     pipelines: "Pipelines",
     scripts: "Scripts",

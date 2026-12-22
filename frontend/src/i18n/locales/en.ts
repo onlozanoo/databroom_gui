@@ -461,6 +461,9 @@ const en: Messages = {
   },
   workspace: {
     label: "Workspace",
+    resize: "Width of the workspace",
+    resizeHint: "Drag to change the width. Double click: original width.",
+    width: "{{width}} px",
     datasets: "Datasets",
     pipelines: "Pipelines",
     scripts: "Scripts",

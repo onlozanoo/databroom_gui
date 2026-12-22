@@ -7,12 +7,13 @@ import { PipelinesSection } from "../workspace/PipelinesSection";
 import { ScriptsSection } from "../workspace/ScriptsSection";
 import { SnapshotsSection } from "../workspace/SnapshotsSection";
 import styles from "./SidePanel.module.css";
+import { SIDE_PANEL_ID } from "./SidePanelResizer";
 
 /** Fixed workspace panel: owned by the shell, kept when switching modules. */
 export function SidePanel({ Context }: { Context?: ComponentType }) {
   const { t } = useTranslation();
   return (
-    <aside className={styles.panel} aria-label={t("workspace.label")}>
+    <aside id={SIDE_PANEL_ID} className={styles.panel} aria-label={t("workspace.label")}>
       <DatasetsSection />
       <PipelinesSection />
       <OperationsSection />
