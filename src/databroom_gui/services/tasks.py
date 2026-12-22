@@ -31,7 +31,7 @@ TASK_HEADER = "x-databroom-task"
 QUICK_SECONDS = 2.0      # work that ends this soon is answered as a plain request
 KEEP_SECONDS = 600       # a finished task is kept this long for who asks about it
 MAX_FINISHED = 50        # and no more than this many
-KINDS = ("import", "sample", "read", "parquet", "process", "export", "code", "notebook")
+KINDS = ("import", "sample", "read", "parquet", "process", "export", "code", "notebook", "workflow")
 RUNNING, CANCELLING, DONE, FAILED, STOPPED = "running", "cancelling", "done", "failed", "cancelled"
 _STOP_CODES = (CANCELLED, "function_cancelled")  # what work given up ends with
 

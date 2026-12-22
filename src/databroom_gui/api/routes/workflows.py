@@ -1,8 +1,10 @@
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, Field
 
+from databroom_gui.api.routes.datasets import MAX_WINDOW_ROWS
+from databroom_gui.api.routes.tasks import as_task
 from databroom_gui.projects.session import ProjectSession
 from databroom_gui.projects.workflows import inspect
 from databroom_gui.services import core_adapter
@@ -23,6 +25,25 @@ class UpdateBody(BaseModel):
     revision: str  # of the document the change was made on
 
 
+class RunBody(BaseModel):
+    revision: str
+    scope: str = "all"
+    targets: List[str] = []
+    mode: str = "full"
+    sample_rows: int = Field(1000, ge=1, le=100_000)
+
+
+class OutputTarget(BaseModel):
+    folder: str
+    name: str
+    format: str
+
+
+class PublishBody(BaseModel):
+    targets: Dict[str, OutputTarget]
+    overwrite: bool = False
+
+
 class CheckBody(BaseModel):
     document: Dict[str, Any]
 
@@ -35,6 +56,12 @@ class ExportBody(BaseModel):
     folder: str
     name: Optional[str] = None
     overwrite: bool = False
+
+
+def _name(request: Request, workflow_id: str) -> str:
+    manifest = _session(request).manifest or {}
+    return next((item.get("name") for item in manifest.get("workflows", []) if item.get("id") == workflow_id),
+                workflow_id)
 
 
 @router.get("/workflow-catalog")
@@ -87,3 +114,34 @@ def remove(workflow_id: str, request: Request) -> Dict[str, Any]:
 @router.post("/workflows/{workflow_id}/export")
 def export(workflow_id: str, body: ExportBody, request: Request) -> Dict[str, Any]:
     return _session(request).export_workflow(workflow_id, body.folder, body.name, body.overwrite)
+
+
+@router.post("/workflows/{workflow_id}/run")
+def run(workflow_id: str, body: RunBody, request: Request):
+    """Run a workflow as it is at ``revision``: the run (status of every node, outputs, ``stale``), or a task."""
+    session = _session(request)
+    return as_task(request, "workflow", _name(request, workflow_id), None,
+                   lambda: session.run_workflow(workflow_id, body.revision, body.scope, body.targets, body.mode,
+                                                body.sample_rows))
+
+
+@router.get("/workflows/{workflow_id}/runs")
+def runs(workflow_id: str, request: Request) -> List[Dict[str, Any]]:
+    """The last full run and the last preview."""
+    return _session(request).workflow_runs(workflow_id)
+
+
+@router.get("/workflows/{workflow_id}/runs/{run_id}/rows")
+def run_rows(workflow_id: str, run_id: str, request: Request, node: str = Query(...),
+             offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=MAX_WINDOW_ROWS)) -> Dict[str, Any]:
+    """A window of the rows of one node of a run."""
+    return _session(request).workflow_run_rows(workflow_id, run_id, node, offset, limit)
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/publish")
+def publish(workflow_id: str, run_id: str, body: PublishBody, request: Request):
+    """Write outputs of a complete, current run to files."""
+    session = _session(request)
+    targets = {key: target.model_dump() for key, target in body.targets.items()}
+    return as_task(request, "export", _name(request, workflow_id), None,
+                   lambda: session.publish_workflow_run(workflow_id, run_id, targets, body.overwrite))

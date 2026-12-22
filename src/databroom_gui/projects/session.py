@@ -21,6 +21,7 @@ from databroom_gui.projects import trust
 from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.operations import OperationsMixin, project_error, untrusted
 from databroom_gui.projects.pickles import OpenedPickle
+from databroom_gui.projects.workflow_runs import WorkflowRunsMixin
 from databroom_gui.projects.workflows import WorkflowsMixin, saved_paths
 from databroom_gui.services import core_adapter, function_runner, script_runner
 from databroom_gui.services.core_adapter import CoreOperationError
@@ -48,7 +49,7 @@ def _prepare_target(parent: str, name: str) -> Path:
     return target
 
 
-class ProjectSession(OperationsMixin, WorkflowsMixin):
+class ProjectSession(OperationsMixin, WorkflowRunsMixin, WorkflowsMixin):
     def __init__(self) -> None:
         self._lock = threading.RLock()
         # One dataset is processed whole at a time (memory). Taken before _lock, never while holding it
@@ -83,6 +84,10 @@ class ProjectSession(OperationsMixin, WorkflowsMixin):
         self._pipeline_view: Optional[Tuple[str, Any, Optional[Dict[str, Any]], Dict[str, Any]]] = None
         # workflow id -> its document, for the ones changed since the project was saved
         self._workflows: Dict[str, Dict[str, Any]] = {}
+        # workflow id -> {"full" | "preview": the last run of that mode} (projects/workflow_runs.py), and the
+        # results Core keeps between runs
+        self._runs: Dict[str, Dict[str, Any]] = {}
+        self._workflow_cache: Any = None
         # Datasets that work on a sample -> the last time all their rows were processed (no data is kept)
         self._full_runs: Dict[str, Dict[str, Any]] = {}
         self._pipeline_run: Optional[Dict[str, Any]] = None  # the same for the pipeline in the Code module
@@ -236,6 +241,7 @@ class ProjectSession(OperationsMixin, WorkflowsMixin):
         self._view = None
         self._pipeline_view = None
         self._workflows = {}
+        self.forget_runs()
         self._full_runs = {}
         self._pipeline_run = None
         self._snapshot_undo = {}
@@ -2316,11 +2322,12 @@ class ProjectSession(OperationsMixin, WorkflowsMixin):
 
     # -- exporting data ---------------------------------------------------------------
     def _protected_files(self) -> List[Path]:
-        """Files an export must never replace: the manifest, every source file and snapshot of the project."""
+        """Files an export must never replace: the manifest and every source file, snapshot and workflow of the
+        project."""
         manifest = self._require()
         files = [self.folder / mf.MANIFEST_NAME]
         files.extend(ds.source_path(self.folder, source) for source in manifest["sources"].values())
-        files.extend(self.folder / entry["path"] for entry in manifest["snapshots"])
+        files.extend(self.folder / entry["path"] for entry in manifest["snapshots"] + manifest["workflows"])
         return [file.resolve() for file in files]
 
     def export_dataset(self, dataset_id: str, folder: str, name: str, fmt: str, at: Optional[int] = None,
