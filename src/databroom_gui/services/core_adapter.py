@@ -112,7 +112,8 @@ def _workflow(call: Callable[[Any], Any]) -> Any:
     try:
         return call(workflow)
     except workflow.WorkflowError as exc:
-        details = {"node_id": exc.node_id} if exc.node_id else None
+        about = (("node_id", exc.node_id), ("published", exc.published))
+        details = {key: value for key, value in about if value} or None
         raise CoreOperationError(f"workflow_{exc.code}", exc.message, details) from exc
 
 
@@ -461,6 +462,63 @@ def _failure(exc: BaseException) -> Tuple[Optional[str], Optional[Dict[str, Any]
 def _step_error(exc: Exception, code: str, message: Optional[str] = None) -> CoreOperationError:
     own, details = _failure(exc)
     return CoreOperationError(own or code, str(exc) if message is None else message, details)
+
+
+def plan_workflow(document: Dict[str, Any], scope: str, targets) -> List[str]:
+    """The nodes a run of that scope would go through."""
+    return _workflow(lambda core: list(core.plan_nodes(core.parse_workflow(document), scope=scope, targets=targets)))
+
+
+def workflow_digest(document: Dict[str, Any]) -> str:
+    """Identity of what a workflow computes (positions, notes and names are not part of it)."""
+    return _workflow(lambda core: core.semantic_digest(core.parse_workflow(document)))
+
+
+def workflow_cache():
+    """Core's results kept between the runs of a project, up to its default size."""
+    from databroom import workflow
+
+    return workflow.MemoryCache()
+
+
+@_runs_steps
+def run_workflow(document: Dict[str, Any], **options):
+    """Core ``run_workflow`` on a document; the users' functions run as in any step. Returns an opaque result."""
+    return _workflow(lambda core: core.run_workflow(core.parse_workflow(document), **options))
+
+
+def run_id(result) -> str:
+    return result.run_id
+
+
+def run_files(result) -> List[str]:
+    return list(result.source_files)
+
+
+def run_data(result) -> Dict[str, Any]:
+    """A run as the interface gets it. A node that failed says why like a failing step does."""
+    data = result.to_dict()
+    for node in data["nodes"]:
+        if node["code"] is None:
+            continue
+        code, details = _failure(result.nodes[node["node_id"]].error)
+        node["code"] = code or f"workflow_{node['code']}"
+        node["details"] = details
+    return data
+
+
+def run_rows(result, node_id: str, offset: int, limit: int) -> Dict[str, Any]:
+    """A window of the rows a node gave, as JSON values."""
+    window = _workflow(lambda core: result.data(node_id, offset, limit))
+    node = result.nodes[node_id]
+    return {"columns": node.columns, "rows": _json_rows(window), "total": node.rows, "offset": offset,
+            "sample": node.sample}
+
+
+def publish_run(result, targets: Dict[str, str], overwrite: bool, protected: List[str], cancel) -> Dict[str, str]:
+    """Core ``publish_outputs``: only a complete run, never over ``protected`` files or the ones it read."""
+    return _workflow(lambda core: core.publish_outputs(result, targets, overwrite=overwrite,
+                                                       protected_paths=protected, cancel=cancel))
 
 
 def first_rows(frame, limit: int) -> Tuple[Any, int]:

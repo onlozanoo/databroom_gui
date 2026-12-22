@@ -169,6 +169,7 @@ class WorkflowsMixin:
             entry = self._workflow_entry(workflow_id)
             self.manifest["workflows"].remove(entry)
             self._workflows.pop(workflow_id, None)
+            self._runs.pop(workflow_id, None)
             self.dirty = True
             return self.state()
 

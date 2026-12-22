@@ -70,6 +70,14 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   texts stay in `/api/operations`). Each workflow comes with `graph`: `issues` (`workflow_<code>`, `node_id`,
   `edge_id`) and the `ports` of its nodes; `POST /api/workflows/check` gives the same for a document that is not saved.
   A graph with problems is saved as it is: Core decides what can run.
+- **Workflow runs:** `POST /api/workflows/{id}/run` `{revision, scope, targets, mode, sample_rows}` (a task with
+  `X-Databroom-Task: 1`; cancel it as any task). A source naming a dataset of the project (id or name) reads its source
+  file with its current history (`config.state: "original"`: without it), on every row in `full` and on the first
+  `sample_rows` in `preview`; the engine is the workflow's. `GET .../runs` gives the last full run and the last preview,
+  each with `stale` (the graph, a dataset or a file changed since), `GET .../runs/{run_id}/rows?node=&offset=&limit=`
+  the rows of a node, and `POST .../runs/{run_id}/publish` `{targets: {output: {folder, name, format}}, overwrite}`
+  writes outputs of a current, successful full run, never over a source, snapshot, workflow or manifest of the project.
+  Results live in memory until the project is closed.
 - Recent projects live in the user config dir (`%APPDATA%\databroom\recent.json`, `~/Library/Application
   Support/databroom`, `~/.config/databroom`), never inside a project.
 

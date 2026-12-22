@@ -288,7 +288,9 @@ pide en Core un nombre público en vez de usarlo.
 
 `tests/test_workflows.py` cubre los workflows del proyecto: cambios sin guardar y recuperación, revisiones, archivos
 de una versión más nueva o perdidos (nunca se reescriben), importación y exportación, rutas fuera de `workflows/`,
-el catálogo de nodos y los problemas de un grafo.
+el catálogo de nodos y los problemas de un grafo. `tests/test_workflow_runs.py`: ejecución con los datasets del
+proyecto como fuentes, preview frente a completa, filas por nodo, resultados antiguos, publicación protegida,
+funciones no confiables y cancelación como tarea.
 
 `tests/test_old_projects.py` abre los proyectos que guardó cada versión publicada (`tests/fixtures/projects/`). Al
 publicar una versión, añade su tag a `TAGS` en `tools/project_fixtures.py` y genera sus proyectos con un entorno
