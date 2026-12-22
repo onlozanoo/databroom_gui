@@ -491,6 +491,10 @@ def run_id(result) -> str:
     return result.run_id
 
 
+def run_status(result) -> str:
+    return result.status
+
+
 def run_files(result) -> List[str]:
     return list(result.source_files)
 

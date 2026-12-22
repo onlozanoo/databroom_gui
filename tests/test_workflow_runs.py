@@ -232,6 +232,7 @@ def test_a_function_that_is_not_trusted_does_not_run(api, totals, datasets, monk
 
 
 def test_a_cancelled_run_ends_as_a_cancelled_task(api, totals, monkeypatch):
+    kept = ok(run(api, totals, mode="preview"))
     monkeypatch.setattr(task_service, "QUICK_SECONDS", 0.2)
     entered, release = threading.Event(), threading.Event()
     original = executor.load_source
@@ -254,6 +255,7 @@ def test_a_cancelled_run_ends_as_a_cancelled_task(api, totals, monkeypatch):
         assert time.time() < deadline
         time.sleep(0.05)
     assert ok(api.get(f"/api/tasks/{task['id']}"))["status"] == "cancelled"
+    assert [item["run_id"] for item in runs(api, totals)] == [kept["run_id"]]  # it changed nothing
 
 
 def test_closing_or_removing_forgets_the_runs(api, totals, tmp_path):

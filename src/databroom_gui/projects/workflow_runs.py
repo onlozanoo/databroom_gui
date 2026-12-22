@@ -79,6 +79,9 @@ class WorkflowRunsMixin:
                 cache=cache, cancel=function_runner.cancelled, base_dir=str(folder / "workflows"))
         except CoreOperationError as exc:
             raise _error(exc) from exc
+        # a cancelled run changes nothing (a function killed by the cancellation shows as a failed node)
+        if core_adapter.run_status(result) == "cancelled" or function_runner.cancelled():
+            raise ProjectError(core_adapter.CANCELLED, "The task was cancelled", status_code=409)
         run = {"result": result, "revision": base, "states": states,
                "digest": core_adapter.workflow_digest(document),
                "files": {path: _stamp(path) for path in core_adapter.run_files(result)}}
@@ -86,10 +89,7 @@ class WorkflowRunsMixin:
             if self.manifest is None or self._session_id != session:
                 raise ProjectError("no_project", "The project was closed", status_code=409)
             self._runs.setdefault(workflow_id, {})[mode] = run
-            described = self._described_run(workflow_id, run)
-        if described["status"] == "cancelled":
-            raise ProjectError(core_adapter.CANCELLED, "The task was cancelled", status_code=409)
-        return described
+            return self._described_run(workflow_id, run)
 
     def _stale(self, workflow_id: str, run: Dict[str, Any]) -> bool:
         try:
