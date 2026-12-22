@@ -134,6 +134,8 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: playwright-report
+          # the report folders start with a dot: upload-artifact leaves hidden files out unless told
+          include-hidden-files: true
           path: |
             frontend/e2e/.report/
             frontend/e2e/.results/
