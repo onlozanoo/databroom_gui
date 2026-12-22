@@ -134,6 +134,10 @@ The app follows the theme of your system, or the one you choose in **Settings**.
 The interface is available in English and Spanish, with light and dark themes (**Settings**). Every detail of the
 behavior described here is in [docs/reference.md](docs/reference.md).
 
+On small screens everything is drawn at 90 or 80 % of its size, so a 720p screen fits what a 1080p one does;
+**Settings → Interface size** changes it. Drag the edge of the workspace panel to give it more or less room, and change
+the module with the menu of the top bar.
+
 ### Projects and quick sessions
 
 A project is a folder with a `project.broom.json` file that stores **references and steps, not your data**:
@@ -171,7 +175,7 @@ how it is read now. Its steps are kept and run again on the data read; a step th
 
 When polars cannot read a file directly (for example a column with numbers and, far down, a text), Core reads it with
 pandas and passes it to polars through a temporary Parquet file, which is slower. Data Cleaning says so, with the
-reason, and **Save a Parquet copy in the project** keeps that Parquet in `datasets/`: from then on it is read directly,
+reason, in a tab at the right edge, and **Save a Parquet copy in the project** keeps that Parquet in `datasets/`: from then on it is read directly,
 with the same data and still with polars. It can be undone.
 
 <p align="center">
@@ -251,7 +255,8 @@ A random sample has a **seed**, shown with the sample: the same file, number of 
 
 A sample is never presented as the full result:
 
-- The app says which rows you are seeing, for example *Sample: first 100,000 of 5,000,000 rows*.
+- The status bar says which rows you are seeing, for example *Sample: first 100,000 of 5,000,000 rows*. The tab with
+  the database icon, at the right edge, opens the details and the actions below.
 - **Exporting data or code, and combining datasets, always use every row** of the file.
 - **Process all** runs the steps on the whole file and reports its real size, the columns that differ from the sample
   and the step that fails there, if any.
@@ -425,7 +430,7 @@ Core 1.x. Before 1.0, each minor version of the GUI worked with one minor versio
 
 | databroom-gui | databroom (Core) |
 |---|---|
-| 1.0.0 | `>=1.0,<2.0` |
+| 1.0.x | `>=1.0,<2.0` |
 | 0.4.3 | `>=0.9.2,<0.10` |
 | 0.4.2 | `>=0.9.2,<0.10` |
 | 0.4.1 | `>=0.9.1,<0.10` |

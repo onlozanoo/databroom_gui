@@ -19,7 +19,7 @@ A module is a folder `frontend/src/modules/<id>/`. Its `index.ts` exports a `Mod
 | `Context` | Optional: the module's own section at the bottom of the workspace panel (Data Cleaning: the dataset's steps; Code: the file its code reads, and how) |
 
 `frontend/src/modules/registry.ts` lists the modules in order (`MODULES`) and names the default one
-(`DEFAULT_MODULE_ID`). Everything that lists modules reads it: the top bar, **Home → Modules** and the window that
+(`DEFAULT_MODULE_ID`). Everything that lists modules reads it: the menu of the top bar, **Home → Modules** and the window that
 asks which module to open with a project.
 
 ## Routes

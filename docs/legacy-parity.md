@@ -6,7 +6,7 @@ of Streamlit"), is kept up to date at each release and records the full parity c
 v0.4 roadmap (0.4.0 and 0.4.1 were released before it by the user's decisions of 2026-12-19 and 2026-12-20).
 
 Last reviewed: 2026-12-21, for GUI 1.0.0 (Core 1.0.0), when Core retires the Streamlit interface (see the conclusion
-for v1.0.0). The two differences that the full check of 0.4.2 left without a version were closed in 0.4.3. The full check of 0.4.2 was made against the legacy code
+for v1.0.0); 1.0.1 changes the layout only. The two differences that the full check of 0.4.2 left without a version were closed in 0.4.3. The full check of 0.4.2 was made against the legacy code
 (`databroom/gui/app.py` and `components/`: import, controls, operations, catalog, additional datasets, tabs and the
 Learn tab).
 
@@ -101,3 +101,9 @@ takes from this inventory where each feature went. The coverage does not change 
 legacy GUI is here, or scheduled (validation and its results, Data Validation 1.4.0; distributions, correlations and
 outliers, Data Profiling 1.2.0), or left out on purpose (the "Learn" tab, kept by Core as `databroom list <op> --demo`,
 and "Reload Broom", which the app does not need).
+
+## Conclusion for v1.0.1
+
+No feature is added or removed: the layout changes (interface size, adjustable workspace panel, modules in a menu,
+notices at the right edge; see *Window* in [reference.md](reference.md)). It departs from the design guide in one point,
+asked for by the user on 2026-12-22: the workspace panel can be wider than its 220 to 260 px.

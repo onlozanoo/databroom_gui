@@ -181,7 +181,7 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     reconstruye leyendo su origen y reaplicando sus pasos.
 16. **Ajustes** / **Preferencias**: tema claro/oscuro/sistema, idioma español/inglés, (0.4.2) motor al importar y (0.4)
     límite de tiempo de los scripts (10 minutos por defecto).
-17. Módulo Código (0.4): con un dataset con pasos, abre **Código** en la barra superior (o Inicio → Módulos → **Abrir**
+17. Módulo Código (0.4): con un dataset con pasos, abre **Código** en el menú de módulos de la barra superior (o Inicio → Módulos → **Abrir**
     en la tarjeta *Código*). Columnas *Pasos | código | Vista previa*: elige otro lenguaje (pandas, polars, R, T-SQL); haz clic
     en un paso: el código llega hasta ese paso, sus líneas quedan marcadas y la frase sobre el editor dice cuáles;
     la vista previa muestra los datos de ese estado. Edita el código en el estado actual: aparece *Editado a mano…* y
@@ -230,14 +230,28 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     codificación en el segundo, el primero no cambia.
 30. Aviso de Polars (0.4.3): crea un CSV cuya columna tenga números hasta la fila 12.000 y después un texto, por ejemplo
     `python -c "import pandas as pd; pd.DataFrame({'code': [str(i % 7) for i in range(12000)] + ['n/d'] * 100}).to_csv('codigos.csv', index=False)"`,
-    e impórtalo con el motor *Polars*. Data Cleaning dice *Polars no pudo leer este archivo directamente* con el motivo,
-    y Código → *Archivo de origen* también. **Guardar una copia Parquet en el proyecto**: el aviso desaparece, el origen
+    e impórtalo con el motor *Polars*. En la pestaña con una *i* del borde derecho, Data Cleaning dice *Polars no pudo leer
+    este archivo directamente* con el motivo, y Código → *Archivo de origen* también. **Guardar una copia Parquet en el proyecto**: el aviso desaparece, el origen
     es `datasets/codigos.parquet` y los datos no cambian. **Deshacer** vuelve al CSV.
 31. Recuperación completa (0.4.3): en un proyecto guardado, abre un script en Código y escribe algo sin guardarlo;
     en Data Cleaning añade dos pasos y pulsa **Deshacer**. Cierra la terminal del servidor sin guardar (o termina el
     proceso). Al arrancar de nuevo, **Inicio → Recuperar**: el script vuelve con su texto sin guardar (con el punto en
     la pestaña) y **Rehacer** devuelve el paso deshecho. Después, **Nuevo proyecto**: el diálogo nombra el script con
     texto sin guardar y, al descartar, sus pestañas se cierran.
+32. Tamaño de la interfaz (1.0.1): en una pantalla de 720 px de alto (o con la resolución de Windows a 1280 × 720) la app
+    sale al 80 % y cabe lo mismo que en 1080 sin hacer zoom; entre 801 y 960 px, al 90 %. **Ajustes → Tamaño de la
+    interfaz** lo fija en 100, 90 u 80 %. Cámbialo con la tabla desplazada y una celda seleccionada: la selección sigue en
+    su celda. Los menús se abren junto a su botón y los pasos se arrastran igual.
+33. Ancho del panel izquierdo (1.0.1): arrastra su borde derecho; doble clic vuelve al ancho inicial. Con el teclado,
+    lleva el foco al borde y usa las flechas, `Inicio` y `Fin`. El ancho se conserva al recargar y al cambiar de módulo.
+34. Menú de módulos (1.0.1): el botón de la barra superior tiene el icono y el nombre del módulo en uso. Al pulsarlo baja
+    la lista sobre la pantalla, sin mover el contenido; al pasar el cursor por un módulo (o llegar con las flechas), su
+    descripción sale al pie.
+35. Avisos al borde (1.0.1): importa un archivo eligiendo solo algunas filas. La tabla ocupa todo su sitio y a la
+    derecha, a la altura de *Datos | Perfil | Esquema*, queda una pestaña con el icono de base de datos. Con el cursor
+    encima sobresale un poco; con un clic abre el aviso sobre la tabla, que se cierra al sacar el cursor, con `Esc` o al
+    pulsar fuera. Pulsa **Procesar todo** y saca el cursor: la pestaña marca cómo termina. El aviso de Polars (punto 30)
+    funciona igual, debajo.
 
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.
@@ -275,6 +289,9 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   Código; recuperar los cambios de un servidor que se cerró de golpe; un archivo de 1,2 millones de filas con una
   muestra, Procesar todo y la exportación completa; y uno **solo con teclado** (crear el proyecto, importar, aplicar
   un paso y guardar con Ctrl+S), que además exige que cada elemento por el que pasa el foco lo muestre.
+- **El espacio de trabajo** (`layout.spec.ts`, 5 recorridos): el tamaño de la interfaz en una pantalla de 1280×720 y su
+  ajuste, el ancho del panel (ratón y teclado), el menú de módulos y los avisos del borde derecho, que se abren sin
+  mover la tabla.
 - **Accesibilidad** (criterios de `DESIGN_GUIDE.md` §9): en cada pantalla de los recorridos, axe revisa las reglas
   WCAG 2.1 A y AA (`e2e/a11y.ts`) y comprueba que nada es más ancho que la ventana, de 1280 px. El contraste de los
   tokens de los dos temas (texto 4.5:1; controles y foco 3:1, también sobre la selección de la tabla) lo comprueba
@@ -292,7 +309,7 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   (tras `npm run e2e`, que compila). Si uno falla, `frontend/e2e/.results` guarda la captura y la traza
   (`npx playwright show-trace <traza.zip>`).
 
-Con 3 workers los 28 recorridos tardan entre 1 y 1,5 minutos.
+Con 3 workers los 48 recorridos tardan unos 2 minutos.
 
 ### Rendimiento con un millón de filas
 

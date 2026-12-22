@@ -13,6 +13,20 @@ databroom-gui --port 9000 --no-browser
 
 Python 3.10 or newer. The package ships the compiled web app: Node.js is not needed.
 
+## What's new in 1.0.1
+
+More room for the data, and the same comfort on small screens:
+
+- **Interface size**: on screens up to 960 px high everything is drawn smaller (90 %, or 80 % up to 800 px), so a 720p
+  screen fits what a 1080p one does. *Settings* can fix it at 100, 90 or 80 %.
+- **A workspace panel of adjustable width**: drag its edge, or use the keyboard; a double click resets it.
+- **Modules in a menu** that drops from the top bar over the screen and describes the module under the pointer.
+- **Notices that take no room**: that a dataset works on a sample, or that Polars could not read its file, is a tab at
+  the right edge that opens over the table. The status bar still says when a sample is shown.
+- **Fixed**: pressing *Export*, *Save* or *Choose* while the folder you had just gone to was still being read wrote the
+  file in the folder before it. Closing a dialog gives the focus back to the button that opened it. The text of
+  missing values in a selected column's header has enough contrast.
+
 ## What's new in 1.0
 
 The first stable version, with Databroom Core 1.0.
@@ -76,7 +90,7 @@ The first stable version, with Databroom Core 1.0.
 
 | databroom-gui | databroom (Core) |
 |---|---|
-| 1.0.0 | `>=1.0,<2.0` |
+| 1.0.x | `>=1.0,<2.0` |
 | 0.4.3 | `>=0.9.2,<0.10` |
 | 0.4.2 | `>=0.9.2,<0.10` |
 | 0.4.1 | `>=0.9.1,<0.10` |

@@ -87,7 +87,7 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   GUI dropped the steps when the import was set again.
 - **Polars fallback (0.4.3):** when polars cannot read a source directly, Core reads it with pandas and passes it to
   polars through a temporary Parquet file (Core `LoadReport.fallback_used`, `fallback_reason`). Data Cleaning shows a
-  notice with the reason over the views of that dataset, and the Code module's *Source file* section says it too
+  notice with the reason at the right edge of that dataset's views (see [Window](#window)), and the Code module's *Source file* section says it too
   (state `fallbacks`, from its current state or, for a sample, from its run on every row). **Save a Parquet copy in the
   project** writes `datasets/<file>.parquet` (Core's temporary Parquet when it read the whole file, otherwise Core
   `convert_to_parquet` with pandas and the same read options: the same data) without holding the project, then points
@@ -232,8 +232,9 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   - *Layout:* editor tabs over three columns, **Steps | code | Preview**. *Steps* numbers the source 0
     and the steps 1..n (disabled steps struck through, a failing step marked); choosing one shows the code and
     the first 50 rows of the state after it (the module's own choice, independent of Data Cleaning's history
-    view). The preview can be folded; it starts folded on windows under 1 366 px wide, the columns tighten
-    below that and the preview always folds under 1 100 px. The language, the preview choice and the edits
+    view). The preview can be folded; it starts folded on windows under 1 366 px wide. The columns tighten when
+    the central area is under 1 125 px wide and the preview always folds under 859 px (at 100 %; both follow the
+    interface size and the width of the workspace panel). The language, the preview choice and the edits
     are remembered on this computer (`localStorage`) or for the app session. The side panel's context section
     shows the source file and its read options.
   - *Generation:* Core's `CodeGenerator` (`render_script`) turns the operations the state repeats (the frame's
@@ -348,7 +349,7 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   **Choose a module**: the module last used with the project is preselected (`manifest.ui.active_module`, saved
   as UI state, which does not mark the project as changed), arrow keys move the choice and Enter or a double
   click opens it; closing it stays on Home with the project loaded. **Home → Modules** opens a module when a
-  project is loaded, and the top bar switches modules keeping the project and the active dataset.
+  project is loaded, and the menu of the top bar changes the module keeping the project and the active dataset.
 - **Reopening:** loaded data is never stored in the project. The first time a dataset is shown, it is rebuilt
   by reading its source and running its enabled steps in order (Core `execution.run_steps`); a moved source
   (`source_missing`) is reported in the table area, and a step that no longer applies is kept and marked as
@@ -369,8 +370,8 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   always in the order of the file. Random rows have a seed, suggested by the app and editable: the same file,
   number of rows and seed give the same rows, with any engine. The choice is kept in the manifest
   (`datasets[].sample`: `rows`, `take` and, for random rows, `seed`; without it the dataset loads every row).
-  Every view says it shows a sample, how many rows and which ones; the notice over the table also gives the
-  seed.
+  The status bar always says that a sample is shown, how many rows and which ones; the notice at the right edge of
+  the views (see [Window](#window)) also gives the seed and the actions.
   - *Every row* is used to export data, to generate code and notebooks (they depend on the data: types,
     categories), for the snapshots of join / concat, and with **Process all**, which reports the real size, the
     columns that differ and the step that fails there, if any. It runs apart (the app goes on answering), one
@@ -392,3 +393,24 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
     written, the rows and read options as they were, no failing step left behind. A task that ended before it
     could stop keeps its result.
   - The answer of a task is kept 10 minutes after it ends (the last 50).
+
+## Window
+
+How the window is laid out (since 1.0.1). These choices belong to this computer (`localStorage`), not to the project.
+
+- **Interface size:** *Settings → Interface size* is automatic by default: 80 % on screens up to 800 px high, 90 % up to
+  960 px and 100 % on the rest, so a 1280×720 screen shows about what a 1920×1080 one does. It can be fixed at 100, 90
+  or 80 % (`databroom.scale`). Automatic looks at the height of the screen, in the pixels the browser sees (after the
+  scaling of the system), not at the window: resizing the window never changes the size, and moving it to another
+  screen does. The zoom of the browser works on top of it.
+- **Workspace panel:** its right edge is dragged with the mouse, or moved with the keyboard when it has the focus
+  (arrows by 16 px, Home and End for the limits); a double click gives back the 240 px it starts with. From 200 to
+  560 px, and never more than 45 % of the window. The same width in every module (`databroom.sidePanelWidth`).
+- **Modules:** the top bar has one button with the icon and name of the module in use. It drops the list of modules over
+  the screen; the module under the pointer, or reached with the arrows, is described at the foot of the list.
+- **Notices of a dataset:** that it works on a sample, and that polars could not read its file directly, are tabs with
+  an icon at the right edge of Data Cleaning, beside *Data*, *Profile* and *Schema*, so they never move or cover the
+  table. A tab comes out a little under the pointer; a click opens the notice over the content, and it closes when the
+  pointer leaves it, with Escape or with a press outside. The tab marks what the notice's action is doing or how it
+  ended (running, done, failed), and screen readers are told. What needs an answer stays in its place: a step that
+  fails, and that an earlier step is being viewed.
