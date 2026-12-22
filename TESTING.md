@@ -250,7 +250,14 @@ cd frontend
 npm run typecheck                         # TypeScript
 npm test                                  # Vitest + Testing Library (backend simulado)
 npm run e2e                               # Playwright: la app compilada contra el servidor real
+cd ..
+python -m flake8                          # estilo, con la configuración de .flake8 (la de databroom_core)
 ```
+
+`tests/test_core_contract.py` comprueba que la GUI usa Core solo por su API pública (`docs/public-api.md` de Core):
+solo `services/core_adapter.py` y `services/function_worker.py` importan Core, cada nombre que usan está en el
+`__all__` de un módulo público y de un `Broom` solo leen miembros públicos. Si hace falta algo interno de Core, se
+pide en Core un nombre público en vez de usarlo.
 
 `tests/test_old_projects.py` abre los proyectos que guardó cada versión publicada (`tests/fixtures/projects/`). Al
 publicar una versión, añade su tag a `TAGS` en `tools/project_fixtures.py` y genera sus proyectos con un entorno
@@ -328,6 +335,14 @@ Perfil son más rápidos. Como reabrir un proyecto así tarda un segundo, la cac
 (`ui/CodeEditor.tsx`, `modules/code/index.ts`); mientras tanto el código se ve como texto, en su sitio. Las librerías
 de la primera pantalla van en dos bloques propios (`react` y `libs`, en `vite.config.ts`). Al abrir la app se cargan
 901 kB de JavaScript (276 kB comprimidos) en vez de 1.360 kB (431 kB), y ningún bloque pasa de 500 kB.
+
+### Integración continua
+
+`.github/workflows/tests.yml` se ejecuta en cada push y pull request: pytest en Linux (Python 3.10 a 3.13) y en
+Windows, `npm run typecheck` y Vitest, los recorridos de Playwright (si uno falla, guarda el informe y las trazas como
+artefacto `playwright-report`) y flake8. Instala Core desde su repositorio con `.github/install_core.sh`: la rama que
+se llama como la de la GUI (o como el destino del pull request) si existe allí, si no `main`. `publish.yml`, que
+publica desde `main`, instala Core desde PyPI.
 
 ## 6. Problemas frecuentes
 
