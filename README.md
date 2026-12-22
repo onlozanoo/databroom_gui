@@ -66,15 +66,15 @@
 |---|---|---|
 | **What it is** | The cleaning engine: Python API, CLI and code generators | A local web app on top of that engine |
 | **Use it to** | Automate, schedule, or clean inside your own scripts | Explore a file, try steps and see their effect |
-| **Install** | `pip install databroom` | `pip install databroom-gui` (installs Core too) |
-| **Start** | `databroom clean data.csv --clean-all` | `databroom-gui` |
-| **Python** | 3.8+ | 3.10+ |
+| **Install** | `pip install databroom` | `pip install databroom-gui` or `pip install "databroom[gui]"` (Core too) |
+| **Start** | `databroom clean data.csv --clean-all` | `databroom-gui`, or `databroom gui` from Core |
+| **Python** | 3.10+ | 3.10+ |
 
 They are developed side by side. The GUI never reimplements an operation: it asks Core to run it through its public
 Python API, so a step gives the same result in the app, in a script and on the command line. Core does not need the GUI.
 
-> Core also ships an older, simpler Streamlit interface (`databroom gui`, with a space). This project (`databroom-gui`,
-> with a hyphen) is a separate application. [What each one covers](docs/legacy-parity.md).
+> Before 1.0, Core shipped a simpler Streamlit interface. Core 1.0 retired it: `databroom gui` (with a space) now opens
+> this app when it is installed. [Where each feature of the old interface is here](docs/legacy-parity.md).
 
 ---
 
@@ -420,10 +420,12 @@ The technical description is in [docs/api.md](docs/api.md#local-only-protections
 
 ## 🧩 Compatibility
 
-Each minor version of the GUI works with one minor version of Core. `pip` installs the right one.
+From 1.0, Core keeps its public API through all of 1.x and the GUI uses only that API, so GUI 1.x works with any
+Core 1.x. Before 1.0, each minor version of the GUI worked with one minor version of Core. `pip` installs the right one.
 
 | databroom-gui | databroom (Core) |
 |---|---|
+| 1.0.0 | `>=1.0,<2.0` |
 | 0.4.3 | `>=0.9.2,<0.10` |
 | 0.4.2 | `>=0.9.2,<0.10` |
 | 0.4.1 | `>=0.9.1,<0.10` |
@@ -433,7 +435,8 @@ Each minor version of the GUI works with one minor version of Core. `pip` instal
 | 0.1.x | `>=0.7,<0.8` |
 
 Projects from 0.1 and 0.2 open in later versions and are converted when saved; those old versions cannot open them
-afterwards.
+afterwards. From 0.3 on the project format is the same (version 2): a project saved by 1.0 also opens in 0.4.3
+([docs/project-format.md](docs/project-format.md)).
 
 ---
 
@@ -450,7 +453,7 @@ src/databroom_gui/
 ├── cli.py                    # `databroom-gui`: starts the server and opens the browser
 ├── api/                      # JSON API under /api, host and header checks
 ├── projects/                 # project file, session, datasets, snapshots, own operations, recent projects
-├── services/core_adapter.py  # the only module that imports Databroom Core
+├── services/core_adapter.py  # the only module that calls Databroom Core, through its public API
 ├── services/                 # file browser, script runner, process of the user's functions
 └── static/                   # compiled frontend (generated, shipped in the package)
 
@@ -470,7 +473,7 @@ Cleaning logic belongs in Core: if the GUI needs an operation or a fix in one, i
 - [docs/project-format.md](docs/project-format.md): the project folder and `project.broom.json`, and what stays compatible
 - [docs/modules.md](docs/modules.md): how a module plugs into the shell, and the rules a test enforces
 - [docs/api.md](docs/api.md): the HTTP API between the frontend and the backend
-- [docs/legacy-parity.md](docs/legacy-parity.md): comparison with Core's Streamlit interface
+- [docs/legacy-parity.md](docs/legacy-parity.md): what Core's retired Streamlit interface offered, and where it is here
 
 ---
 
@@ -512,8 +515,12 @@ There is a longer walkthrough in Spanish in [TESTING.md](TESTING.md).
 
 ```bash
 pytest                                            # backend
+python -m flake8                                  # style
 cd frontend && npm run typecheck && npm test      # frontend
+cd frontend && npm run e2e                        # end-to-end journeys with Playwright
 ```
+
+GitHub Actions runs all of them on every push and pull request (`.github/workflows/tests.yml`).
 
 ### Packaging
 

@@ -375,12 +375,14 @@ falla si el wheel no contiene `static/index.html` y los assets que referencia:
 .\.venv\Scripts\python tools\build_dist.py
 ```
 
-Para probarlo en un entorno limpio (sin Node ni código fuente), con el wheel de Core 0.9.2 construido desde
-`../databroom_core` mientras no esté publicado en PyPI:
+Para probarlo en un entorno limpio (sin Node ni código fuente), con el wheel de Core construido desde
+`../databroom_core` mientras esa versión no esté publicada en PyPI. `--find-links` deja que pip tome los dos wheels
+locales, también para el extra `databroom[gui]` de Core, que instala la GUI:
 
 ```powershell
 .\.venv\Scripts\python -m build --wheel --outdir $env:TEMP\databroom-wheels ..\databroom_core
+copy dist\*.whl $env:TEMP\databroom-wheels\
 python -m venv $env:TEMP\databroom-clean
-& "$env:TEMP\databroom-clean\Scripts\python" -m pip install $env:TEMP\databroom-wheels\databroom-0.9.2-py3-none-any.whl (Get-ChildItem dist\*.whl).FullName
-& "$env:TEMP\databroom-clean\Scripts\databroom-gui"     # abre http://127.0.0.1:8765/
+& "$env:TEMP\databroom-clean\Scripts\python" -m pip install --find-links $env:TEMP\databroom-wheels "databroom[gui]==1.0.0"
+& "$env:TEMP\databroom-clean\Scripts\databroom" gui    # abre la GUI en http://127.0.0.1:8765/ (o databroom-gui)
 ```
