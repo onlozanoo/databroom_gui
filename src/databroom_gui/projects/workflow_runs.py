@@ -7,6 +7,7 @@ a current, complete one is written to files.
 
 :class:`WorkflowRunsMixin` is the part of ``ProjectSession`` that does it."""
 
+import copy
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -38,6 +39,28 @@ class WorkflowRunsMixin:
         return (next((item for item in datasets if item["id"] == name), None)
                 or next((item for item in datasets if item.get("name") == name), None))
 
+    @staticmethod
+    def _definition(full: Dict[str, Any]) -> Dict[str, Any]:
+        """A source as Core reads it, from :meth:`_full_inputs`: the file, its history and what the history reads."""
+        return {"path": full["path"], "file_type": full["file_type"], "read_options": full["read_options"],
+                "steps": [{key: step[key] for key in ("function", "args", "kwargs", "enabled", "comment")
+                           if key in step} for step in full["steps"]],
+                "datasets": full["sources"]}
+
+    def _portable(self, document: Dict[str, Any]) -> Dict[str, Any]:
+        """``document`` as it is exported: each source that is a dataset of the project says which file it reads and
+        with which history, so Core runs it without the project and gives the same data."""
+        exported = copy.deepcopy(document)
+        for node in exported["definition"]["nodes"]:
+            config = node["config"]
+            if node["kind"] != "source" or not isinstance(config.get("source"), str):
+                continue
+            dataset = self._dataset_of(config["source"])
+            if dataset is not None:
+                steps = [] if config.get("state") == "original" else dataset["steps"]
+                config["definition"] = self._definition(self._full_inputs(dataset, steps))
+        return exported
+
     def _workflow_inputs(self, document: Dict[str, Any], planned: Sequence[str]):
         """``(inputs, states)`` of the sources in ``planned`` that are datasets of the project: what Core reads, and
         what tells later whether it changed. The others are left to the definition in their node, if any."""
@@ -52,9 +75,7 @@ class WorkflowRunsMixin:
                 continue
             steps = [] if config.get("state") == "original" else dataset["steps"]
             full = self._full_inputs(dataset, steps)
-            inputs[node["id"]] = {"path": full["path"], "file_type": full["file_type"],
-                                  "read_options": full["read_options"], "steps": full["steps"],
-                                  "datasets": full["sources"]}
+            inputs[node["id"]] = self._definition(full)
             states[node["id"]] = self._full_key(full)
         return inputs, states
 

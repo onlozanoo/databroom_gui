@@ -191,7 +191,7 @@ class WorkflowsMixin:
             target = target_dir / f"{stem}.json"
             if target.exists() and not overwrite:
                 raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
-            write_file(document, target)
+            write_file(self._portable(document), target)
             return {"written": str(target)}
 
     # -- saving ----------------------------------------------------------------------------------------------

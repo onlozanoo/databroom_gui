@@ -77,7 +77,9 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   each with `stale` (the graph, a dataset or a file changed since), `GET .../runs/{run_id}/rows?node=&offset=&limit=`
   the rows of a node, and `POST .../runs/{run_id}/publish` `{targets: {output: {folder, name, format}}, overwrite}`
   writes outputs of a current, successful full run, never over a source, snapshot, workflow or manifest of the project.
-  Results live in memory until the project is closed.
+  Results live in memory until the project is closed. An exported workflow carries, in each of those sources,
+  `config.definition` (file, history and the files the history reads, with their paths on this computer), so
+  `databroom workflow run` gives the same data without the project.
 - Recent projects live in the user config dir (`%APPDATA%\databroom\recent.json`, `~/Library/Application
   Support/databroom`, `~/.config/databroom`), never inside a project.
 
