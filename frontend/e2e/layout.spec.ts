@@ -3,8 +3,9 @@ import type { Locator, Page } from "@playwright/test";
 import { expectAccessible } from "./a11y";
 import { expect, newProject, test } from "./fixtures";
 import { dataFile, expectRows, step, toolbar, workspace } from "./steps";
+import { pattern } from "./texts";
 
-/** The layout of the workspace: the size of the interface on small screens and the width of the panel. */
+/** The layout of the workspace: the size of the interface on small screens, the panel, the modules and the notices. */
 
 const rootSize = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
 
@@ -194,4 +195,57 @@ test("the modules drop from the top bar over the screen, and each one is describ
   await code.click();
   await expect(page).toHaveURL(/\/m\/code$/);
   await expect(page.getByRole("button", { name: t("topbar.moduleInUse", { module: t("modules.code.title") }) })).toBeVisible();
+});
+
+test("the notices of a dataset are tabs at the right edge: they take no room and open over the table", async ({ page, t, api, server }) => {
+  await newProject(page, api, server, `Avisos ${test.info().project.name}`);
+  // the first 12500 rows, with the text Polars cannot read as a number: both notices
+  await api("POST", "/datasets/import", { path: dataFile("codigos.csv"), engine: "polars", sample: { rows: 12_500, take: "first" } });
+  await page.reload();
+  await expectRows(page, t, 12_500);
+  const sample = page.getByRole("button", { name: pattern(t, "sample.title", ["sample"]) });
+  const fallback = page.getByRole("button", { name: t("fallback.title") });
+  const table = page.locator("[data-virtual-scroll]");
+  const [before, rest] = [await box(table), await box(sample)];
+  // between the table and the edge of the window, one under the other, beside the tabs of the views
+  expect(rest.x + rest.width).toBe(1280);
+  expect(rest.x).toBeGreaterThanOrEqual(before.x + before.width);
+  expect(rest.y).toBeCloseTo((await box(page.getByRole("tablist"))).y, 0);
+  expect((await box(fallback)).y).toBeGreaterThan(rest.y + rest.height);
+  await expectAccessible(page, "the notices' tabs");
+
+  // it comes out a little under the pointer, and opens with a click
+  await sample.hover();
+  await expect.poll(async () => (await box(sample)).width).toBe(34);
+  const notice = page.getByRole("region", { name: t("sample.notice") });
+  await expect(notice).toBeHidden();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(notice).toContainText(t("sample.approximate"));
+  expect(await box(table)).toEqual(before); // the table has not moved
+  await expectAccessible(page, "the sample's notice");
+
+  // it stays while the pointer is in it, and closes when it leaves
+  const area = await box(notice);
+  await page.mouse.move(area.x + 20, area.y + area.height - 8, { steps: 5 });
+  await page.waitForTimeout(500);
+  await expect(notice).toBeVisible();
+  await page.mouse.move(area.x - 60, area.y + area.height + 60, { steps: 5 });
+  await expect(notice).toBeHidden();
+  await expect.poll(async () => (await box(sample)).width).toBe(24);
+
+  // the other one, with the keyboard; the dialog of an action gives the focus back to its tab
+  await fallback.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: t("fallback.notice") })).toContainText(t("fallback.text"));
+  await expectAccessible(page, "Polars' notice");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: t("fallback.notice") })).toBeHidden();
+  await expect(fallback).toBeFocused();
+  await sample.click();
+  await notice.getByRole("button", { name: t("sample.change") }).click();
+  await expect(page.getByRole("dialog", { name: t("sample.dialogTitle") })).toBeVisible();
+  await expect(notice).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(sample).toBeFocused();
 });

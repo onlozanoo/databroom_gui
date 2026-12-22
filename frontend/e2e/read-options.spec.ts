@@ -8,6 +8,7 @@ import {
   importFile,
   importIt,
   importMenu,
+  openNotice,
   openOperation,
   redo,
   step,
@@ -56,7 +57,7 @@ test("read options keep the steps, and Polars' notice keeps a Parquet copy", asy
   const codes = await chooseFile(page, t, "codigos.csv");
   await codes.getByLabel(t("settings.engineShort")).selectOption("polars");
   await importIt(page, t, codes, "codigos");
-  const notice = page.getByRole("region", { name: t("fallback.notice") });
+  const notice = await openNotice(page, t, "fallback");
   await expect(notice).toContainText(t("fallback.title"));
   await expectAccessible(page, "Polars' notice");
   await notice.getByRole("button", { name: t("fallback.save") }).click();

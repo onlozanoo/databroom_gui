@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -154,7 +155,8 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       await server.start();
       await use(server);
       await server.kill();
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      // Windows may keep the files of the killed server a while (its lock): a folder left behind is not a failed journey
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch((error) => console.warn(String(error)));
     },
     { scope: "worker", timeout: 120_000 },
   ],

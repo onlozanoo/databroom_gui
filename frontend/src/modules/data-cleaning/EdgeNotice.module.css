@@ -1,0 +1,178 @@
+/* The notices of a dataset, one under the other at the right edge of the module, from the row of its tabs down. At
+   rest they are as wide as the module's right padding (--space-6): they cover nothing. */
+.notices {
+  position: absolute;
+  top: 0;
+  right: calc(-1 * var(--space-6));
+  z-index: 4;
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
+}
+
+.edge {
+  position: relative;
+}
+
+.open {
+  z-index: 1;
+}
+
+.tab {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: var(--space-6);
+  padding: var(--space-2) 0;
+  border: 1px solid var(--muted);
+  border-right: 0;
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+  background: var(--surface);
+  color: var(--warn);
+  cursor: pointer;
+  transition: width 140ms ease-out;
+}
+
+.tab:hover,
+.tab:focus-visible,
+.open .tab {
+  width: 34px;
+  background: var(--surface-alt);
+}
+
+/* the edge of the window would cut an outline around it */
+.tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.running {
+  color: var(--muted);
+  animation: spin 1s linear infinite;
+}
+
+.done {
+  color: var(--ink);
+}
+
+.failed {
+  color: var(--error);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Over the content, around its tab: from the tab to the box the pointer never leaves the notice */
+.box {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  gap: var(--space-2);
+  width: min(460px, 60vw);
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--space-3) 46px var(--space-3) var(--space-4);
+  border: 1px solid var(--muted);
+  border-right: 0;
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.16);
+  animation: slide 140ms ease-out;
+}
+
+/* it comes out of the edge; the clip goes past the other sides, where the shadow is */
+@keyframes slide {
+  from {
+    clip-path: inset(-32px 0 -32px 100%);
+  }
+  to {
+    clip-path: inset(-32px 0 -32px -32px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab {
+    transition: none;
+  }
+
+  .box,
+  .running {
+    animation: none;
+  }
+}
+
+/* What the notices say */
+.title {
+  margin: 0;
+  font: var(--text-body-strong);
+}
+
+.text,
+.result {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.text {
+  color: var(--muted);
+}
+
+.seed {
+  display: block;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.result {
+  display: grid;
+  gap: 2px;
+}
+
+.result p,
+.error {
+  margin: 0;
+}
+
+.result .doneText,
+.result .failingText,
+.runningText {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 600;
+}
+
+.runningText {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.runningText svg {
+  animation: spin 1s linear infinite;
+}
+
+.failingText,
+.error {
+  color: var(--error);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}

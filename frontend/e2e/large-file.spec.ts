@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expectAccessible } from "./a11y";
 import { expect, test } from "./fixtures";
-import { chooseFile, expectRows, importIt, statusBar, toolbar } from "./steps";
+import { chooseFile, expectRows, importIt, openNotice, statusBar, toolbar } from "./steps";
 import { number, pattern } from "./texts";
 
 const ROWS = 1_200_000; // data.py: more than 1,000,000, so the app proposes the first 100,000
@@ -33,7 +33,7 @@ test("a large file: a sample to work on, Process all, and an export with every r
   await expectRows(page, t, 50_000);
 
   // the steps on every row of the file
-  const notice = page.getByRole("region", { name: t("sample.notice") });
+  const notice = await openNotice(page, t, "sample");
   await notice.getByRole("button", { name: t("sample.processAll") }).click();
   await expect(notice).toContainText(
     t("sample.fullDone", { source: number(t, ROWS), rows: number(t, 600_000), columns: number(t, 3) }),

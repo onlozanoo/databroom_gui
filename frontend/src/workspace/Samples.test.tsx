@@ -184,7 +184,7 @@ describe("choosing the rows when importing", () => {
     await user.click(within(settings).getByRole("radio", { name: "Últimas" }));
     await user.click(within(settings).getByRole("button", { name: "Importar" }));
     await waitFor(() => expect(imported()).toMatchObject({ sample: { rows: 137_500, take: "last" } }));
-    expect(await screen.findByText("Muestra: últimas 137.500 de 5.000.000 filas")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Muestra: últimas 137.500 de 5.000.000 filas" })).toBeInTheDocument();
   });
 
   it.each([
@@ -202,7 +202,8 @@ describe("choosing the rows when importing", () => {
     await waitFor(() => expect(imported()).toBeDefined());
     expect(imported()).not.toHaveProperty("sample"); // not touched: the backend opens what it suggested
     expect(await screen.findByRole("columnheader", { name: /^amount/ })).toBeInTheDocument();
-    expect(screen.queryByText(/^Muestra:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Muestra:/)).not.toBeInTheDocument(); // in the status bar
+    expect(screen.queryByRole("button", { name: /^Muestra:/ })).not.toBeInTheDocument();
   });
 
   it("opens a small file with the random rows of a seed", async () => {
@@ -219,7 +220,7 @@ describe("choosing the rows when importing", () => {
     await user.type(seed, "42");
     await user.click(within(settings).getByRole("button", { name: "Importar" }));
     await waitFor(() => expect(imported()).toMatchObject({ sample: { rows: 500, take: "random", seed: 42 } }));
-    expect(await screen.findByText("Muestra: 500 filas al azar de 12.480")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Muestra: 500 filas al azar de 12.480" }));
     expect(screen.getByText("Semilla: 42")).toBeInTheDocument();
   });
 
@@ -275,7 +276,13 @@ describe("a dataset that works on a sample", () => {
     renderAt(path);
     return { api, user: userEvent.setup() };
   };
-  const notice = () => screen.findByRole("region", { name: "Muestra del dataset" });
+  const noticeTab = () => screen.findByRole("button", { name: /^Muestra: / });
+  /** The box of the notice, opened from its tab if it is closed. */
+  const notice = async () => {
+    const tab = await noticeTab();
+    if (tab.getAttribute("aria-expanded") === "false") fireEvent.click(tab);
+    return screen.findByRole("region", { name: "Muestra del dataset" });
+  };
 
   it.each([
     ["first", "Muestra: primeras 100.000 de 5.000.000 filas", "Muestra: primeras 100.000 filas"],
@@ -314,6 +321,11 @@ describe("a dataset that works on a sample", () => {
     expect(within(region).getByText("Columnas que no aparecen en la muestra: city_Leticia.")).toBeInTheDocument();
     expect(within(region).getByText("Cambian de tipo: amount (Int64 → String).")).toBeInTheDocument();
     expect(button).toBeDisabled(); // it is up to date
+    // with the box closed, the tab says how it ended
+    await user.keyboard("{Escape}");
+    expect(region).not.toBeInTheDocument();
+    expect((await noticeTab()).querySelector("[data-state]")).toHaveAttribute("data-state", "done");
+    expect(screen.getByText(/^Con las 5.000.000 filas del archivo: resultado de 4.200.000 filas/)).toHaveAttribute("role", "status");
   });
 
   it("marks the step that fails on every row, also after an export", async () => {
@@ -330,6 +342,7 @@ describe("a dataset that works on a sample", () => {
     );
     expect(api.written).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect((await noticeTab()).querySelector("[data-state]")).toHaveAttribute("data-state", "failed");
     expect(within(await notice()).getByText(/^Con todas las filas falla el paso 1/)).toBeInTheDocument();
     expect(screen.getByText("Falla con todas las filas:")).toBeInTheDocument(); // steps panel
   });

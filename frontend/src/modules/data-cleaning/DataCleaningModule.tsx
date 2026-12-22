@@ -22,6 +22,7 @@ import { BranchDialog } from "./BranchDialog";
 import { CLEANING_PANEL_ID, cleaningTabId, ModuleTabs, useShownTab } from "./ModuleTabs";
 import profileStyles from "./Profile.module.css";
 import { ProfileView, SchemaView } from "./ProfileViews";
+import edgeStyles from "./EdgeNotice.module.css";
 import { FallbackNotice } from "./FallbackNotice";
 import { SampleNotice } from "./SampleNotice";
 import { useBranchDialog, useStepEditor } from "./history";
@@ -378,9 +379,13 @@ export function DataCleaningModule() {
         </div>
       </div>
 
-      <ModuleTabs />
-      <SampleNotice key={dataset.id} dataset={dataset} />
-      <FallbackNotice key={`fallback-${dataset.id}`} dataset={dataset} />
+      <div className={styles.tabsRow}>
+        <ModuleTabs />
+        <div className={edgeStyles.notices}>
+          <SampleNotice key={dataset.id} dataset={dataset} />
+          <FallbackNotice key={`fallback-${dataset.id}`} dataset={dataset} />
+        </div>
+      </div>
       {viewing && (
         <div className={styles.viewing} role="status">
           <span className={styles.viewingTitle}>

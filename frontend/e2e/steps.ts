@@ -21,6 +21,12 @@ export async function openModule(page: Page, t: Texts, module: "code" | "dataCle
   await page.getByRole("menuitem", { name: t(`modules.${module}.title`), exact: true }).click();
 }
 
+/** Opens a notice of the dataset from its tab at the right edge: its box, which closes when the pointer leaves it. */
+export async function openNotice(page: Page, t: Texts, notice: "sample" | "fallback"): Promise<Locator> {
+  await page.getByRole("button", { name: pattern(t, `${notice}.title`, ["sample"]) }).click();
+  return page.getByRole("region", { name: t(`${notice}.notice`) });
+}
+
 /** The rows of the state shown, as the status bar says them. */
 export async function expectRows(page: Page, t: Texts, rows: number): Promise<void> {
   await expect(statusBar(page, t)).toContainText(`${t("status.rows")}: ${number(t, rows)}`);

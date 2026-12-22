@@ -31,6 +31,7 @@ function setup(path = "/m/data-cleaning") {
 describe("a source polars cannot read directly", () => {
   it("says so with the reason and keeps a Parquet copy in the project", async () => {
     const { api, user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Polars no pudo leer este archivo directamente" }));
     const notice = await screen.findByRole("region", { name: "Lectura con pandas" });
     expect(within(notice).getByText("Polars no pudo leer este archivo directamente")).toBeInTheDocument();
     expect(within(notice).getByText(`Motivo: ${REASON}`)).toBeInTheDocument();
@@ -46,7 +47,7 @@ describe("a source polars cannot read directly", () => {
     installFakeApi({ project, previews: { ds_1: makePreview("ds_1") } });
     renderAt("/m/data-cleaning");
     await screen.findByRole("grid");
-    expect(screen.queryByRole("region", { name: "Lectura con pandas" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Polars no pudo/ })).not.toBeInTheDocument();
   });
 
   it("is told in the source of the Code module", async () => {
