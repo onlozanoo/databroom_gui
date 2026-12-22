@@ -1,4 +1,4 @@
-"""Projects saved by every version of Databroom GUI from 0.1.0 to 1.0.0 open, run and save with this version, and
+"""Projects saved by every version of Databroom GUI from 0.1.0 to 1.0.1 open, run and save with this version, and
 give the data they gave (docs/project-format.md).
 
 Each folder of tests/fixtures/projects/ was written by that version with the Core it came out with
@@ -20,7 +20,7 @@ from databroom_gui.projects import manifest as mf
 from databroom_gui.projects.session import ProjectSession
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "projects"
-VERSIONS = ["0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1", "0.4.2", "0.4.3", "1.0.0"]
+VERSIONS = ["0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1", "0.4.2", "0.4.3", "1.0.0", "1.0.1"]
 SCHEMA = json.loads(resources.files("databroom_gui.projects").joinpath("project.schema.json").read_text("utf-8"))
 #: what each version had to put in its project (tools/project_fixtures.py)
 FEATURES = {
@@ -32,6 +32,7 @@ FEATURES = {
     "0.4.2": ["steps", "disabled step", "snapshot", "sample", "engine", "operation", "macro step"],
     "0.4.3": ["steps", "disabled step", "snapshot", "sample", "engine", "operation", "macro step"],
     "1.0.0": ["steps", "disabled step", "snapshot", "sample", "engine", "operation", "macro step"],
+    "1.0.1": ["steps", "disabled step", "snapshot", "sample", "engine", "operation", "macro step"],
 }
 
 

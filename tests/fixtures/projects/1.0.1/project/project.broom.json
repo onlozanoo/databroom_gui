@@ -1,0 +1,276 @@
+{
+  "format": "databroom-project",
+  "version": 2,
+  "id": "55745be5-e63a-4733-b70e-9eba2cd2d522",
+  "name": "project",
+  "created_at": "2026-12-22T05:48:36Z",
+  "updated_at": "2026-12-22T05:48:37Z",
+  "written_by": {
+    "databroom_gui": "1.0.1",
+    "databroom": "1.0.0"
+  },
+  "settings": {
+    "engine": "auto"
+  },
+  "sources": {
+    "orders": {
+      "path": "datasets/orders.csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    },
+    "clients": {
+      "path": "datasets/clients.csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    },
+    "orders_sample": {
+      "path": "datasets/orders (2).csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    },
+    "orders_polars": {
+      "path": "datasets/orders (3).csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    }
+  },
+  "datasets": [
+    {
+      "id": "ds_6c916500e69d",
+      "name": "orders",
+      "source": "orders",
+      "created_at": "2026-12-22T05:48:36Z",
+      "steps": [
+        {
+          "id": "st_3e2169ea9e66",
+          "enabled": true,
+          "function": "clean_columns",
+          "args": [],
+          "kwargs": {
+            "remove_empty": false
+          }
+        },
+        {
+          "id": "st_7e820997a8bf",
+          "enabled": true,
+          "function": "filter_rows",
+          "args": [],
+          "kwargs": {
+            "where": "amount > 0"
+          }
+        },
+        {
+          "id": "st_593353ca3a20",
+          "enabled": true,
+          "function": "handle_missing",
+          "args": [],
+          "kwargs": {
+            "strategy": "value",
+            "columns": [
+              "qty"
+            ],
+            "value": 0
+          }
+        },
+        {
+          "id": "st_4f25320cdc7c",
+          "enabled": true,
+          "function": "derive",
+          "args": [],
+          "kwargs": {
+            "expressions": {
+              "total": "amount * qty"
+            }
+          }
+        },
+        {
+          "id": "st_d13f38df7149",
+          "enabled": true,
+          "function": "transform_text",
+          "args": [],
+          "kwargs": {
+            "columns": [
+              "city"
+            ],
+            "steps": [
+              "strip",
+              "upper"
+            ]
+          }
+        },
+        {
+          "id": "st_51adce93175f",
+          "enabled": true,
+          "function": "sort_rows",
+          "args": [],
+          "kwargs": {
+            "by": [
+              "total"
+            ],
+            "descending": true
+          }
+        },
+        {
+          "id": "st_1d097e3fbbda",
+          "enabled": false,
+          "function": "drop_columns",
+          "args": [],
+          "kwargs": {
+            "columns": [
+              "status"
+            ]
+          }
+        },
+        {
+          "id": "st_78caf5e37cd3",
+          "enabled": true,
+          "function": "join",
+          "args": [],
+          "kwargs": {
+            "other": "clients",
+            "on": [
+              "customer_id"
+            ],
+            "how": "left"
+          }
+        },
+        {
+          "id": "st_534d7c12fe1c",
+          "enabled": true,
+          "function": "macro",
+          "args": [],
+          "kwargs": {
+            "definition": {
+              "format": "databroom-macro",
+              "version": 1,
+              "name": "tidy_city",
+              "title": "Tidy the city",
+              "description": "",
+              "steps": [
+                {
+                  "function": "transform_text",
+                  "kwargs": {
+                    "columns": [
+                      "city"
+                    ],
+                    "steps": [
+                      "strip",
+                      "upper"
+                    ]
+                  }
+                },
+                {
+                  "function": "filter_rows",
+                  "kwargs": {
+                    "where": "amount > 0"
+                  }
+                }
+              ],
+              "fields": [
+                {
+                  "name": "column",
+                  "label": "column",
+                  "targets": [
+                    {
+                      "step": 0,
+                      "param": "columns"
+                    }
+                  ]
+                }
+              ]
+            },
+            "params": {
+              "column": [
+                "city"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "ds_730a5509806e",
+      "name": "clients",
+      "source": "clients",
+      "created_at": "2026-12-22T05:48:36Z",
+      "steps": []
+    },
+    {
+      "id": "ds_a592cfaaaf87",
+      "name": "orders sample",
+      "source": "orders_sample",
+      "created_at": "2026-12-22T05:48:37Z",
+      "steps": [],
+      "sample": {
+        "rows": 4,
+        "take": "random",
+        "seed": 7
+      }
+    },
+    {
+      "id": "ds_8ec582ad70b8",
+      "name": "orders polars",
+      "source": "orders_polars",
+      "created_at": "2026-12-22T05:48:37Z",
+      "steps": [
+        {
+          "id": "st_fa990254272e",
+          "enabled": true,
+          "function": "clean_columns",
+          "args": [],
+          "kwargs": {
+            "remove_empty": false
+          }
+        }
+      ],
+      "engine": "polars"
+    }
+  ],
+  "pipelines": [],
+  "scripts": [],
+  "snapshots": [
+    {
+      "id": "sn_70e24e17e380",
+      "alias": "clients",
+      "name": "clients",
+      "path": "snapshots/clients_5767a910.parquet",
+      "sha256": "5982a093b56a55c76982cff98054d74254fc80ecbd46523e309d34319a2fbc04",
+      "rows": 4,
+      "columns": 2,
+      "schema": [
+        {
+          "name": "customer_id",
+          "dtype": "int64"
+        },
+        {
+          "name": "segment",
+          "dtype": "object"
+        }
+      ],
+      "origin": {
+        "dataset": "ds_730a5509806e",
+        "name": "clients",
+        "state": "c3b55e35b985175d"
+      },
+      "created_at": "2026-12-22T05:48:36Z",
+      "updated_at": "2026-12-22T05:48:36Z"
+    }
+  ],
+  "operations": [
+    {
+      "id": "op_c89b1a2d0503",
+      "name": "add_tax",
+      "kind": "function",
+      "path": "operations/add_tax.py",
+      "updated_at": "2026-12-22T05:48:37Z"
+    }
+  ],
+  "ui": {
+    "active_dataset": "ds_8ec582ad70b8",
+    "active_module": "data-cleaning"
+  }
+}
