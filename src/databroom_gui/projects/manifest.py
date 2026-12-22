@@ -54,13 +54,16 @@ from databroom_gui.projects.errors import ProjectError
 FORMAT_NAME = "databroom-project"
 FORMAT_VERSION = 2
 ALIAS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")  # Core dataset alias
+WORKFLOW_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")  # ids that can name a workflow file
+WORKFLOW_PATH_RE = re.compile(r"workflows/[^/\\:]+\.json")  # never outside the project's folder
 MANIFEST_NAME = "project.broom.json"
 BACKUP_NAME = ".databroom/project.broom.json.bak"  # the manifest as it was before the last save
-PROJECT_DIRS = ("datasets", "pipelines", "scripts", "snapshots", "operations", ".databroom/cache")
+PROJECT_DIRS = ("datasets", "pipelines", "scripts", "snapshots", "operations", "workflows",
+                ".databroom/cache")
 STORAGE_KINDS = ("linked", "copied")
 SAMPLE_KINDS = ("first", "last", "random")
 
-_LIST_SECTIONS = ("datasets", "pipelines", "scripts", "snapshots", "operations")
+_LIST_SECTIONS = ("datasets", "pipelines", "scripts", "snapshots", "operations", "workflows")
 
 
 def now_iso() -> str:
@@ -88,6 +91,7 @@ def new_manifest(name: str, written_by: Dict[str, str]) -> Dict[str, Any]:
         "scripts": [],
         "snapshots": [],
         "operations": [],
+        "workflows": [],
         "ui": {"active_dataset": None, "active_module": "data-cleaning"},
     }
 
@@ -167,6 +171,14 @@ def validate(document: Any, path: Optional[Path] = None,
         for item in doc[key]:
             if not isinstance(item, dict) or not isinstance(item.get("path"), str):
                 raise _invalid(f"Every item of '{key}' needs a 'path'", path)
+    workflow_ids = set()
+    for item in doc["workflows"]:
+        entry = item if isinstance(item, dict) else {}
+        workflow_id, relative = entry.get("id"), entry.get("path")
+        if not isinstance(workflow_id, str) or workflow_id in workflow_ids \
+                or not isinstance(relative, str) or not WORKFLOW_PATH_RE.fullmatch(relative):
+            raise _invalid("Every workflow needs its own 'id' and a 'path' of a .json file in workflows/", path)
+        workflow_ids.add(workflow_id)
     aliases = set()
     for item in doc["snapshots"]:
         alias = item.get("alias")

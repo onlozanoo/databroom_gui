@@ -23,6 +23,7 @@
     "scripts": {"type": "array", "items": {"$ref": "#/$defs/script"}},
     "snapshots": {"type": "array", "items": {"$ref": "#/$defs/snapshot"}},
     "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}},
+    "workflows": {"type": "array", "items": {"$ref": "#/$defs/workflow"}},
     "ui": {
       "type": "object",
       "properties": {
@@ -33,6 +34,17 @@
     }
   },
   "$defs": {
+    "workflow": {
+      "type": "object",
+      "required": ["id", "path"],
+      "description": "A workflow of the project (GUI 1.0.2); its file is a Databroom Core databroom-workflow document",
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "path": {"type": "string", "pattern": "^workflows/[^/\\\\:]+\\.json$"},
+        "updated_at": {"$ref": "#/$defs/timestamp"}
+      }
+    },
     "timestamp": {"type": "string", "description": "UTC, ISO 8601, for example 2026-12-21T19:37:32Z"},
     "engine": {"enum": ["auto", "pandas", "polars"]},
     "relative_path": {"type": "string", "minLength": 1, "description": "Relative to the project folder, with /"},

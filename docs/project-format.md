@@ -13,10 +13,12 @@ same thing, and the tests check every project against it.
 ├── scripts/                    # code saved from the Code module
 ├── snapshots/                  # frozen states of datasets used by joins and concatenations (Parquet)
 ├── operations/                 # the project's own operations: functions (.py) and macros (.json)
+├── workflows/                  # Databroom Core workflows (databroom-workflow), since GUI 1.0.2
 └── .databroom/                 # working files, never needed to open the project:
     ├── cache/                  #   regenerable
     ├── recovery.json           #   unsaved changes of a session that did not close
-    └── project.broom.json.bak  #   the manifest as it was before the last save
+    ├── project.broom.json.bak  #   the manifest as it was before the last save
+    └── workflows/              #   the workflow files the last save replaced or removed (.bak)
 ```
 
 ## Compatibility
@@ -63,6 +65,7 @@ same thing, and the tests check every project against it.
   "scripts": [],
   "snapshots": [],
   "operations": [],
+  "workflows": [],
   "ui": {"active_dataset": null, "active_module": "data-cleaning"}
 }
 ```
@@ -77,7 +80,7 @@ same thing, and the tests check every project against it.
 | `ui` | `active_dataset` (an id or `null`), `active_module`, `active_view`: where the app was |
 
 Times are text, such as `"2026-12-21T19:37:32Z"`. Every list item has an `id` made of a prefix and 12 hexadecimal
-characters (`ds_`, `st_`, `pl_`, `sc_`, `sn_`, `op_`).
+characters (`ds_`, `st_`, `pl_`, `sc_`, `sn_`, `op_`, `wf_`).
 
 ### Sources
 
@@ -141,6 +144,21 @@ characters (`ds_`, `st_`, `pl_`, `sc_`, `sn_`, `op_`).
 The paths are relative to the project. A script's `dataset` is the dataset it was written for, or `null`. An
 operation's `kind` (0.4.2) is `function` (Python, `.py`) or `macro` (`.json`). Pipelines and scripts saved to other
 folders are not listed.
+
+### Workflows
+
+```json
+"workflows": [{"id": "wf_3f2a9c1b7d40", "name": "Monthly", "path": "workflows/wf_3f2a9c1b7d40.json", "updated_at": "…"}]
+```
+
+Each file is a Databroom Core workflow (`databroom-workflow`, its own `version`; see *Workflows* in Core's
+documentation): definition, execution preferences and presentation, never data. `path` is always a `.json` file in
+`workflows/`; a manifest that points anywhere else is refused. Added in GUI 1.0.2 to format 2: earlier versions keep the
+key and the files without using them.
+
+A change of a workflow lives in the recovery copy until **Save**, which writes the changed files and keeps the ones it
+replaces or removes in `.databroom/workflows/`. A file that cannot be read (a newer workflow format, a damaged or
+missing file) is listed with its problem; it is never rewritten or deleted.
 
 ### Snapshots
 

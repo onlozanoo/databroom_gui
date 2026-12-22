@@ -5,13 +5,14 @@ changes when the user saves::
 
     <project>/.databroom/recovery.json
     {"format": "databroom-recovery", "version": 1, "saved_at": "…", "base": "<sha256>", "manifest": {…},
-     "editor": {…}, "history": {…}}
+     "editor": {…}, "history": {…}, "workflows": {…}}
 
 ``manifest`` is a whole ``project.broom.json`` (references and steps, never data) and ``base`` the SHA-256 of the
 project file it comes from: when that file is another one now, the project was saved somewhere else afterwards.
 Since GUI 0.4.3 it may also hold ``editor``, the unsaved text of the Code module's tabs (a copy is kept for it even
 when the project itself has nothing unsaved), and ``history``, the last changes of each dataset that can be undone
-and redone. Both are optional: a copy without them is read as before.
+and redone. Since GUI 1.0.2 it may hold ``workflows``, the documents of the workflows changed since the project was
+saved. All of them are optional: a copy without them is read as before.
 The copy is deleted when the project is saved or its changes are discarded, so one that is still there belongs
 to a session that did not close. It is never used without asking the user.
 
@@ -129,7 +130,7 @@ def fingerprint(folder: Path) -> Optional[str]:
 
 
 def write(folder: Path, manifest: Dict[str, Any], base: Optional[str], editor: Optional[Dict[str, Any]] = None,
-          history: Optional[Dict[str, Any]] = None) -> str:
+          history: Optional[Dict[str, Any]] = None, workflows: Optional[Dict[str, Any]] = None) -> str:
     """Write the copy (atomically) and return its time."""
     stamp = mf.now_iso()
     target = _file(folder)
@@ -139,6 +140,8 @@ def write(folder: Path, manifest: Dict[str, Any], base: Optional[str], editor: O
         document["editor"] = editor
     if history:
         document["history"] = history
+    if workflows:
+        document["workflows"] = workflows
     mf.write_json(target, document)
     return stamp
 
@@ -201,6 +204,21 @@ def clean_history(value: Any, dataset_ids) -> Dict[str, Dict[str, List[Any]]]:
     return found
 
 
+def _unsaved_workflows(folder: Path, manifest: Dict[str, Any], documents: Dict[str, Any]) -> Dict[str, Any]:
+    """The ``documents`` of a copy that their files do not have."""
+    found = {}
+    for entry in manifest["workflows"]:
+        if entry["id"] not in documents:
+            continue
+        try:
+            on_disk = json.loads((folder / entry["path"]).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            on_disk = None
+        if on_disk != documents[entry["id"]]:
+            found[entry["id"]] = documents[entry["id"]]
+    return found
+
+
 def changed(manifest: Dict[str, Any], saved: Dict[str, Any]) -> bool:
     """Whether ``manifest`` has something the saved project has not."""
     return _content(manifest) != _content(saved)
@@ -213,7 +231,7 @@ def remove(folder: Path) -> None:
         pass
 
 
-def _read(folder: Path, validate_steps=None) -> Dict[str, Any]:
+def _read(folder: Path, validate_steps=None, check_workflow=None) -> Dict[str, Any]:
     path = _file(folder)
 
     def unreadable(reason: Any) -> ProjectError:
@@ -231,6 +249,15 @@ def _read(folder: Path, validate_steps=None) -> Dict[str, Any]:
         document["manifest"] = mf.validate(document.get("manifest"), path, validate_steps)
     except ProjectError as exc:
         raise unreadable(exc.message) from exc
+    workflows = document.get("workflows") or {}
+    if not isinstance(workflows, dict):
+        raise unreadable("'workflows' must be an object")
+    if check_workflow is not None:
+        try:
+            workflows = {key: check_workflow(value) for key, value in workflows.items()}
+        except Exception as exc:  # Core reports a document it cannot read with its own error types
+            raise unreadable(exc) from exc
+    document["workflows"] = workflows
     return document
 
 
@@ -238,23 +265,26 @@ def _content(manifest: Dict[str, Any]) -> Dict[str, Any]:
     return {key: value for key, value in manifest.items() if key not in _NOT_A_CHANGE}
 
 
-def pending(folder: Path, saved: Dict[str, Any], validate_steps=None) -> Optional[Dict[str, Any]]:
+def pending(folder: Path, saved: Dict[str, Any], validate_steps=None,
+            check_workflow=None) -> Optional[Dict[str, Any]]:
     """The copy of a project that is not open, compared with its ``saved`` manifest: ``manifest`` (``None``, and
     ``error``, when it cannot be read), ``saved_at``, ``outdated`` (the project was saved afterwards somewhere
-    else), ``editor`` and ``history`` (see :func:`write`). ``None``: there is nothing to recover."""
+    else), ``editor``, ``history`` and ``workflows`` (see :func:`write`). ``None``: there is nothing to recover."""
     if not _file(folder).is_file():
         return None
     try:
-        document = _read(folder, validate_steps)
+        document = _read(folder, validate_steps, check_workflow)
         editor = clean_editor(document.get("editor"))
     except ProjectError as exc:
-        return {"manifest": None, "error": exc, "saved_at": None, "outdated": False, "editor": {}, "history": {}}
-    if not changed(document["manifest"], saved) and not editor:
+        return {"manifest": None, "error": exc, "saved_at": None, "outdated": False, "editor": {}, "history": {},
+                "workflows": {}}
+    workflows = _unsaved_workflows(folder, document["manifest"], document["workflows"])
+    if not changed(document["manifest"], saved) and not editor and not workflows:
         return None  # it was saved, and the app ended before deleting the copy
     saved_at = document.get("saved_at")
     return {"manifest": document["manifest"], "error": None, "outdated": document.get("base") != fingerprint(folder),
             "saved_at": saved_at if isinstance(saved_at, str) else None, "editor": editor,
-            "history": document.get("history")}
+            "history": document.get("history"), "workflows": workflows}
 
 
 def discard(folder: Path) -> None:

@@ -286,6 +286,9 @@ solo `services/core_adapter.py` y `services/function_worker.py` importan Core, c
 `__all__` de un módulo público y de un `Broom` solo leen miembros públicos. Si hace falta algo interno de Core, se
 pide en Core un nombre público en vez de usarlo.
 
+`tests/test_workflows.py` cubre los workflows del proyecto: cambios sin guardar y recuperación, revisiones, archivos
+de una versión más nueva o perdidos (nunca se reescriben), importación y exportación, y rutas fuera de `workflows/`.
+
 `tests/test_old_projects.py` abre los proyectos que guardó cada versión publicada (`tests/fixtures/projects/`). Al
 publicar una versión, añade su tag a `TAGS` en `tools/project_fixtures.py` y genera sus proyectos con un entorno
 desechable: `python tools/project_fixtures.py --python <entorno>\Scripts\python.exe --tags databroom-gui-vX.Y.Z`.

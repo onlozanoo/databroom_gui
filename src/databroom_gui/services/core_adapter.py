@@ -103,6 +103,39 @@ class CoreOperationError(Exception):
 
 
 # ---------------------------------------------------------------------------
+# Workflows (databroom.workflow): Core reads, checks and writes them
+# ---------------------------------------------------------------------------
+
+def _workflow(call: Callable[[Any], Any]) -> Any:
+    from databroom import workflow
+
+    try:
+        return call(workflow)
+    except workflow.WorkflowError as exc:
+        details = {"node_id": exc.node_id} if exc.node_id else None
+        raise CoreOperationError(f"workflow_{exc.code}", exc.message, details) from exc
+
+
+def new_workflow(name: str) -> Dict[str, Any]:
+    return _workflow(lambda core: core.new_workflow(name).document)
+
+
+def check_workflow(document: Dict[str, Any]) -> Dict[str, Any]:
+    """``document`` as Core reads it (CoreOperationError ``workflow_<code>``)."""
+    return _workflow(lambda core: core.parse_workflow(document).document)
+
+
+def read_workflow(path: str) -> Dict[str, Any]:
+    """A workflow file. ``OSError`` when it cannot be read."""
+    return _workflow(lambda core: core.load_workflow(path).document)
+
+
+def write_workflow(document: Dict[str, Any], path: str) -> None:
+    """Write a workflow file in one step. ``OSError`` when it cannot be written."""
+    _workflow(lambda core: core.save_workflow(core.parse_workflow(document), path))
+
+
+# ---------------------------------------------------------------------------
 # The user's own functions (Core custom): read without running them, run in another process
 # ---------------------------------------------------------------------------
 
