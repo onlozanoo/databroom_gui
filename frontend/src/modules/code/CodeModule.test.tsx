@@ -1,7 +1,7 @@
 import { EditorView } from "@codemirror/view";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ProjectState } from "../../api/types";
 import { RUN_TIMEOUT_KEY, useCodeWorkspace } from "../../code/store";
@@ -18,6 +18,11 @@ const STEPS: Steps = [
   { id: "st_1", enabled: true, function: "clean_columns", args: [], kwargs: {} },
   { id: "st_2", enabled: true, function: "remove_empty_rows", args: [], kwargs: {} },
 ];
+
+// the first load of the Markdown parser can take longer than a findBy waits when every file runs at once
+beforeAll(async () => {
+  await import("../../ui/MarkdownText");
+});
 
 beforeEach(async () => {
   await i18n.changeLanguage("es");

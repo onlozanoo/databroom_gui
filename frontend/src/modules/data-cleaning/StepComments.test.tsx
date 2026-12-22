@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "../../i18n";
 import { firstLine } from "../../operations/StepComment";
@@ -10,6 +10,11 @@ import { renderAt } from "../../test/render";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import { useCommentDialog } from "./history";
 import { useHistoryView } from "../../workspace/historyView";
+
+// the first load of the Markdown parser can take longer than a findBy waits when every file runs at once
+beforeAll(async () => {
+  await import("../../ui/MarkdownText");
+});
 
 beforeEach(async () => {
   await i18n.changeLanguage("es");
