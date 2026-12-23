@@ -13,9 +13,37 @@ export interface WorkflowDocument {
   definition: { nodes: WorkflowNode[]; edges: WorkflowEdge[]; [key: string]: unknown };
   presentation?: {
     positions?: Record<string, { x: number; y: number }>;
+    groups?: CanvasGroup[];
+    annotations?: CanvasAnnotation[];
     viewport?: { x: number; y: number; zoom: number };
     [key: string]: unknown;
   };
+  [key: string]: unknown;
+}
+
+/** A frame around nodes and annotations: it draws, and computes nothing. */
+export interface CanvasGroup {
+  id: string;
+  label?: string;
+  /** The name of a color; each theme draws its own. */
+  color?: string;
+  collapsed?: boolean;
+  position?: { x: number; y: number };
+  size?: { width: number; height: number };
+  nodes?: string[];
+  annotations?: string[];
+  [key: string]: unknown;
+}
+
+/** A sticky note (``note``), a block of Markdown (``markdown``) or the comment of a node (``comment``). */
+export interface CanvasAnnotation {
+  id: string;
+  type: string;
+  text?: string;
+  color?: string;
+  position?: { x: number; y: number };
+  size?: { width: number; height: number };
+  node?: string;
   [key: string]: unknown;
 }
 
@@ -68,6 +96,16 @@ export interface Workflow {
   revision: string;
   document: WorkflowDocument;
   graph: WorkflowGraph;
+  history: WorkflowHistory;
+}
+
+/** The changes that can be undone and redone while the project is open. */
+export interface WorkflowHistory {
+  undo: number;
+  redo: number;
+  /** Whether the next one changes what is computed, or only how it is drawn. */
+  undo_changes_results: boolean;
+  redo_changes_results: boolean;
 }
 
 export interface WorkflowCatalog {
@@ -111,6 +149,9 @@ export const checkWorkflow = (document: WorkflowDocument) =>
 
 export const putWorkflow = (id: string, document: WorkflowDocument, revision: string) =>
   sendJson<WithWorkflow>("PUT", `/workflows/${encodeURIComponent(id)}`, { document, revision });
+
+export const stepWorkflow = (id: string, way: "undo" | "redo", revision: string) =>
+  sendJson<WithWorkflow>("POST", `/workflows/${encodeURIComponent(id)}/${way}`, { revision });
 
 export const useCreateWorkflow = () =>
   useProjectMutation((v: { name: string }) => sendJson<WithWorkflow>("POST", "/workflows", v));

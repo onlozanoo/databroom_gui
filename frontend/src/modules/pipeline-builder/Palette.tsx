@@ -10,7 +10,8 @@ import styles from "./PipelineBuilder.module.css";
 
 /** What can be put on the canvas. ``name``: the dataset of a source, the operation of a step. */
 export interface PaletteItem {
-  kind: "source" | "operation" | "combine" | "output";
+  /** ``note``, ``markdown`` and ``group`` document the workflow: they compute nothing. */
+  kind: "source" | "operation" | "combine" | "output" | "note" | "markdown" | "group";
   name: string;
 }
 
@@ -43,6 +44,11 @@ export function Palette({ catalog, operations, datasets, onAdd }: PaletteProps) 
     { id: "source", title: t("pipeline.groupSources"), entries: datasets.map((name) => ({ kind: "source", name, label: name })) },
     { id: "combine", title: t("pipeline.groupCombine"), entries: steps("combine") },
     { id: "output", title: t("pipeline.groupOutput"), entries: [{ kind: "output", name: "", label: t("pipeline.outputNode") }] },
+    {
+      id: "document",
+      title: t("pipeline.groupDocument"),
+      entries: (["note", "markdown", "group"] as const).map((kind) => ({ kind, name: "", label: t(`pipeline.${kind}`) })),
+    },
     { id: "operation", title: t("pipeline.groupTransform"), entries: steps("operation") },
   ];
   const shown = groups.map((group) => ({

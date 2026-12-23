@@ -25,6 +25,10 @@ class UpdateBody(BaseModel):
     revision: str  # of the document the change was made on
 
 
+class StepBody(BaseModel):
+    revision: str  # of the document to undo or redo
+
+
 class RunBody(BaseModel):
     revision: str
     scope: str = "all"
@@ -103,6 +107,17 @@ def one(workflow_id: str, request: Request) -> Dict[str, Any]:
 def update(workflow_id: str, body: UpdateBody, request: Request) -> Dict[str, Any]:
     """Replace the document; 409 ``revision_conflict`` when it changed since ``revision``."""
     return _session(request).update_workflow(workflow_id, body.document, body.revision)
+
+
+@router.post("/workflows/{workflow_id}/undo")
+def undo(workflow_id: str, body: StepBody, request: Request) -> Dict[str, Any]:
+    """The document before the last change (the viewport stays). 409 ``nothing_to_undo`` or ``revision_conflict``."""
+    return _session(request).undo_workflow(workflow_id, body.revision)
+
+
+@router.post("/workflows/{workflow_id}/redo")
+def redo(workflow_id: str, body: StepBody, request: Request) -> Dict[str, Any]:
+    return _session(request).redo_workflow(workflow_id, body.revision)
 
 
 @router.delete("/workflows/{workflow_id}")

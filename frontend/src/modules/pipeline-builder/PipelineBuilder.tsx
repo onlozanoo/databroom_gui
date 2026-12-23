@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { FilePlus2, FolderInput, FolderOutput, Trash2, TriangleAlert, X } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { FilePlus2, FolderInput, FolderOutput, Redo2, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useProject } from "../../api/projects";
@@ -13,8 +13,11 @@ import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import { Canvas, type CanvasConnection, type CanvasHandle, type Selection } from "./Canvas";
+import { copyItems, pasteItems, type Clip } from "./clipboard";
 import { DeleteWorkflowDialog, ExportWorkflowDialog, ImportWorkflowDialog, NewWorkflowDialog } from "./Dialogs";
-import { applyGraphEdit, newId, portsOf, positions, type Point } from "./graphAdapter";
+import {
+  applyGraphEdit, groupOf, groupsOf, itemBoxes, newId, notesOf, portsOf, type Point,
+} from "./graphAdapter";
 import { NodePanel } from "./NodePanel";
 import { issueText, nodeText } from "./nodeText";
 import { Palette, type PaletteItem } from "./Palette";
@@ -24,6 +27,8 @@ import { openWorkflow, useWorkflowEditor, useWorkflowStore } from "./store";
 const NOTHING: Selection = { nodes: [], edges: [] };
 /** The room a node takes: one added where another is goes beside it. */
 const NODE = { width: 220, height: 80, below: 140 };
+/** How far a copy is put from what it copies. */
+const PASTE_OFFSET = 40;
 
 /** The name of a new output: "result", or "result_2"... when it is taken. */
 function outputName(nodes: WorkflowNode[]): string {
@@ -76,11 +81,11 @@ function Builder({ project }: { project: ProjectState }) {
     select(state.workflow.id);
   };
 
-  /** A free place for a new node: under the selected one, else in the middle of what is shown. */
+  /** A free place for something new: under the selected node or note, else in the middle of what is shown. */
   const spot = (): Point => {
     const base = read();
     if (!base) return { x: 0, y: 0 };
-    const at = positions(base);
+    const at = itemBoxes(base);
     const under = selection.nodes.length === 1 ? at[selection.nodes[0]] : undefined;
     const center = canvas.current?.center() ?? { x: 0, y: 0 };
     const point = under ? { x: under.x, y: under.y + NODE.below } : { x: center.x - NODE.width / 2, y: center.y - NODE.height / 2 };
@@ -91,18 +96,126 @@ function Builder({ project }: { project: ProjectState }) {
     return point;
   };
 
+  const chosen = (id: string) => {
+    setSelection({ nodes: [id], edges: [] });
+    setNotice(null);
+  };
+
+  /** A group around the selected nodes and notes; without any, an empty one. */
+  const group = (position?: Point) => {
+    const base = read();
+    if (!base) return;
+    const id = newId("g");
+    const items = itemBoxes(base);
+    const members = position ? [] : selection.nodes.filter((item) => items[item]);
+    const at = position ?? spot();
+    edit((doc) => applyGraphEdit(doc, {
+      type: "addGroup", id, label: t("pipeline.groupNumber", { number: groupsOf(doc).length + 1 }), members, position: at,
+    }));
+    chosen(id);
+  };
+
   const add = (item: PaletteItem, position?: Point) => {
     const base = read();
     if (!base) return;
+    if (item.kind === "group") return group(position);
+    if (item.kind === "note" || item.kind === "markdown") {
+      const id = newId("a");
+      const at = position ?? spot();
+      edit((doc) => applyGraphEdit(doc, { type: "addAnnotation", id, annotationType: item.kind as "note" | "markdown", position: at }));
+      return chosen(id);
+    }
     const id = newId("n");
     const config = item.kind === "source" ? { source: item.name }
       : item.kind === "output" ? { name: outputName(base.definition.nodes) }
       : { operation: item.name, kwargs: {} };
     const at = position ?? spot();
     edit((doc) => applyGraphEdit(doc, { type: "addNode", id, kind: item.kind, config, position: at }));
-    setSelection({ nodes: [id], edges: [] });
-    setNotice(null);
+    chosen(id);
   };
+
+  /** Put ``content`` in the workflow, ``times`` offsets away from where it was copied, and select it. */
+  const put = (content: Clip, times: number) => {
+    let made: string[] = [];
+    edit((doc) => {
+      const result = pasteItems(doc, content, { x: times * PASTE_OFFSET, y: times * PASTE_OFFSET });
+      made = result.ids;
+      return result.document;
+    });
+    if (made.length) {
+      setSelection({ nodes: made, edges: [] });
+      setNotice(null);
+    }
+  };
+  const copySelection = (): Clip | null => {
+    const base = read();
+    return base ? copyItems(base, selection.nodes) : null;
+  };
+  const copy = () => {
+    const content = copySelection();
+    if (content) useWorkflowStore.setState({ clip: { content, pastes: 0 } });
+    return Boolean(content);
+  };
+  const paste = () => {
+    const clip = useWorkflowStore.getState().clip;
+    if (!clip) return;
+    useWorkflowStore.setState({ clip: { ...clip, pastes: clip.pastes + 1 } });
+    put(clip.content, clip.pastes + 1);
+  };
+  const duplicate = () => {
+    const content = copySelection();
+    if (content) put(content, 1);
+  };
+  const selectAll = () => {
+    const base = read();
+    if (!base) return;
+    const nodes = [...groupsOf(base), ...base.definition.nodes, ...notesOf(base)].map((item) => item.id);
+    setSelection({ nodes, edges: base.definition.edges.map((link) => link.id) });
+  };
+  const ungroup = () => {
+    const base = read();
+    if (!base) return;
+    const frames = new Set(selection.nodes.flatMap((id) =>
+      groupsOf(base).some((item) => item.id === id) ? [id] : groupOf(base, id)?.id ?? []));
+    if (!frames.size) return;
+    edit((doc) => applyGraphEdit(doc, { type: "remove", nodes: [...frames], edges: [] }));
+    setSelection((current) => ({ ...current, nodes: current.nodes.filter((id) => !frames.has(id)) }));
+  };
+
+  const step = (way: "undo" | "redo") => {
+    setNotice(null);
+    void editor.step(way).catch((error: unknown) => setNotice(errorText(t, error)));
+  };
+
+  // The shortcuts of the canvas, as the shell and Data Cleaning have them: Ctrl, or Cmd on macOS
+  const builder = useRef<HTMLDivElement>(null);
+  const onShortcut = useRef<(event: KeyboardEvent) => void>(() => {});
+  onShortcut.current = (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented) return;
+    const target = event.target as HTMLElement;
+    // a field has its own copy and undo, and a dialog its own keys
+    if (target.closest("input, textarea, select, [contenteditable=true]")) return;
+    if (window.document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+    const here = target === window.document.body || Boolean(builder.current?.contains(target));
+    const key = event.key.toLowerCase();
+    let done = true;
+    if (key === "z" && !event.shiftKey) step("undo");
+    else if (key === "y" || (key === "z" && event.shiftKey)) step("redo");
+    else if (!here) done = false;
+    else if (key === "c" && !window.getSelection()?.toString()) done = copy();
+    else if (key === "v" && useWorkflowStore.getState().clip) paste();
+    else if (key === "d" && selection.nodes.length) duplicate();
+    else if (key === "g" && event.shiftKey) ungroup();
+    else if (key === "g" && selection.nodes.length) group();
+    else if (key === "a") selectAll();
+    else done = false;
+    if (done) event.preventDefault();
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onShortcut.current(event);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   /** A connection is made only when Core finds nothing wrong with it (a type, a port already taken, a cycle). */
   const connect = async (connection: CanvasConnection, replaces?: string) => {
@@ -180,8 +293,24 @@ function Builder({ project }: { project: ProjectState }) {
   const issues = graph?.issues ?? [];
   const loading = editor.loading || catalog.isPending || operations.isPending;
   const failure = editor.loadError ?? catalog.error ?? operations.error;
+  const history = (way: "undo" | "redo", Icon: typeof Undo2) => {
+    const { can, results } = editor[way];
+    const name = t(`pipeline.${way}`);
+    return (
+      <button
+        type="button"
+        className={buttons.icon}
+        aria-label={name}
+        title={can ? t(results ? "pipeline.changesResults" : "pipeline.changesDrawing", { action: name }) : name}
+        disabled={!can}
+        onClick={() => step(way)}
+      >
+        <Icon size={16} aria-hidden="true" />
+      </button>
+    );
+  };
   return (
-    <div className={styles.builder}>
+    <div ref={builder} className={styles.builder}>
       <div className={styles.toolbar} role="toolbar" aria-label={t("pipeline.toolbar")}>
         <h1 className="visually-hidden">{t("modules.pipelineBuilder.title")}</h1>
         <select
@@ -196,6 +325,8 @@ function Builder({ project }: { project: ProjectState }) {
         {action("import", t("pipeline.import"), FolderInput)}
         {action("export", t("pipeline.export"), FolderOutput)}
         {action("delete", t("pipeline.delete"), Trash2)}
+        {history("undo", Undo2)}
+        {history("redo", Redo2)}
         {document && graph && (
           <button
             type="button"
@@ -271,6 +402,9 @@ function Builder({ project }: { project: ProjectState }) {
             onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
             onConnect={(connection, replaces) => void connect(connection, replaces)}
             onRemove={remove}
+            onGroup={() => group()}
+            onCopy={() => void copy()}
+            onDuplicate={duplicate}
           />
         </div>
       )}

@@ -79,6 +79,7 @@ describe("module contract", () => {
       .map(([file]) => file);
     expect(users.sort()).toEqual([
       "/src/modules/pipeline-builder/Canvas.tsx",
+      "/src/modules/pipeline-builder/CanvasNodes.tsx",
       "/src/modules/pipeline-builder/graphAdapter.ts",
     ]);
   });

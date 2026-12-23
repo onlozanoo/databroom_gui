@@ -288,7 +288,7 @@ pide en Core un nombre público en vez de usarlo.
 
 `tests/test_workflows.py` cubre los workflows del proyecto: cambios sin guardar y recuperación, revisiones, archivos
 de una versión más nueva o perdidos (nunca se reescriben), importación y exportación, rutas fuera de `workflows/`,
-el catálogo de nodos y los problemas de un grafo. `tests/test_workflow_runs.py`: ejecución con los datasets del
+el catálogo de nodos y los problemas de un grafo, y deshacer y rehacer (también tras recuperar). `tests/test_workflow_runs.py`: ejecución con los datasets del
 proyecto como fuentes, preview frente a completa, filas por nodo, resultados antiguos, publicación protegida,
 funciones no confiables y cancelación como tarea.
 
@@ -311,6 +311,9 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
 - **Pipeline Builder** (`workflow.spec.ts`): crear un workflow, añadir nodos (teclado, clic y arrastre), conectar,
   rechazar una conexión, mover, desplazar, centrar, selección múltiple, guardar, reabrir y borrar. En Vitest, el
   adaptador (`graphAdapter.test.ts`) y el canvas (`Canvas.test.tsx`, con `test/flow.ts` para lo que jsdom no tiene).
+- **Documentar un workflow** (`canvas.spec.ts`): grupo, comentario, nota y Markdown, redimensionar, arrastrar al
+  grupo, moverlo, deshacer y rehacer, copiar y duplicar, colapsar, guardar y reabrir. En Vitest,
+  `canvasDocument.test.ts` (grupos, notas y copiar/pegar sobre el documento) y `Documentation.test.tsx`.
 - **El espacio de trabajo** (`layout.spec.ts`, 5 recorridos): el tamaño de la interfaz en una pantalla de 1280×720 y su
   ajuste, el ancho del panel (ratón y teclado), el menú de módulos y los avisos del borde derecho, que se abren sin
   mover la tabla.

@@ -1,6 +1,7 @@
 """The project's workflows: Core's ``databroom-workflow`` files, in ``workflows/`` and listed in the manifest.
 
-Like the datasets' steps, a change lives in memory, and in the recovery copy, until the project is saved. Saving
+Like the datasets' steps, a change lives in memory, and in the recovery copy, until the project is saved, and it can be
+undone and redone while the app is open (looking around, the viewport, is not a change to undo). Saving
 writes each changed workflow to its file, keeping the one it replaces (or removes) in ``.databroom/workflows/``.
 Core reads, checks and writes the files: one it cannot read (a newer format, a damaged or missing file) is listed
 with its problem and is never rewritten or deleted.
@@ -20,6 +21,7 @@ from databroom_gui.services.core_adapter import CoreOperationError
 FOLDER = "workflows"
 BACKUPS = ".databroom/workflows"
 MAX_FILE_BYTES = 10_000_000
+MAX_UNDO = 100  # documents kept per workflow to be undone (this app session only)
 
 
 def revision(document: Dict[str, Any]) -> str:
@@ -40,9 +42,23 @@ def inspect(document: Dict[str, Any]) -> Dict[str, Any]:
         raise _error(exc) from exc
 
 
-def described(workflow_id: str, document: Dict[str, Any]) -> Dict[str, Any]:
-    """A workflow as the interface gets it."""
-    return {"id": workflow_id, "revision": revision(document), "document": document, "graph": inspect(document)}
+def _without_viewport(document: Dict[str, Any]) -> Dict[str, Any]:
+    presentation = document.get("presentation", {})
+    return {**document, "presentation": {key: value for key, value in presentation.items() if key != "viewport"}}
+
+
+def _seen_from(document: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, Any]:
+    """``document`` looked at as ``current`` is: undoing a change leaves the view where it is."""
+    result = _without_viewport(document)
+    if "viewport" in current.get("presentation", {}):
+        result["presentation"]["viewport"] = current["presentation"]["viewport"]
+    elif "presentation" not in document:
+        return document
+    return result
+
+
+def _computes_otherwise(one: Dict[str, Any], other: Dict[str, Any]) -> bool:
+    return core_adapter.workflow_digest(one) != core_adapter.workflow_digest(other)
 
 
 def read_file(path: Path) -> Dict[str, Any]:
@@ -88,8 +104,19 @@ def saved_paths(folder: Path) -> List[str]:
 
 
 class WorkflowsMixin:
-    # ProjectSession provides _lock, _require, folder, manifest, dirty, state and _workflows (id -> the unsaved
-    # document of a workflow)
+    # ProjectSession provides _lock, _require, folder, manifest, dirty, state, _workflows (id -> the unsaved
+    # document of a workflow) and _workflow_undo / _workflow_redo (id -> the documents before and after)
+
+    def _described(self, workflow_id: str, document: Dict[str, Any]) -> Dict[str, Any]:
+        """A workflow as the interface gets it. ``history``: the changes that can be undone and redone, and whether
+        the next one of each changes what is computed."""
+        history = {}
+        for way, stacks in (("undo", self._workflow_undo), ("redo", self._workflow_redo)):
+            stack = stacks.get(workflow_id) or []
+            history[way] = len(stack)
+            history[f"{way}_changes_results"] = bool(stack) and _computes_otherwise(stack[-1], document)
+        return {"id": workflow_id, "revision": revision(document), "document": document, "graph": inspect(document),
+                "history": history}
 
     def _workflow_entry(self, workflow_id: str) -> Dict[str, Any]:
         entry = next((item for item in self._require()["workflows"] if item["id"] == workflow_id), None)
@@ -103,7 +130,7 @@ class WorkflowsMixin:
 
     def _workflow_state(self, workflow_id: str, document: Dict[str, Any]) -> Dict[str, Any]:
         state = self.state()
-        state["workflow"] = described(workflow_id, document)
+        state["workflow"] = self._described(workflow_id, document)
         return state
 
     def _add_workflow(self, document: Dict[str, Any]) -> Dict[str, Any]:
@@ -135,7 +162,7 @@ class WorkflowsMixin:
 
     def workflow(self, workflow_id: str) -> Dict[str, Any]:
         with self._lock:
-            return described(workflow_id, self._workflow_document(self._workflow_entry(workflow_id)))
+            return self._described(workflow_id, self._workflow_document(self._workflow_entry(workflow_id)))
 
     def create_workflow(self, name: str) -> Dict[str, Any]:
         with self._lock:
@@ -148,10 +175,7 @@ class WorkflowsMixin:
     def update_workflow(self, workflow_id: str, document: Dict[str, Any], base: str) -> Dict[str, Any]:
         """Replace a workflow's document. ``base`` is the revision the change was made on."""
         with self._lock:
-            entry = self._workflow_entry(workflow_id)
-            current = self._workflow_document(entry)
-            if base != revision(current):
-                raise ProjectError("revision_conflict", "The workflow changed since it was read", status_code=409)
+            entry, current = self._workflow_at(workflow_id, base)
             try:
                 checked = core_adapter.check_workflow(document)
             except CoreOperationError as exc:
@@ -159,17 +183,79 @@ class WorkflowsMixin:
             if checked["id"] != current["id"]:
                 raise ProjectError("workflow_id_changed", "The id of a workflow cannot change", status_code=422)
             if revision(checked) != base:
-                self._workflows[workflow_id] = checked
-                entry.update({"name": checked["name"], "updated_at": mf.now_iso()})
-                self.dirty = True
+                if _without_viewport(checked) != _without_viewport(current):
+                    stack = self._workflow_undo.setdefault(workflow_id, [])
+                    stack.append(current)
+                    del stack[:-MAX_UNDO]
+                    self._workflow_redo.pop(workflow_id, None)
+                self._set_workflow(entry, checked)
             return self._workflow_state(workflow_id, checked)
+
+    def _workflow_at(self, workflow_id: str, base: str):
+        """The entry and the document of a workflow that is still at the revision ``base``."""
+        entry = self._workflow_entry(workflow_id)
+        current = self._workflow_document(entry)
+        if base != revision(current):
+            raise ProjectError("revision_conflict", "The workflow changed since it was read", status_code=409)
+        return entry, current
+
+    def _set_workflow(self, entry: Dict[str, Any], document: Dict[str, Any]) -> None:
+        self._workflows[entry["id"]] = document
+        entry.update({"name": document["name"], "updated_at": mf.now_iso()})
+        self.dirty = True
+
+    def undo_workflow(self, workflow_id: str, base: str) -> Dict[str, Any]:
+        """Go back to the document before the last change, keeping this one to be redone."""
+        return self._step_workflow(workflow_id, base, "undo")
+
+    def redo_workflow(self, workflow_id: str, base: str) -> Dict[str, Any]:
+        return self._step_workflow(workflow_id, base, "redo")
+
+    def _step_workflow(self, workflow_id: str, base: str, way: str) -> Dict[str, Any]:
+        stacks = {"undo": self._workflow_undo, "redo": self._workflow_redo}
+        other = "redo" if way == "undo" else "undo"
+        with self._lock:
+            entry, current = self._workflow_at(workflow_id, base)
+            if not stacks[way].get(workflow_id):
+                raise ProjectError(f"nothing_to_{way}", f"The workflow has no change to {way}", status_code=409)
+            document = _seen_from(stacks[way][workflow_id].pop(), current)
+            stacks[other].setdefault(workflow_id, []).append(current)
+            self._set_workflow(entry, document)
+            return self._workflow_state(workflow_id, document)
+
+    def _recover_workflow_history(self, history: Any) -> None:
+        """Undo / redo as they were in the session that did not close. A document that Core does not accept, or that
+        is of another workflow, is left out."""
+        history = history.get("workflows") if isinstance(history, dict) else None
+        if not isinstance(history, dict):
+            return
+        entries = {item["id"]: item for item in self.manifest["workflows"]}
+        for way, stacks in (("undo", self._workflow_undo), ("redo", self._workflow_redo)):
+            found = history.get(way) if isinstance(history.get(way), dict) else {}
+            for workflow_id, documents in found.items():
+                if workflow_id not in entries or not isinstance(documents, list):
+                    continue
+                try:
+                    own = self._workflow_document(entries[workflow_id])["id"]
+                except ProjectError:
+                    continue
+                kept = []
+                for document in documents:
+                    try:
+                        checked = core_adapter.check_workflow(document)
+                    except CoreOperationError:
+                        continue
+                    if checked["id"] == own:
+                        kept.append(checked)
+                if kept:
+                    stacks[workflow_id] = kept
 
     def remove_workflow(self, workflow_id: str) -> Dict[str, Any]:
         with self._lock:
             entry = self._workflow_entry(workflow_id)
             self.manifest["workflows"].remove(entry)
-            self._workflows.pop(workflow_id, None)
-            self._runs.pop(workflow_id, None)
+            for kept in (self._workflows, self._runs, self._workflow_undo, self._workflow_redo):
+                kept.pop(workflow_id, None)
             self.dirty = True
             return self.state()
 
