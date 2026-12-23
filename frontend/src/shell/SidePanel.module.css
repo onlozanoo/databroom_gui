@@ -38,6 +38,16 @@
   outline-offset: -1px;
 }
 
+.toggle {
+  flex: none;
+  align-self: flex-end;
+  margin: var(--space-1) var(--space-1) 0;
+}
+
+.rail .toggle {
+  align-self: center;
+}
+
 .section {
   padding: var(--space-3) var(--space-3) var(--space-2);
 }

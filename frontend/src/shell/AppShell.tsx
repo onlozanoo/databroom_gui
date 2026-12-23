@@ -8,6 +8,7 @@ import { findModule } from "../modules/registry";
 import { useProjectActions } from "../projects/actions";
 import { WorkspaceDialogs } from "../workspace/WorkspaceDialogs";
 import styles from "./AppShell.module.css";
+import { useSidePanel } from "./panelWidth";
 import { SidePanel } from "./SidePanel";
 import { SidePanelResizer } from "./SidePanelResizer";
 import { StatusBar } from "./StatusBar";
@@ -32,6 +33,11 @@ function Shell({ project }: { project: ProjectState }) {
   const remember = useRef(selectModule.mutate);
   remember.current = selectModule.mutate;
   const lastModule = project.manifest.ui?.active_module;
+  // a module may want the width: its workspace panel starts collapsed
+  const collapsible = Boolean(module?.panelStartsCollapsed);
+  const choice = useSidePanel((state) => (module ? state.collapsed[module.id] : undefined));
+  const setCollapsed = useSidePanel((state) => state.setCollapsed);
+  const collapsed = collapsible && (choice ?? true);
 
   // the module in use is remembered with the project, so the module picker preselects it next time
   useEffect(() => {
@@ -50,10 +56,14 @@ function Shell({ project }: { project: ProjectState }) {
   }, [save]);
 
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-collapsed={collapsed || undefined}>
       <TopBar project={project} />
-      <SidePanel Context={module?.Context} />
-      <SidePanelResizer />
+      <SidePanel
+        Context={module?.Context}
+        collapsed={collapsed}
+        onToggle={collapsible && module ? () => setCollapsed(module.id, !collapsed) : undefined}
+      />
+      {!collapsed && <SidePanelResizer />}
       <main className={styles.main}>
         {module ? (
           // a module may load its code when it is first opened (docs/modules.md)

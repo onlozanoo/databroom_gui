@@ -455,14 +455,19 @@ Each change is an edit of the workflow's document, sent at once with `PUT /api/w
 when the project is saved. Nothing is run from here yet, and the parameters of a step are shown but not edited.
 
 - **Workflows:** pick one in the toolbar; **New**, **Import…** (a workflow file), **Export…**, **Delete**.
-- **Adding nodes:** from the list on the left (sources are the project's datasets; the operations are those Data
-  Cleaning offers, and Output) by click or Enter, under the selected node if there is one, or by dragging to a place.
+- **Adding nodes:** from the menus at the top of the canvas: **Sources** (the project's datasets), **Transform** and
+  **Combine** (the operations Data Cleaning offers), **Output** and **Document**. Click or press Enter on one and it goes
+  under the selected node if there is one, or drag it to a place. Each menu explains itself under the pointer or the
+  keyboard focus, and in its panel. Escape, a click outside or adding a node closes it. **Search nodes** looks in all of
+  them. When the canvas is narrow the buttons keep only their icon.
+- **Room:** the workspace panel starts collapsed in this module; the button at its edge opens and closes it, and the
+  choice is remembered on this computer (`databroom.sidePanelCollapsed`). The other modules do not change.
 - **Connecting:** drag from the point under a node to one over another, or choose in the panel of the selected node,
   which also disconnects and sets the order of the tables that go into a concatenation. A connection Core finds wrong
   (a taken input, a type, a cycle) is not made, and the reason is shown.
 - **Selection:** click; Ctrl+click or Shift+drag for several; arrows move what is selected; Delete or Backspace,
   with the focus on the canvas, remove it.
-- **Documenting:** from **Document** in the list, sticky notes, Markdown texts and groups; each node can carry a
+- **Documenting:** from **Document**, sticky notes, Markdown texts and groups; each node can carry a
   comment. Texts are written in the panel and kept when the field is left. A group has a label, a color and a size, can
   be collapsed, and moves what is in it: drag a node or a note onto a group to put it in, out of it to take it out, or
   choose in its panel. Removing a group keeps what was in it. None of this changes what is computed.

@@ -1,0 +1,143 @@
+/* The menus of nodes, a row at the top of the canvas */
+.bar {
+  position: relative;
+  z-index: 6; /* its panels go over the canvas and its controls */
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.family {
+  position: relative;
+}
+
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trigger:hover,
+.trigger[aria-expanded="true"] {
+  background: var(--surface-alt);
+}
+
+.trigger[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+/* The padding, not a margin, keeps the pointer inside while it goes from the button to the text */
+.tip {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 1;
+  width: max-content;
+  max-width: min(18rem, 70cqw);
+  padding-top: var(--space-1);
+}
+
+.tip > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.16);
+}
+
+.family:nth-last-child(-n + 3) .tip {
+  left: auto;
+  right: 0;
+}
+
+.search {
+  flex: 1;
+  min-width: 8rem;
+  max-width: 16rem;
+  margin-left: auto;
+}
+
+.panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: min(36rem, 100%);
+  max-height: min(60vh, 28rem);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.16);
+}
+
+/* out of sight and out of the way of the drop, but still in the page: its item is being dragged */
+.dragging {
+  clip-path: inset(100%);
+  pointer-events: none;
+}
+
+.help {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+}
+
+.heading {
+  margin: var(--space-2) 0 var(--space-1);
+  color: var(--muted);
+  font: var(--text-label);
+}
+
+.items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  width: 100%;
+  height: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-cell);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  cursor: grab;
+}
+
+.item:hover {
+  background: var(--surface-alt);
+}
+
+/* In a narrow window the buttons keep their icon: the name stays for screen readers and in the help */
+@container (max-width: 44rem) {
+  .name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

@@ -23,9 +23,23 @@ function readWidth(): number {
   return saved >= MIN_PANEL_WIDTH && saved <= MAX_PANEL_WIDTH ? saved : DEFAULT_PANEL_WIDTH;
 }
 
+export const SIDE_PANEL_COLLAPSED_KEY = "databroom.sidePanelCollapsed";
+
+/** By module id, what the user chose in the modules where the panel can be collapsed. */
+function readCollapsed(): Record<string, boolean> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(SIDE_PANEL_COLLAPSED_KEY) ?? "{}");
+    return saved && typeof saved === "object" ? (saved as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
 interface SidePanelState {
   width: number;
   setWidth: (width: number) => void;
+  collapsed: Record<string, boolean>;
+  setCollapsed: (moduleId: string, value: boolean) => void;
 }
 
 /** The width the user gave the workspace panel: the same in every module, remembered on this computer. */
@@ -35,4 +49,11 @@ export const useSidePanel = create<SidePanelState>((set) => ({
     localStorage.setItem(SIDE_PANEL_STORAGE_KEY, String(width));
     set({ width });
   },
+  collapsed: readCollapsed(),
+  setCollapsed: (moduleId, value) =>
+    set((state) => {
+      const collapsed = { ...state.collapsed, [moduleId]: value };
+      localStorage.setItem(SIDE_PANEL_COLLAPSED_KEY, JSON.stringify(collapsed));
+      return { collapsed };
+    }),
 }));

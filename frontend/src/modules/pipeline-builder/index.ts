@@ -12,4 +12,5 @@ export const pipelineBuilderModule: ModuleDefinition = {
   descriptionKey: "modules.pipelineBuilder.description",
   icon: Workflow,
   Main: PipelineBuilder,
+  panelStartsCollapsed: true,
 };

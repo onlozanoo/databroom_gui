@@ -27,20 +27,42 @@ test("a workflow drawn on the canvas: add, connect, move, remove, save and open 
   const nodes = page.locator(".react-flow__node");
   const edges = page.locator(".react-flow__edge");
   const node = (title: string) => nodes.filter({ hasText: title });
+  const search = async (name: string) => {
+    await palette.getByRole("searchbox").fill(name);
+    await palette.getByRole("button", { name, exact: true }).click();
+    await palette.getByRole("searchbox").fill("");
+  };
   const output = (title: string) => page.getByLabel(t("pipeline.outputHandle", { node: title }));
   const input = (title: string) =>
     page.getByLabel(t("pipeline.inputHandle", { port: t("pipeline.port_input"), node: title }));
 
+  // the workspace panel is out of the way here, and opens on demand
+  const workspace = page.getByRole("complementary", { name: t("workspace.label") });
+  await expect(workspace.getByRole("list", { name: t("workspace.datasets") })).toBeHidden();
+  await workspace.getByRole("button", { name: t("workspace.show") }).click();
+  await expect(workspace.getByRole("list", { name: t("workspace.datasets") })).toBeVisible();
+  await workspace.getByRole("button", { name: t("workspace.hide") }).click();
+
+  // each family of nodes is a menu over the canvas, which explains itself
+  await palette.getByRole("button", { name: t("pipeline.groupTransform"), exact: true }).hover();
+  await expect(page.getByRole("tooltip")).toContainText(t("pipeline.helpTransform"));
+  await expectAccessible(page, "the help of a menu of nodes");
+  await palette.getByRole("button", { name: t("pipeline.groupTransform"), exact: true }).click();
+  await expect(palette.getByRole("group", { name: t("pipeline.groupTransform") })).toBeVisible();
+  await expectAccessible(page, "an open menu of nodes");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${test.info().project.name}-menu.png` });
+  await page.keyboard.press("Escape");
+
   // the dataset with the keyboard, the step under it with a click, the output dragged to its place
-  await palette.getByRole("button", { name: "ventas", exact: true }).focus();
+  await palette.getByRole("button", { name: t("pipeline.groupSources"), exact: true }).focus();
+  await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await expect(nodes).toHaveCount(1);
-  await palette.getByRole("searchbox").fill(unique);
-  await palette.getByRole("button", { name: unique, exact: true }).click();
-  await palette.getByRole("searchbox").fill("");
+  await search(unique);
   await expect(nodes).toHaveCount(2);
   const box = (await canvas.boundingBox())!;
-  await palette.getByRole("button", { name: t("pipeline.outputNode"), exact: true })
+  await palette.getByRole("button", { name: t("pipeline.groupOutput"), exact: true }).click();
+  await palette.getByRole("group", { name: t("pipeline.groupOutput") }).getByRole("button", { name: t("pipeline.outputNode") })
     .dragTo(canvas, { targetPosition: { x: box.width / 2, y: box.height - 90 } });
   await expect(nodes).toHaveCount(3);
   await page.getByRole("button", { name: t("pipeline.fit") }).click();
@@ -118,4 +140,56 @@ test("a workflow drawn on the canvas: add, connect, move, remove, save and open 
   await expect(panel.getByRole("heading", { name: "result" })).toBeVisible();
   await page.keyboard.press("Delete");
   await expect(nodes).toHaveCount(1);
+});
+
+test("the menus of nodes hang under their buttons and fit a narrow window", async ({ page, t, api, server }) => {
+  await newProject(page, api, server, `Menús ${test.info().project.name}`);
+  await importFile(page, t, "ventas.csv");
+  await openModule(page, t, "pipelineBuilder");
+  await page.getByRole("button", { name: t("pipeline.new"), exact: true }).click();
+  const create = page.getByRole("dialog", { name: t("pipeline.newTitle") });
+  await create.getByRole("textbox", { name: t("pipeline.name") }).fill("Estrecho");
+  await create.getByRole("button", { name: t("pipeline.create") }).click();
+
+  const palette = page.getByRole("region", { name: t("pipeline.palette") });
+  const families = ["Sources", "Transform", "Combine", "Output", "Document"].map((name) => t(`pipeline.group${name}`));
+  const fits = async (family: string) => {
+    const trigger = palette.getByRole("button", { name: family, exact: true });
+    const from = (await trigger.boundingBox())!; // before: an item of the menu may have the same name
+    await trigger.click();
+    const panel = palette.getByRole("group", { name: family });
+    const [box, bar, width] = [
+      (await panel.boundingBox())!, (await palette.boundingBox())!,
+      page.viewportSize()!.width,
+    ];
+    // under its button, or as far left as it takes to stay inside
+    const expected = Math.min(from.x, bar.x + bar.width - box.width);
+    expect(Math.abs(box.x - expected), family).toBeLessThanOrEqual(2);
+    expect(box.x + box.width, family).toBeLessThanOrEqual(width);
+    await page.keyboard.press("Escape");
+  };
+  for (const family of families) await fits(family);
+
+  // the narrowest window the app takes, with the workspace panel as wide as it goes and the node panel open
+  await page.setViewportSize({ width: 1024, height: 1000 }); // tall: the interface stays at 100 %
+  await palette.getByRole("button", { name: families[3], exact: true }).click();
+  await palette.getByRole("group", { name: families[3] }).getByRole("button", { name: t("pipeline.outputNode") }).click();
+  await expect(page.getByRole("region", { name: t("pipeline.panel") })).toBeVisible();
+  await page.getByRole("button", { name: t("workspace.show") }).click();
+  const edge = page.getByRole("separator", { name: t("workspace.resize") });
+  await edge.focus();
+  await page.keyboard.press("End");
+  for (const family of families) {
+    const trigger = palette.getByRole("button", { name: family, exact: true });
+    await expect(trigger).toBeInViewport({ ratio: 1 });
+    expect((await trigger.boundingBox())!.width, family).toBeLessThan(64); // no room for names: icons
+    await fits(family);
+  }
+  await page.mouse.move(0, 0); // off the button just used, so that reaching it again opens its help
+  await palette.getByRole("button", { name: families[4], exact: true }).hover(); // the help gives its name
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toContainText(families[4]);
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${test.info().project.name}-narrow.png` });
+  await expectAccessible(page, "menus of nodes in a narrow window");
 });

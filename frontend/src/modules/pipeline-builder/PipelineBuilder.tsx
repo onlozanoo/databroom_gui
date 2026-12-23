@@ -378,20 +378,22 @@ function Builder({ project }: { project: ProjectState }) {
         <p role="status" className={styles.message}>{t("common.loading")}</p>
       ) : (
         <div className={styles.body}>
-          <Palette catalog={catalog.data} operations={operations.data ?? []} datasets={datasets} onAdd={(item) => add(item)} />
-          <Canvas
-            key={current.id}
-            ref={canvas}
-            document={document}
-            graph={graph}
-            catalog={catalog.data}
-            describe={describe}
-            selection={selection}
-            onSelection={setSelection}
-            onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
-            onConnect={(connection) => void connect(connection)}
-            onDropItem={(data, position) => add(JSON.parse(data) as PaletteItem, position)}
-          />
+          <div className={styles.stage}>
+            <Palette catalog={catalog.data} operations={operations.data ?? []} datasets={datasets} onAdd={(item) => add(item)} />
+            <Canvas
+              key={current.id}
+              ref={canvas}
+              document={document}
+              graph={graph}
+              catalog={catalog.data}
+              describe={describe}
+              selection={selection}
+              onSelection={setSelection}
+              onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
+              onConnect={(connection) => void connect(connection)}
+              onDropItem={(data, position) => add(JSON.parse(data) as PaletteItem, position)}
+            />
+          </div>
           <NodePanel
             document={document}
             graph={graph}

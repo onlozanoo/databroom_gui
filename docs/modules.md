@@ -17,6 +17,7 @@ A module is a folder `frontend/src/modules/<id>/`. Its `index.ts` exports a `Mod
 | `icon` | A `lucide-react` icon |
 | `Main` | The component of the central area |
 | `Context` | Optional: the module's own section at the bottom of the workspace panel (Data Cleaning: the dataset's steps; Code: the file its code reads, and how) |
+| `panelStartsCollapsed` | Optional: the module wants the width (Pipeline Builder). The workspace panel starts collapsed in it, with a button to open it; what the user chooses is remembered per module |
 
 `frontend/src/modules/registry.ts` lists the modules in order (`MODULES`) and names the default one
 (`DEFAULT_MODULE_ID`). Everything that lists modules reads it: the menu of the top bar, **Home → Modules** and the window that

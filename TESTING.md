@@ -314,6 +314,9 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
 - **Documentar un workflow** (`canvas.spec.ts`): grupo, comentario, nota y Markdown, redimensionar, arrastrar al
   grupo, moverlo, deshacer y rehacer, copiar y duplicar, colapsar, guardar y reabrir. En Vitest,
   `canvasDocument.test.ts` (grupos, notas y copiar/pegar sobre el documento) y `Documentation.test.tsx`.
+- **Menús de nodos y panel colapsado** (`workflow.spec.ts`): el panel del espacio de trabajo empieza colapsado en
+  Pipeline Builder, la ayuda de cada menú, los paneles bajo su botón y dentro de una ventana de 1024 px (solo iconos).
+  En Vitest, `Palette.test.tsx` y `SidePanelCollapse.test.tsx`.
 - **El espacio de trabajo** (`layout.spec.ts`, 5 recorridos): el tamaño de la interfaz en una pantalla de 1280×720 y su
   ajuste, el ancho del panel (ratón y teclado), el menú de módulos y los avisos del borde derecho, que se abren sin
   mover la tabla.

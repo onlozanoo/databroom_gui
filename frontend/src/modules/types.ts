@@ -17,4 +17,6 @@ export interface ModuleDefinition {
   Main: ComponentType;
   /** Optional contextual section of the shell side panel */
   Context?: ComponentType;
+  /** Wants the width: the workspace panel starts collapsed in it, and the user can open it */
+  panelStartsCollapsed?: boolean;
 }
