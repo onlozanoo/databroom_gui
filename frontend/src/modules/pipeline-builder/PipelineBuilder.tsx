@@ -111,6 +111,7 @@ function Builder({ project }: { project: ProjectState }) {
     const at = position ?? spot();
     edit((doc) => applyGraphEdit(doc, {
       type: "addGroup", id, label: t("pipeline.groupNumber", { number: groupsOf(doc).length + 1 }), members, position: at,
+      heights: canvas.current?.heights(),
     }));
     chosen(id);
   };

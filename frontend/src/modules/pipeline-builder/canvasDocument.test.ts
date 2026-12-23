@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../../api/workflows";
 import { copyItems, pasteItems } from "./clipboard";
-import { applyGraphEdit, commentOf, groupBox, groupOf, itemBoxes, positions, toFlow } from "./graphAdapter";
+import { applyGraphEdit, commentOf, groupBox, groupOf, itemBoxes, positions, SIZE, toFlow } from "./graphAdapter";
 
 const NO_GRAPH: WorkflowGraph = { issues: [], ports: {} };
 const CATALOG: WorkflowCatalog = { port_types: [], nodes: [] };
@@ -98,6 +98,12 @@ describe("editing groups and notes", () => {
     const folded = applyGraphEdit(document(), { type: "update", id: "g", change: { collapsed: true } });
     const after = applyGraphEdit(folded, { type: "move", positions: { o: { x: 0, y: 0 } } });
     expect(groupOf(after, "o")).toBeUndefined();
+  });
+
+  it("goes round a node as tall as it is drawn, when the canvas says so", () => {
+    const usual = applyGraphEdit(document(), { type: "addGroup", id: "h", label: "Out", members: ["f"] });
+    const tall = applyGraphEdit(document(), { type: "addGroup", id: "h", label: "Out", members: ["f"], heights: { f: 120 } });
+    expect(groups(tall)[1].size!.height - groups(usual)[1].size!.height).toBe(120 - SIZE.step.height);
   });
 
   it("groups what is chosen around it, taking it from any other group", () => {
