@@ -295,7 +295,9 @@ proyecto como fuentes, preview frente a completa, filas por nodo, resultados ant
 funciones no confiables y cancelación como tarea, y las columnas que llegan a un nodo (sin guardar ninguna
 ejecución, ni correr código no confiable). `tests/test_workflow_execution.py`: qué nodos quedan antiguos tras un
 cambio, el progreso de una ejecución, la vista previa nueva que cancela a la anterior, el perfil de un nodo y los
-límites de lo que se ejecuta sin pedirlo.
+límites de lo que se ejecuta sin pedirlo. `tests/test_workflow_history.py`: lo que sigue cuando un paso falla,
+guardar una ejecución hecha en parte, un archivo que falta o vuelve cambiado, y el registro de ejecuciones (aparte del
+proyecto, con límite, sin datos y sin detener nunca una ejecución).
 
 `tests/test_old_projects.py` abre los proyectos que guardó cada versión publicada (`tests/fixtures/projects/`). Al
 publicar una versión, añade su tag a `TAGS` en `tools/project_fixtures.py` y genera sus proyectos con un entorno
@@ -340,6 +342,9 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
 - **Ejecutar un workflow** (`execution.spec.ts`): vista previa al seleccionar, ejecución completa, las cuatro vistas
   del resultado, lo que queda antiguo tras un cambio, el modo reactivo y un paso que falla. En Vitest,
   `Execution.test.tsx` (los tres modos, respuestas que llegan tarde, cancelar, páginas y guardar resultados).
+- **Si un paso falla** (`error-policies.spec.ts`): detener todo, seguir con la otra rama y guardarla tras confirmarlo,
+  usar otro nodo en su lugar, un archivo que desaparece y vuelve mientras el nodo espera, y el historial. En Vitest,
+  `Failure.test.tsx`.
 - **El espacio de trabajo** (`layout.spec.ts`, 5 recorridos): el tamaño de la interfaz en una pantalla de 1280×720 y su
   ajuste, el ancho del panel (ratón y teclado), el menú de módulos y los avisos del borde derecho, que se abren sin
   mover la tabla.

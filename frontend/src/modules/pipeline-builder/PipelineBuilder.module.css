@@ -182,6 +182,28 @@
   color: var(--warn);
 }
 
+.failure {
+  min-width: 0;
+  margin: var(--space-3) 0;
+  padding: var(--space-3) 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.failure legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-2);
+}
+
+.failure legend + * {
+  clear: both;
+}
+
+.failure > p {
+  margin-bottom: var(--space-3);
+}
+
 .inputs {
   margin: 0;
   padding-left: var(--space-4);

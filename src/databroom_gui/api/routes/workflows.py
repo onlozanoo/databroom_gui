@@ -50,6 +50,7 @@ class OutputTarget(BaseModel):
 class PublishBody(BaseModel):
     targets: Dict[str, OutputTarget]
     overwrite: bool = False
+    allow_partial: bool = False  # also when other branches of the run failed
 
 
 class CheckBody(BaseModel):
@@ -204,8 +205,22 @@ def run_profile(workflow_id: str, run_id: str, request: Request, node: str = Que
 
 @router.post("/workflows/{workflow_id}/runs/{run_id}/publish")
 def publish(workflow_id: str, run_id: str, body: PublishBody, request: Request):
-    """Write outputs of a complete, current run to files."""
+    """Write outputs of a complete, current run to files. 409 ``run_partial``: some branches of it failed, and writing
+    the others has to be asked for."""
     session = _session(request)
     targets = {key: target.model_dump() for key, target in body.targets.items()}
     return as_task(request, "export", _name(request, workflow_id), None,
-                   lambda: session.publish_workflow_run(workflow_id, run_id, targets, body.overwrite))
+                   lambda: session.publish_workflow_run(workflow_id, run_id, targets, body.overwrite,
+                                                        body.allow_partial))
+
+
+@router.get("/workflows/{workflow_id}/history")
+def history(workflow_id: str, request: Request) -> List[Dict[str, Any]]:
+    """The record of the complete runs, the newest first: what ran, with what, how it went and what it wrote. It is
+    kept with the project and has nothing to do with undoing changes."""
+    return _session(request).workflow_history(workflow_id)
+
+
+@router.delete("/workflows/{workflow_id}/history")
+def forget_history(workflow_id: str, request: Request) -> List[Dict[str, Any]]:
+    return _session(request).forget_workflow_history(workflow_id)

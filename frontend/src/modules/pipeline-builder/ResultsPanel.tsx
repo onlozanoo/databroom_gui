@@ -15,13 +15,14 @@ import { formatSize } from "../../ui/format";
 import forms from "../../ui/forms.module.css";
 import { ProfileTables, SchemaTable } from "../../ui/ProfileTables";
 import {
-  bestRun, DEFAULT_RESULTS_HEIGHT, MAX_RESULTS_HEIGHT, MIN_RESULTS_HEIGHT, SAMPLE_SIZES, useResults, type Execution,
+  bestRun, DEFAULT_RESULTS_HEIGHT, MAX_RESULTS_HEIGHT, MIN_RESULTS_HEIGHT, SAMPLE_SIZES, stateOf, useResults, type Execution,
 } from "./execution";
 import { NodeStatus } from "./NodeStatus";
 import type { NodeText } from "./nodeText";
+import { RunHistory } from "./RunHistory";
 import styles from "./Results.module.css";
 
-const TABS = ["preview", "schema", "profile", "logs"] as const;
+const TABS = ["preview", "schema", "profile", "logs", "history"] as const;
 type Tab = (typeof TABS)[number];
 const PAGE = 100;
 
@@ -73,6 +74,9 @@ export function ResultsPanel(props: ResultsPanelProps) {
     if (tab === "logs") {
       return logged ? <Logs run={logged} document={document} describe={describe} onSelect={props.onSelect} />
         : <p className={styles.empty}>{t("pipeline.noRuns")}</p>;
+    }
+    if (tab === "history") {
+      return <RunHistory project={props.project} workflow={props.workflow} document={document} describe={describe} />;
     }
     if (!node) return <p className={styles.empty}>{t("pipeline.selectForResults")}</p>;
     if (!result || !run) {
@@ -206,7 +210,7 @@ function Badges({ result, run }: { result: NodeRun; run: WorkflowRun }) {
   const kind = run.mode === "full" ? "complete" : !result.sample ? "allRows" : result.approximate ? "approximate" : "sample";
   return (
     <span className={styles.badges}>
-      <NodeStatus info={{ state: result.stale ? "stale" : result.status as "success", run: result }} />
+      <NodeStatus info={{ state: stateOf(result), run: result }} />
       {result.status === "success" && (
         <span className={styles.badge} data-kind={kind} title={t(`pipeline.badgeHelp_${kind}`)}>
           {t(`pipeline.badge_${kind}`, { total: new Intl.NumberFormat(i18n.language).format(run.sample_rows) })}
@@ -333,6 +337,9 @@ function Logs({ run, document, describe, onSelect }: {
       name: named(item.node), from: t(`engine.${item.from}`), to: t(`engine.${item.to}`), count: item.rows,
       total: number.format(item.rows),
     })),
+    ...(node.failures.length > 0 && (node.status === "success" || node.failures.length > 1)
+      ? [t("pipeline.failedTimes", { count: node.failures.length, message: node.failures.at(-1)!.message })] : []),
+    ...(node.fallback ? [t("pipeline.usedInstead", { name: named(node.fallback.node) })] : []),
     ...(node.status === "success" ? [] : [reason(t, node) ?? t(`pipeline.why_${node.status}`)]),
   ];
   return (
@@ -363,7 +370,7 @@ function Logs({ run, document, describe, onSelect }: {
                     ? <button type="button" className={styles.link} onClick={() => onSelect(node.node_id)}>{named(node.node_id)}</button>
                     : named(node.node_id)}
                 </th>
-                <td><NodeStatus info={{ state: node.stale ? "stale" : node.status as "success", run: node }} /></td>
+                <td><NodeStatus info={{ state: stateOf(node), run: node }} /></td>
                 <td>{time(node.seconds)}</td>
                 <td>{node.engine ? t(`engine.${node.engine}`) : ""}</td>
                 <td>{notes(node).map((note, index) => <div key={index}>{note}</div>)}</td>

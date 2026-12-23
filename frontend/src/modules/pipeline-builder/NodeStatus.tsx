@@ -1,6 +1,6 @@
 /** What a node is at, with an icon and words: never only a color. */
 import {
-  Ban, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleSlash, Clock, History, LoaderCircle, type LucideIcon,
+  Ban, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleSlash, Clock, History, LoaderCircle, Replace, RotateCw, type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -9,7 +9,7 @@ import styles from "./Results.module.css";
 
 const ICONS: Record<NodeState, LucideIcon> = {
   unconfigured: CircleDashed, ready: CircleDot, stale: History, queued: Clock, running: LoaderCircle, success: CircleCheck,
-  failed: CircleAlert, blocked: Ban, cancelled: CircleSlash,
+  failed: CircleAlert, blocked: Ban, cancelled: CircleSlash, retrying: RotateCw, fallback: Replace,
 };
 
 export function NodeStatus({ info }: { info: NodeInfo }) {

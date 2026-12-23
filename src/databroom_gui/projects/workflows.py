@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from databroom_gui.projects import manifest as mf
+from databroom_gui.projects import run_history
 from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.services import core_adapter
 from databroom_gui.services.core_adapter import CoreOperationError
@@ -320,3 +321,4 @@ class WorkflowsMixin:
                 path.unlink(missing_ok=True)
             except OSError:
                 pass
+        run_history.forget_others(self.folder, [item["id"] for item in self.manifest["workflows"]])

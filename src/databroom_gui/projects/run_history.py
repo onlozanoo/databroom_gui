@@ -1,0 +1,99 @@
+"""The record of the runs of a project's workflows: what was run, with what, how it went and which files it wrote.
+
+One file per workflow, apart from the project and from its undo history::
+
+    <project>/.databroom/runs/<workflow id>.json
+    {"format": "databroom-runs", "version": 1, "runs": [{…}, …]}   # the newest first
+
+Only complete runs are here (also failed and cancelled ones), not previews. A record holds no data of the tables,
+only paths, counts and messages. It is written when a run ends, without saving the project, and losing it loses
+nothing else: a file that cannot be read or written never stops a run.
+
+:class:`RunHistoryMixin` is the part of ``ProjectSession`` that does it."""
+
+import json
+import os
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List
+
+from databroom_gui.projects.recovery import FOLDER
+
+FORMAT_NAME = "databroom-runs"
+FORMAT_VERSION = 1
+MAX_RUNS = 100  # of each workflow; the oldest go first
+
+
+def _file(folder: Path, workflow_id: str) -> Path:
+    return folder / FOLDER / "runs" / f"{workflow_id}.json"
+
+
+def read(folder: Path, workflow_id: str) -> List[Dict[str, Any]]:
+    try:
+        document = json.loads(_file(folder, workflow_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(document, dict) or document.get("format") != FORMAT_NAME or document.get("version") != 1:
+        return []
+    runs = document.get("runs")
+    return [run for run in runs if isinstance(run, dict) and isinstance(run.get("run_id"), str)
+            and isinstance(run.get("nodes"), list)] if isinstance(runs, list) else []
+
+
+def keep(folder: Path, workflow_id: str, record: Dict[str, Any]) -> None:
+    """Add a record, or put it in the place of the one of the same run."""
+    runs = read(folder, workflow_id)
+    known = next((index for index, run in enumerate(runs) if run["run_id"] == record["run_id"]), None)
+    if known is None:
+        runs.insert(0, record)
+    else:
+        runs[known] = record
+    target = _file(folder, workflow_id)
+    temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps({"format": FORMAT_NAME, "version": FORMAT_VERSION, "runs": runs[:MAX_RUNS]},
+                                        ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, target)
+    except OSError:
+        pass
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def forget(folder: Path, workflow_id: str) -> None:
+    try:
+        _file(folder, workflow_id).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def forget_others(folder: Path, workflow_ids: List[str]) -> None:
+    """Delete the records of the workflows that are no longer in the project."""
+    for path in (folder / FOLDER / "runs").glob("*.json"):
+        if path.stem not in workflow_ids:
+            forget(folder, path.stem)
+
+
+class RunHistoryMixin:
+    # ProjectSession provides _lock, folder and _workflow_entry
+
+    def _record_run(self, workflow_id: str, data: Dict[str, Any], **about: Any) -> None:
+        """Keep a run (``core_adapter.run_data``) in the record. The columns of each node are left out."""
+        nodes = [{key: value for key, value in node.items() if key != "columns"} for node in data["nodes"]]
+        keep(self.folder, workflow_id, {**data, "nodes": nodes, **about})
+
+    def workflow_history(self, workflow_id: str) -> List[Dict[str, Any]]:
+        """The complete runs of a workflow, the newest first."""
+        with self._lock:
+            self._workflow_entry(workflow_id)
+            return read(self.folder, workflow_id)
+
+    def forget_workflow_history(self, workflow_id: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            self._workflow_entry(workflow_id)
+            forget(self.folder, workflow_id)
+            return []

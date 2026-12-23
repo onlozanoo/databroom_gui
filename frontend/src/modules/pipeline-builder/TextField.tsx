@@ -6,11 +6,15 @@ import forms from "../../ui/forms.module.css";
  * A text of the workflow, kept when the field is left (or with Enter, for one line): typing is one change to undo, not
  * one a letter.
  */
-export function TextField({ label, value, onCommit, multiline = false }: {
+export function TextField({ label, value, onCommit, multiline = false, number, tidy = (text) => text }: {
   label: string;
   value: string;
   onCommit: (value: string) => void;
   multiline?: boolean;
+  /** It is a number, within these limits. */
+  number?: { min: number; max: number; step?: number | "any" };
+  /** What is kept of what was typed. */
+  tidy?: (text: string) => string;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
@@ -18,9 +22,11 @@ export function TextField({ label, value, onCommit, multiline = false }: {
   last.current = { draft, value, onCommit };
   const commit = () => {
     const now = last.current;
-    if (now.draft === now.value) return;
-    last.current = { ...now, value: now.draft };
-    now.onCommit(now.draft);
+    const kept = tidy(now.draft);
+    if (kept !== now.draft) setDraft(kept);
+    if (kept === now.value) return;
+    last.current = { ...now, draft: kept, value: kept };
+    now.onCommit(kept);
   };
   // the field can go without losing the focus first: another thing gets selected
   const leave = useRef(commit);
@@ -40,7 +46,7 @@ export function TextField({ label, value, onCommit, multiline = false }: {
   return (
     <label className={forms.field}>
       <span className={forms.label}>{label}</span>
-      {multiline ? <textarea rows={6} {...props} /> : <input {...props} />}
+      {multiline ? <textarea rows={6} {...props} /> : <input {...props} {...(number && { type: "number", ...number })} />}
     </label>
   );
 }

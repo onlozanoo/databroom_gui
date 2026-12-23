@@ -1,11 +1,12 @@
 /** Write the results of a complete run to files, and open one in Data Cleaning. */
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
 import { ApiError } from "../../api/client";
 import { EXPORT_FORMATS, useImportDataset, type ExportFormat } from "../../api/datasets";
-import { publishRun, type WorkflowRun } from "../../api/workflowRuns";
+import { publishRun, runsKey, type WorkflowRun } from "../../api/workflowRuns";
 import { errorText } from "../../i18n/errors";
 import { FolderBrowser } from "../../projects/FolderBrowser";
 import buttons from "../../ui/buttons.module.css";
@@ -20,9 +21,12 @@ interface Chosen {
   format: ExportFormat;
 }
 
-export function PublishDialog({ workflow, run, onClose }: { workflow: string; run: WorkflowRun; onClose: () => void }) {
+export function PublishDialog({ project, workflow, run, onClose }: {
+  project: string; workflow: string; run: WorkflowRun; onClose: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const client = useQueryClient();
   const { exportFolder, setExportFolder } = useWorkspaceDialogs();
   const number = new Intl.NumberFormat(i18n.language);
   // the run it was opened with: a newer one does not change what is written
@@ -35,6 +39,8 @@ export function PublishDialog({ workflow, run, onClose }: { workflow: string; ru
   const [folder, setFolder] = useState<string | null>(exportFolder);
   const [listed, setListed] = useState<string | null>(null);
   const [replace, setReplace] = useState(false);
+  const partial = shown.status === "partial";
+  const [accepted, setAccepted] = useState(false);
   const [written, setWritten] = useState<Record<string, string> | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
@@ -49,19 +55,20 @@ export function PublishDialog({ workflow, run, onClose }: { workflow: string; ru
     reset();
   };
   const chosen = Object.entries(outputs).filter(([, item]) => item.checked);
-  const ready = Boolean(listed) && chosen.length > 0 && chosen.every(([, item]) => item.name.trim());
+  const ready = Boolean(listed) && (!partial || accepted) && chosen.length > 0 && chosen.every(([, item]) => item.name.trim());
   const submit = async () => {
     if (!ready || pending) return;
     setPending(true);
     setError(null);
     try {
       const targets = Object.fromEntries(chosen.map(([id, { name, format }]) => [id, { folder: listed!, name: name.trim(), format }]));
-      setWritten((await publishRun(workflow, shown.run_id, targets, replace)).written);
+      setWritten((await publishRun(workflow, shown.run_id, targets, replace, partial)).written);
     } catch (failure) {
       if (failure instanceof ApiError && failure.code === "workflow_file_exists") setReplace(true);
       else setError(failure);
     } finally {
       setPending(false);
+      void client.invalidateQueries({ queryKey: runsKey(project, workflow) }); // the record of the run says what it wrote
     }
   };
   const open = async (id: string, path: string) => {
@@ -128,6 +135,15 @@ export function PublishDialog({ workflow, run, onClose }: { workflow: string; ru
         </>
       }
     >
+      {partial && (
+        <div className={styles.partial}>
+          <p>{t("pipeline.publishPartial")}</p>
+          <label className={styles.output}>
+            <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
+            <span>{t("pipeline.publishPartialAccept")}</span>
+          </label>
+        </div>
+      )}
       <ul className={styles.outputs}>
         {Object.entries(outputs).map(([id, item]) => {
           const name = shown.outputs[id];

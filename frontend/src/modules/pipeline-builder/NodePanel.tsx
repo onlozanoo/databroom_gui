@@ -12,9 +12,10 @@ import forms from "../../ui/forms.module.css";
 import { Breakable } from "./Breakable";
 import type { CanvasConnection, Selection } from "./Canvas";
 import { NodeEngineField } from "./Engines";
+import { FailureSettings } from "./Failure";
 import { InspectorResizer } from "./InspectorResizer";
 import { useInspector } from "./inspectorSize";
-import { annotationsOf, commentOf, groupsOf, notesOf, portsOf, siblings, type GraphEdit } from "./graphAdapter";
+import { annotationsOf, commentOf, FALLBACK, groupsOf, notesOf, portsOf, siblings, type GraphEdit } from "./graphAdapter";
 import { Comment, GroupChoice, GroupSettings, NoteSettings } from "./ItemPanel";
 import { parametersOf } from "./nodeForm";
 import { issueText, kindText, portText, type NodeText } from "./nodeText";
@@ -156,6 +157,23 @@ function Node({
     <option key={`${item.node} ${item.port}`} value={`${item.node} ${item.port}`}>{titleOf(item.node)}</option>
   ));
 
+  const single = (port: string, label: string) => {
+    const current = siblings(document, { node: node.id, port })[0];
+    return (
+      <label key={port} className={forms.field}>
+        <span className={forms.label}>{label}</span>
+        <select
+          className={forms.input}
+          value={current ? `${current.from.node} ${current.from.port}` : ""}
+          onChange={(event) => connect(event.target.value, port, current?.id)}
+        >
+          <option value="">{t("pipeline.notConnected")}</option>
+          {options}
+        </select>
+      </label>
+    );
+  };
+
   return (
     <>
       <p className={forms.hint}>{kindText(t, node.kind)}</p>
@@ -196,28 +214,13 @@ function Node({
           onCommit={(name) => onEdit({ type: "config", node: node.id, config: { ...node.config, name } })}
         />
       )}
-      {ports.inputs.map((port) => {
-        const connected = siblings(document, { node: node.id, port: port.name });
+      {ports.inputs.filter((port) => port.name !== FALLBACK).map((port) => {
         // the usual single input needs no name
         const label = port.name === "input" ? t("pipeline.input")
           : port.name === "inputs" ? t("pipeline.inputs")
           : t("pipeline.inputFrom", { port: portText(t, port.name) });
-        if (!port.variadic) {
-          const current = connected[0];
-          return (
-            <label key={port.name} className={forms.field}>
-              <span className={forms.label}>{label}</span>
-              <select
-                className={forms.input}
-                value={current ? `${current.from.node} ${current.from.port}` : ""}
-                onChange={(event) => connect(event.target.value, port.name, current?.id)}
-              >
-                <option value="">{t("pipeline.notConnected")}</option>
-                {options}
-              </select>
-            </label>
-          );
-        }
+        if (!port.variadic) return single(port.name, label);
+        const connected = siblings(document, { node: node.id, port: port.name });
         return (
           <div key={port.name} className={forms.field}>
             <span className={forms.label}>{label}</span>
@@ -285,6 +288,14 @@ function Node({
           reaching={reaching}
           titleOf={titleOf}
           onChange={(config) => onEdit({ type: "config", node: node.id, config })}
+        />
+      )}
+      {node.kind !== "output" && (
+        <FailureSettings
+          node={node}
+          inputs={ports.inputs.filter((port) => port.name !== FALLBACK).length}
+          onChange={(change) => onEdit({ type: "onError", node: node.id, change })}
+          alternative={single(FALLBACK, t("pipeline.fallbackFrom"))}
         />
       )}
       {node.kind === "subpipeline" && <StepList node={node} operations={operations} />}

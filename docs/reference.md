@@ -112,10 +112,21 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   `GET .../progress` gives, while there is a run, `full` and `preview` with the status of each node. `GET
   .../runs/{run_id}/rows?node=&offset=&limit=` gives the rows of a node, `GET .../runs/{run_id}/profile?node=&top=` its
   schema and statistics, and `POST .../runs/{run_id}/publish` `{targets: {output: {folder, name, format}}, overwrite}`
-  writes current outputs of a successful full run (an old one of another branch does not stop them), never over a source, snapshot, workflow or manifest of the project.
+  writes current outputs of a successful full run, or with `allow_partial: true` those a `partial` one did finish (409
+  `run_partial` without it) (an old one of another branch does not stop them), never over a source, snapshot, workflow or manifest of the project.
   Results live in memory until the project is closed. An exported workflow carries, in each of those sources,
   `config.definition` (file, history and the files the history reads, with their paths on this computer), so
   `databroom workflow run` gives the same data without the project.
+- **When a node fails:** what Core does is in its `docs/workflows.md`, *When a node fails* (`execution.error_policy` and
+  `on_error` of a node). A node of a run lists its `failures` and the `fallback` used, and its progress is `retrying` while it
+  waits. A dataset whose file is not there refuses the run (409 `source_missing`), unless the workflow says what to do
+  then: its node fails, with that code. A source that was tried again is current when the file it read is still the one
+  there.
+- **Record of the runs:** `GET /api/workflows/{id}/history` gives the last 100 complete runs, the newest first, also the
+  failed and cancelled ones and those of other sessions: what ran and when (`automatic`: by itself), each node, the files
+  read (`sources`: path, size, date) and written (`artifacts`). `DELETE` forgets them. It is not part of the workflow or
+  of its undo, and is written when a run ends, not when the project is saved
+  ([where](project-format.md#workflows)).
 - Recent projects live in the user config dir (`%APPDATA%\databroom\recent.json`, `~/Library/Application
   Support/databroom`, `~/.config/databroom`), never inside a project.
 
@@ -539,22 +550,29 @@ when the project is saved. Nothing is run from here yet.
   change; *Reactive*, which also runs everything after 1.2 s without changes, computing only what is affected. What
   starts by itself is cancelled after 20 s (preview) or 60 s (complete), is not run when its files are too large, and
   is not tried again until something changes. Nothing is previewed by itself while the results are hidden.
-- **State of each node**, in words and with an icon: not configured, ready, waiting, running, done (with its rows),
-  failed, blocked, cancelled, or old when it, or something before it, changed since it ran.
+- **If a step fails:** the same menu sets whether everything stops (by default) or the other branches go on. In the panel
+  of a node, **If it fails** says what is used in place of its result (nothing, its input unchanged, or the result of another
+  node, connected with a dashed line) and how many times it is tried again, with a wait before each: only after an error
+  that may go away, such as a missing or busy file. Your own code is tried again only if you confirm that it can run
+  more than once.
+- **State of each node**, in words and with an icon: not configured, ready, waiting, running, waiting to try again, done
+  (with its rows), failed, failed with an alternative used, blocked, cancelled, or old when it, or something before it, changed since it ran.
 - **Results,** under the canvas: the rows of the selected node by pages of 100, its schema, its profile and what each
   node of the run did (time, engine, conversions, what came from memory, why it failed). It always says whether the rows
   are of all the data, of a sample or approximate. A complete, current result is shown before a preview, and when there
   are both a list changes between them. The height, whether it is open and the size of the sample are remembered on this
   computer.
-- **Save results…** writes the current outputs of a complete run to files (CSV, Excel, JSON or Parquet) in a folder,
+- **History** lists the complete runs of the workflow, kept with the project: when, what ran, how it ended, the files
+  read and written and what failed. It holds no data of the tables, and can be deleted.
+- **Save results…** writes the current outputs of a complete run (those of the branches that finished, once you confirm
+  it, when others failed) to files (CSV, Excel, JSON or Parquet) in a folder,
   and can then open one in Data Cleaning as a new dataset.
 - **Problems:** the toolbar says how many the graph has; each one of the list selects its node.
 - A change the project refuses (it changed meanwhile, no answer) stays on screen with **Try again** and **Discard**.
 
-**What it does not do yet:** a failed node always stops the run (no retries or alternative paths); there are no
-conditions, loops or workflow parameters in the interface; a workflow cannot be turned into a script, only run with Core;
-a source is a dataset as it is now, not one of its earlier states; one complete run and one preview are kept for each
-workflow, in memory, until the project is closed.
+**What it does not do yet:** there are no conditions, loops or workflow parameters in the interface; a workflow cannot be turned into a script, only run with Core;
+a source is a dataset as it is now, not one of its earlier states; the results of one complete run and one preview are kept
+for each workflow, in memory, until the project is closed.
 
 **Versions:** it needs Databroom Core 1.0.2, which pip installs with this app. With an older one the module says so and
 the rest of the app works.
