@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from databroom_gui.api.routes.datasets import MAX_WINDOW_ROWS
 from databroom_gui.api.routes.tasks import as_task
 from databroom_gui.projects.session import ProjectSession
-from databroom_gui.projects.workflows import inspect
+from databroom_gui.projects.workflows import collapsed, inspect
 from databroom_gui.services import core_adapter
 
 router = APIRouter()
@@ -52,6 +52,17 @@ class CheckBody(BaseModel):
     document: Dict[str, Any]
 
 
+class SubpipelineBody(BaseModel):
+    pipeline: Optional[str] = None  # one of the project's, or
+    dataset: Optional[str] = None   # the history of one of its datasets
+
+
+class CollapseBody(BaseModel):
+    document: Dict[str, Any]
+    nodes: List[str]
+    label: Optional[str] = None
+
+
 class ImportBody(BaseModel):
     path: str
 
@@ -78,6 +89,18 @@ def catalog() -> Dict[str, Any]:
 def check(body: CheckBody) -> Dict[str, Any]:
     """The problems and ports of a document that is being edited, without saving it: ``issues`` and ``ports``."""
     return inspect(body.document)
+
+
+@router.post("/workflows/collapse")
+def collapse(body: CollapseBody) -> Dict[str, Any]:
+    """``document`` with the chain of ``nodes`` as one subpipeline node (``node_id``). Nothing is saved or run."""
+    return collapsed(body.document, body.nodes, body.label)
+
+
+@router.post("/workflows/subpipelines")
+def subpipeline(body: SubpipelineBody, request: Request) -> Dict[str, Any]:
+    """What a subpipeline node made from a saved pipeline or a dataset's history is configured with."""
+    return _session(request).workflow_subpipeline(body.pipeline, body.dataset)
 
 
 @router.get("/workflows")

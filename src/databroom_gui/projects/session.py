@@ -21,6 +21,7 @@ from databroom_gui.projects import trust
 from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.operations import OperationsMixin, project_error, untrusted
 from databroom_gui.projects.pickles import OpenedPickle
+from databroom_gui.projects.subpipelines import SubpipelinesMixin
 from databroom_gui.projects.workflow_runs import WorkflowRunsMixin
 from databroom_gui.projects.workflows import WorkflowsMixin, saved_paths
 from databroom_gui.services import core_adapter, function_runner, script_runner
@@ -49,7 +50,7 @@ def _prepare_target(parent: str, name: str) -> Path:
     return target
 
 
-class ProjectSession(OperationsMixin, WorkflowRunsMixin, WorkflowsMixin):
+class ProjectSession(OperationsMixin, SubpipelinesMixin, WorkflowRunsMixin, WorkflowsMixin):
     def __init__(self) -> None:
         self._lock = threading.RLock()
         # One dataset is processed whole at a time (memory). Taken before _lock, never while holding it

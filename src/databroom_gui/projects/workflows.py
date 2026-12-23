@@ -42,6 +42,13 @@ def inspect(document: Dict[str, Any]) -> Dict[str, Any]:
         raise _error(exc) from exc
 
 
+def collapsed(document: Dict[str, Any], nodes: List[str], label: Optional[str]) -> Dict[str, Any]:
+    try:
+        return core_adapter.collapse_workflow(document, nodes, label)
+    except CoreOperationError as exc:
+        raise _error(exc) from exc
+
+
 def _without_viewport(document: Dict[str, Any]) -> Dict[str, Any]:
     presentation = document.get("presentation", {})
     return {**document, "presentation": {key: value for key, value in presentation.items() if key != "viewport"}}
