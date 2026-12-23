@@ -107,8 +107,10 @@ class CoreOperationError(Exception):
 # ---------------------------------------------------------------------------
 
 def _workflow(call: Callable[[Any], Any]) -> Any:
-    from databroom import workflow
-
+    try:
+        from databroom import workflow
+    except ImportError as exc:  # pip installs one that has them; the rest of the app works without
+        raise CoreOperationError("workflows_unavailable", "Workflows need Databroom Core 1.0.2 or later") from exc
     try:
         return call(workflow)
     except workflow.WorkflowError as exc:
@@ -139,9 +141,7 @@ def write_workflow(document: Dict[str, Any], path: str) -> None:
 def workflow_catalog() -> Dict[str, Any]:
     """The port types and node kinds of a workflow. An operation's parameters and texts are in
     :func:`list_operations`; here are only its ports, engines and translations."""
-    from databroom import workflow
-
-    return {"port_types": workflow.port_types(), "nodes": workflow.describe_nodes()}
+    return _workflow(lambda core: {"port_types": core.port_types(), "nodes": core.describe_nodes()})
 
 
 def _node_steps(node: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -514,9 +514,7 @@ def workflow_engines(document: Dict[str, Any], default: Optional[str],
 
 def working_engine(engine: str, inputs: List[str]) -> str:
     """The engine a node works in, from the one set for it and those of its inputs, in order."""
-    from databroom import workflow
-
-    return workflow.working_engine(engine, inputs)
+    return _workflow(lambda core: core.working_engine(engine, inputs))
 
 
 def workflow_digest(document: Dict[str, Any]) -> str:
@@ -535,9 +533,7 @@ def workflow_descendants(document: Dict[str, Any], nodes) -> List[str]:
 
 def workflow_cache():
     """Core's results kept between the runs of a project, up to its default size."""
-    from databroom import workflow
-
-    return workflow.MemoryCache()
+    return _workflow(lambda core: core.MemoryCache())
 
 
 @_runs_steps

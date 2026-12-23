@@ -1,6 +1,7 @@
 """What the interface needs to run a workflow as it is edited: which results are old, how a run goes, previews that take
 the place of the one before, and limits to what runs without being asked for."""
 
+import sys
 import threading
 import time
 
@@ -148,3 +149,47 @@ def test_a_failed_change_leaves_the_last_results_marked_old(api, totals):  # noq
     changed = put(api, current, document)
     result = by_node(ok(run(api, changed)))
     assert (result["joined"]["status"], result["by_segment"]["status"]) == ("failed", "blocked")
+
+
+def test_cancelling_leaves_what_was_there(api, two_branches, out_dir, monkeypatch):  # noqa: F811
+    """The files already written, the results of the run before and the workflow itself."""
+    result = ok(run(api, two_branches))
+    ok(publish(api, two_branches, result, out_dir))
+    written, before = (out_dir / "totals.csv").read_bytes(), get(api, two_branches["id"])
+    monkeypatch.setattr("databroom_gui.services.tasks.QUICK_SECONDS", 0.05)
+    ok(api.patch("/api/project", json={"engine": "polars"}))  # so that there is something to compute
+    entered, release = held(monkeypatch)
+    task = run(api, two_branches, headers=TASK).json()["task"]["id"]
+    assert entered.wait(20)
+    ok(api.post(f"/api/tasks/{task}/cancel"))
+    release.set()
+    deadline = time.monotonic() + 20
+    while ok(api.get(f"/api/tasks/{task}"))["status"] in ("running", "cancelling") and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert ok(api.get(f"/api/tasks/{task}"))["status"] == "cancelled"
+    assert [item["run_id"] for item in runs(api, two_branches)] == [result["run_id"]]
+    assert (out_dir / "totals.csv").read_bytes() == written
+    assert get(api, two_branches["id"])["document"] == before["document"]
+
+
+def test_drawing_makes_nothing_old(api, two_branches):  # noqa: F811
+    ok(run(api, two_branches))
+    document = two_branches["document"]
+    document["presentation"] = {
+        "positions": {"s_loans": {"x": 5, "y": 5}}, "groups": [{"id": "g", "label": "Join", "nodes": ["joined"]}],
+        "annotations": [{"id": "a", "type": "note", "text": "Read me", "position": {"x": 0, "y": 0}}]}
+    drawn = put(api, two_branches, document)
+    assert old(api, drawn) == set()
+    assert all(item["cached"] or item["node_id"] in ("out", "everyone") for item in ok(run(api, drawn))["nodes"])
+
+
+def test_with_a_core_without_workflows_the_rest_works(api, datasets, monkeypatch):  # noqa: F811
+    """pip never installs one, but it can be left behind: Pipeline Builder says what is missing."""
+    import databroom
+    monkeypatch.delattr(databroom, "workflow", raising=False)
+    monkeypatch.setitem(sys.modules, "databroom.workflow", None)
+    for answer in (api.get("/api/workflow-catalog"), api.post("/api/workflows", json={"name": "New"})):
+        assert failed(answer)[1] == "workflows_unavailable"
+    ok(api.post(f"/api/datasets/{datasets['clients']}/steps", json={"function": "drop_duplicates", "kwargs": {}}))
+    ok(api.post("/api/project/save", json={}))
+    assert ok(api.get(f"/api/datasets/{datasets['clients']}/rows", params={"limit": 5}))["total_rows"] == 2

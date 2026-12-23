@@ -6,8 +6,8 @@ from pydantic import BaseModel, Field
 from databroom_gui.api.routes.datasets import MAX_WINDOW_ROWS
 from databroom_gui.api.routes.tasks import as_task
 from databroom_gui.projects.session import ProjectSession
+from databroom_gui.projects.workflows import catalog as node_catalog
 from databroom_gui.projects.workflows import collapsed, inspect
-from databroom_gui.services import core_adapter
 
 router = APIRouter()
 
@@ -86,7 +86,7 @@ def _name(request: Request, workflow_id: str) -> str:
 @router.get("/workflow-catalog")
 def catalog() -> Dict[str, Any]:
     """The port types and node kinds, with the ports of every operation (its parameters: /api/operations)."""
-    return core_adapter.workflow_catalog()
+    return node_catalog()
 
 
 @router.post("/workflows/check")

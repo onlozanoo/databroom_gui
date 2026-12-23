@@ -179,6 +179,7 @@ const en: Messages = {
     permission_denied: "You do not have permission to read this folder.",
     recovery_pending: "The project has unsaved changes from before Databroom closed.",
     recovery_missing: "There are no unsaved changes to recover any more.",
+    workflows_unavailable: "Pipeline Builder needs Databroom Core 1.0.2 or later: update it with pip install --upgrade databroom.",
     workflow_not_found: "The workflow is no longer in the project.",
     workflow_id_changed: "The id of a workflow cannot change.",
     revision_conflict: "The workflow changed since it was opened. Open it again.",
