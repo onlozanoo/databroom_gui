@@ -25,6 +25,7 @@ export function Palette({ families, onAdd }: PaletteProps) {
   const [dragging, setDragging] = useState(false);
   const bar = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const tipBox = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
   const triggers = useRef<Partial<Record<Family["id"], HTMLButtonElement | null>>>({});
   const quiet = useRef(false); // the focus given back to a button does not open its help
@@ -76,6 +77,14 @@ export function Palette({ families, onAdd }: PaletteProps) {
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, [shown, wanted]);
+
+  // the help too: it hangs under its button, moved left when it would not fit
+  useLayoutEffect(() => {
+    const node = tipBox.current;
+    const family = node?.parentElement;
+    if (!node || !family || !bar.current) return;
+    node.style.left = `${Math.min(0, Math.max(-family.offsetLeft, bar.current.clientWidth - family.offsetLeft - node.offsetWidth))}px`;
+  }, [tip, shown]);
 
   useLayoutEffect(() => {
     if (open) panel.current?.querySelector("button")?.focus();
@@ -160,7 +169,7 @@ export function Palette({ families, onAdd }: PaletteProps) {
             <ChevronDown size={12} aria-hidden="true" />
           </button>
           {tip === key && !shown && (
-            <div className={styles.tip}>
+            <div ref={tipBox} className={styles.tip}>
               <div id={`${id}-tip`} role="tooltip">
                 <strong>{title}</strong>
                 <span>{help}</span>

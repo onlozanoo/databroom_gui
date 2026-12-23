@@ -475,6 +475,7 @@ when the project is saved. Nothing is run from here yet.
   under the selected node if there is one, or drag it to a place. Each menu explains itself under the pointer or the
   keyboard focus, and in its panel. Escape, a click outside or adding a node closes it. **Search nodes** looks in all of
   them. When the canvas is narrow the buttons keep only their icon.
+  The menus stay where they are when the selection panel opens: they go over it and the canvas.
 - **Context menu:** right click (or a long press) on the empty canvas, or on the frame of a group, offers the same
   families and puts the node where the menu was opened; on a group, inside it. On a node, a connection or their fields
   the browser's own menu shows. With the keyboard, use the menus at the top.

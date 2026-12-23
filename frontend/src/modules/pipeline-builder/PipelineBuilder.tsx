@@ -519,9 +519,9 @@ function Builder({ project }: { project: ProjectState }) {
       ) : loading || !document || !graph || !catalog.data ? (
         <p role="status" className={styles.message}>{t("common.loading")}</p>
       ) : (
-        <div className={styles.body}>
-          <div className={styles.stage}>
-            <Palette families={families} onAdd={(item) => add(item)} />
+        <div className={styles.stage}>
+          <Palette families={families} onAdd={(item) => add(item)} />
+          <div className={styles.body}>
             <Canvas
               key={current.id}
               ref={canvas}
@@ -539,24 +539,24 @@ function Builder({ project }: { project: ProjectState }) {
               families={families}
               onAddItem={add}
             />
+            <NodePanel
+              form={form}
+              document={document}
+              graph={graph}
+              catalog={catalog.data}
+              operations={operations.data ?? []}
+              selection={selection}
+              datasets={datasets}
+              describe={describe}
+              onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
+              onConnect={(connection, replaces) => void connect(connection, replaces)}
+              onRemove={remove}
+              onGroup={() => group()}
+              onCollapse={() => void collapse()}
+              onCopy={() => void copy()}
+              onDuplicate={duplicate}
+            />
           </div>
-          <NodePanel
-            form={form}
-            document={document}
-            graph={graph}
-            catalog={catalog.data}
-            operations={operations.data ?? []}
-            selection={selection}
-            datasets={datasets}
-            describe={describe}
-            onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
-            onConnect={(connection, replaces) => void connect(connection, replaces)}
-            onRemove={remove}
-            onGroup={() => group()}
-            onCollapse={() => void collapse()}
-            onCopy={() => void copy()}
-            onDuplicate={duplicate}
-          />
         </div>
       )}
       {dialogs}

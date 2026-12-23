@@ -62,11 +62,6 @@
   box-shadow: 0 8px 24px rgb(15 23 42 / 0.16);
 }
 
-.family:nth-last-child(-n + 3) .tip {
-  left: auto;
-  right: 0;
-}
-
 .search {
   flex: 1;
   min-width: 8rem;
