@@ -20,7 +20,8 @@ import {
 import type { CellValue, ColumnInfo, DatasetPreview } from "../../api/types";
 import { errorText } from "../../i18n/errors";
 import { useScale } from "../../theme/scale";
-import { dtypeCategory, editText, equalsCondition, invalidReason } from "./cellText";
+import { editText } from "../../ui/cellText";
+import { dtypeCategory, equalsCondition, invalidReason } from "./cellText";
 import styles from "./DataTable.module.css";
 import {
   chooseRows,

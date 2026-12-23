@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "./a11y";
 import { expect, newProject, test, type Api } from "./fixtures";
-import { dataFile, openModule } from "./steps";
+import { dataFile, hideResults, openModule } from "./steps";
 
 interface Node {
   id: string;
@@ -64,6 +64,7 @@ test("steps used again: pipelines, histories, a validation and a group as nodes"
   expect(before.status).toBe("success");
 
   await page.goto("/m/pipeline-builder");
+  await hideResults(page, t);
   const bar = page.getByRole("region", { name: t("pipeline.palette") });
   const panel = page.getByRole("region", { name: t("pipeline.panel") });
   const insert = async (family: string, entry: string) => {

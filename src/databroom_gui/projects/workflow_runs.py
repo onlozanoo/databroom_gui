@@ -2,8 +2,8 @@
 
 A source node names a dataset of the project (by id or name) and gets its source file with its current history, or
 without it (``config.state: "original"``). Core runs the graph, outside the project's lock. The last full run and the
-last preview of each workflow are kept while the project is open; a run is *stale* once what made it changed, and only
-a current, complete one is written to files.
+last preview of each workflow are kept while the project is open. A node of a run is *stale* once what made its result
+changed (itself, something before it, a dataset or a file), and only current, complete results are written to files.
 
 :class:`WorkflowRunsMixin` is the part of ``ProjectSession`` that does it."""
 
@@ -12,12 +12,17 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from databroom_gui.projects.errors import ProjectError, check_name
+from databroom_gui.projects.manifest import now_iso
 from databroom_gui.projects.workflows import _error, revision
 from databroom_gui.services import core_adapter, function_runner
 from databroom_gui.services.core_adapter import CoreOperationError
 
 
 INPUT_SAMPLE_ROWS = 1000  # enough to tell the columns that reach a node
+# What is not run without being asked for: a complete run of larger files, and a preview of larger ones of the types
+# that are read whole to give their first rows
+AUTOMATIC_FULL_BYTES = 200_000_000
+AUTOMATIC_PREVIEW_BYTES = 50_000_000
 
 
 def _problem(code: str, message: str, node_id: Optional[str] = None) -> Dict[str, Optional[str]]:
@@ -34,12 +39,14 @@ def _stamp(path: str) -> Optional[List[int]]:
 
 class WorkflowRunsMixin:
     # ProjectSession provides _lock, _require, folder, _session_id, _full_inputs, _full_key, _protected_files,
-    # _workflow_entry, _workflow_document, _runs (workflow id -> {mode: run}) and _workflow_cache
+    # _workflow_entry, _workflow_document, _runs (workflow id -> {mode: run}), _workflow_cache and
+    # _progress ((workflow id, mode) -> {node id: status})
 
     def forget_runs(self) -> None:
         """Drop the results of every run."""
         self._runs = {}
         self._workflow_cache = None
+        self._progress = {}
 
     def _dataset_of(self, name: str) -> Optional[Dict[str, Any]]:
         datasets = self._require()["datasets"]
@@ -89,7 +96,7 @@ class WorkflowRunsMixin:
             steps = [] if config.get("state") == "original" else dataset["steps"]
             full = self._full_inputs(dataset, steps)
             inputs[node["id"]] = self._definition(full, dataset)
-            states[node["id"]] = self._full_key(full)
+            states[node["id"]] = self._full_key(dict(full, engine=dataset.get("engine")))
         return inputs, states
 
     def _project_engine(self) -> Optional[str]:
@@ -114,9 +121,11 @@ class WorkflowRunsMixin:
                 for node_id, item in found.items()}
 
     def run_workflow(self, workflow_id: str, base: str, scope: str = "all", targets: Sequence[str] = (),
-                     mode: str = "full", sample_rows: int = 1000, engine: Optional[str] = None) -> Dict[str, Any]:
+                     mode: str = "full", sample_rows: int = 1000, engine: Optional[str] = None,
+                     automatic: bool = False) -> Dict[str, Any]:
         """Run a workflow as it is (``base``: the revision the interface shows). ``engine``: the general one, used
-        when neither the workflow nor the project sets one."""
+        when neither the workflow nor the project sets one. ``automatic``: nobody asked for it, so it is refused when
+        it would read too much (``automatic_limit``)."""
         with self._lock:
             document = self._workflow_document(self._workflow_entry(workflow_id))
             if base != revision(document):
@@ -126,23 +135,35 @@ class WorkflowRunsMixin:
             except CoreOperationError as exc:
                 raise _error(exc) from exc
             inputs, states = self._workflow_inputs(document, planned)
+            if automatic:
+                self._check_automatic(inputs, mode)
+            engines = self.workflow_engines(document)
             if self._workflow_cache is None:
                 self._workflow_cache = core_adapter.workflow_cache()
             cache, session, folder = self._workflow_cache, self._session_id, self.folder
             project_engine = self._project_engine()
+        progress: Dict[str, str] = {node_id: "queued" for node_id in planned}
+        self._progress[(workflow_id, mode)] = progress
+        started = now_iso()
         try:
             result = core_adapter.run_workflow(
                 document, inputs=inputs, scope=scope, targets=list(targets), mode=mode, sample_rows=sample_rows,
                 default_engine=project_engine or engine, cache=cache, cancel=function_runner.cancelled,
-                base_dir=str(folder / "workflows"))
+                base_dir=str(folder / "workflows"), progress=progress.__setitem__)
         except CoreOperationError as exc:
             raise _error(exc) from exc
+        finally:
+            if self._progress.get((workflow_id, mode)) is progress:  # not that of a newer run
+                self._progress.pop((workflow_id, mode), None)
         # a cancelled run changes nothing (a function killed by the cancellation shows as a failed node)
         if core_adapter.run_status(result) == "cancelled" or function_runner.cancelled():
             raise ProjectError(core_adapter.CANCELLED, "The task was cancelled", status_code=409)
-        run = {"result": result, "revision": base, "states": states, "project_engine": project_engine,
-               "digest": core_adapter.workflow_digest(document),
-               "files": {path: _stamp(path) for path in core_adapter.run_files(result)}}
+        known = {path for source in inputs.values()  # their changes are in ``states``
+                 for path in (source["path"], *(item["path"] for item in source["datasets"].values()))}
+        run = {"result": result, "revision": base, "started_at": started, "document": document, "states": states,
+               "asked": {"sample_rows": sample_rows, "engine": engine},
+               "engines": engines, "digests": core_adapter.workflow_node_digests(document),
+               "files": {path: _stamp(path) for path in core_adapter.run_files(result) if path not in known}}
         with self._lock:
             if self.manifest is None or self._session_id != session:
                 raise ProjectError("no_project", "The project was closed", status_code=409)
@@ -197,23 +218,50 @@ class WorkflowRunsMixin:
                            for edge, came in zip(edges, reached)],
                 "problem": problem, "engine": works}
 
-    def _stale(self, workflow_id: str, run: Dict[str, Any]) -> bool:
+    @staticmethod
+    def _check_automatic(inputs: Dict[str, Any], mode: str) -> None:
+        limit = AUTOMATIC_FULL_BYTES if mode == "full" else AUTOMATIC_PREVIEW_BYTES
+        size = sum(Path(source["path"]).stat().st_size for source in inputs.values()
+                   if mode == "full" or core_adapter.read_whole(source["file_type"]))
+        if size > limit:
+            raise ProjectError("automatic_limit", "The files are too large to be run without being asked for",
+                               status_code=409, details={"bytes": size, "limit": limit})
+
+    def workflow_progress(self, workflow_id: str) -> Dict[str, Optional[Dict[str, str]]]:
+        """What the runs under way are doing, by mode: node id -> ``queued``, ``running`` or how it ended."""
+        self._workflow_entry(workflow_id)
+        found = {mode: self._progress.get((workflow_id, mode)) for mode in ("full", "preview")}
+        return {mode: None if nodes is None else dict(nodes) for mode, nodes in found.items()}
+
+    def _stale_nodes(self, workflow_id: str, run: Dict[str, Any]) -> List[str]:
+        """The nodes of a run whose results are old: they, or something they depend on, changed since."""
+        ran = list(run["result"].nodes)
         try:
-            if self._project_engine() != run["project_engine"]:
-                return True
             document = self._workflow_document(self._workflow_entry(workflow_id))
-            if core_adapter.workflow_digest(document) != run["digest"]:
-                return True
-            if any(_stamp(path) != stamp for path, stamp in run["files"].items()):
-                return True
-            _, states = self._workflow_inputs(document, list(run["states"]))
-        except (ProjectError, CoreOperationError):  # a dataset or its file is gone
-            return True
-        return states != run["states"]
+            digests = core_adapter.workflow_node_digests(document)
+            engines = self.workflow_engines(document)
+        except (ProjectError, CoreOperationError):
+            return ran
+        if any(_stamp(path) != stamp for path, stamp in run["files"].items()):
+            return ran  # a file named in the workflow itself
+        changed = [node_id for node_id in ran if digests.get(node_id) != run["digests"].get(node_id)
+                   or engines.get(node_id) != run["engines"].get(node_id)]
+        for node_id, state in run["states"].items():
+            try:
+                _, now = self._workflow_inputs(document, [node_id])
+            except (ProjectError, CoreOperationError):  # the dataset or its file is gone
+                now = {}
+            if now.get(node_id) != state:
+                changed.append(node_id)
+        old = {*changed, *core_adapter.workflow_descendants(run["document"], changed)} if changed else set()
+        return [node_id for node_id in ran if node_id in old]
 
     def _described_run(self, workflow_id: str, run: Dict[str, Any]) -> Dict[str, Any]:
         data = core_adapter.run_data(run["result"])
-        data.update({"revision": run["revision"], "stale": self._stale(workflow_id, run)})
+        old = set(self._stale_nodes(workflow_id, run))
+        for node in data["nodes"]:
+            node["stale"] = node["node_id"] in old
+        data.update({"revision": run["revision"], "started_at": run["started_at"], "stale": bool(old), **run["asked"]})
         return data
 
     def workflow_runs(self, workflow_id: str) -> List[Dict[str, Any]]:
@@ -239,12 +287,21 @@ class WorkflowRunsMixin:
         except CoreOperationError as exc:
             raise _error(exc) from exc
 
+    def workflow_run_profile(self, workflow_id: str, run_id: str, node_id: str, top: int) -> Dict[str, Any]:
+        """Schema and statistics of what a node gave. Outside the lock: it can take seconds."""
+        with self._lock:
+            result = self._run(workflow_id, run_id)["result"]
+        try:
+            return core_adapter.run_profile(result, node_id, top)
+        except CoreOperationError as exc:
+            raise _error(exc) from exc
+
     def publish_workflow_run(self, workflow_id: str, run_id: str, targets: Dict[str, Dict[str, str]],
                              overwrite: bool = False) -> Dict[str, Any]:
         """Write outputs of a run to files: ``targets`` is output -> ``{folder, name, format}``."""
         with self._lock:
             run = self._run(workflow_id, run_id)
-            if self._stale(workflow_id, run):
+            if set(targets) & set(self._stale_nodes(workflow_id, run)):
                 raise ProjectError("run_stale", "The results are old: run the workflow again", status_code=409)
             paths = {key: self._output_path(target) for key, target in targets.items()}
             protected = [str(path) for path in self._protected_files()]

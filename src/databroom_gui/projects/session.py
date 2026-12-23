@@ -92,6 +92,7 @@ class ProjectSession(OperationsMixin, SubpipelinesMixin, WorkflowRunsMixin, Work
         # results Core keeps between runs
         self._runs: Dict[str, Dict[str, Any]] = {}
         self._workflow_cache: Any = None
+        self._progress: Dict[Tuple[str, str], Dict[str, str]] = {}
         # Datasets that work on a sample -> the last time all their rows were processed (no data is kept)
         self._full_runs: Dict[str, Dict[str, Any]] = {}
         self._pipeline_run: Optional[Dict[str, Any]] = None  # the same for the pipeline in the Code module

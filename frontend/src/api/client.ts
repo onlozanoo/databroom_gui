@@ -56,7 +56,7 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
 /** A long request the server runs as a task (``GET /api/tasks``). */
 export interface TaskSummary {
   id: string;
-  kind: "import" | "sample" | "read" | "parquet" | "process" | "export" | "code" | "notebook";
+  kind: "import" | "sample" | "read" | "parquet" | "process" | "export" | "code" | "notebook" | "workflow";
   /** The file being imported, or the dataset's name. */
   name: string;
   dataset_id: string | null;
@@ -99,13 +99,14 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
  * A request whose work may take long (importing, processing every row, exporting...). The server answers as usual
  * when the work ends soon; otherwise at once with a task, which this asks about until it ends: no request waits
  * longer than the browser allows, and the status bar can list and cancel it. The answer (or the error) is the
- * request's; a cancelled task ends in the ``task_cancelled`` error. An aborted ``signal`` stops asking, not the task.
+ * request's; ``onTask`` is told the task; a cancelled one ends in the ``task_cancelled`` error. An aborted ``signal`` stops asking, not the task.
  */
 export async function runTask<T>(
   method: "GET" | "POST" | "PUT",
   path: string,
   body: unknown = {},
   signal?: AbortSignal,
+  onTask?: (task: string) => void,
 ): Promise<T> {
   const write = method !== "GET";
   const response = await fetch(`/api${path}`, {
@@ -122,6 +123,7 @@ export async function runTask<T>(
   if (response.status !== 202) return parse<T>(response);
   const { task } = (await response.json()) as { task: TaskSummary };
   ownTasks.add(task.id);
+  onTask?.(task.id);
   taskListeners.forEach((listener) => listener());
   for (let round = 0; ; round++) {
     await pause(TASK_POLL_MS[Math.min(round, TASK_POLL_MS.length - 1)], signal);

@@ -5,7 +5,7 @@ import type { Locator } from "@playwright/test";
 
 import { expectAccessible } from "./a11y";
 import { expect, newProject, test } from "./fixtures";
-import { dataFile, importFile, openModule, save } from "./steps";
+import { dataFile, hideResults, importFile, openModule, save } from "./steps";
 
 interface Document {
   definition: { nodes: { kind: string }[]; edges: unknown[] };
@@ -26,6 +26,7 @@ test("a workflow drawn on the canvas: add, connect, move, remove, save and open 
   await create.getByRole("textbox", { name: t("pipeline.name") }).fill("Mensual");
   await create.getByRole("button", { name: t("pipeline.create") }).click();
   await expect(page.getByRole("combobox", { name: t("pipeline.workflow") })).toBeVisible();
+  await hideResults(page, t);
 
   const palette = page.getByRole("region", { name: t("pipeline.palette") });
   const canvas = page.locator(".react-flow");
@@ -68,7 +69,7 @@ test("a workflow drawn on the canvas: add, connect, move, remove, save and open 
   const box = (await canvas.boundingBox())!;
   await palette.getByRole("button", { name: t("pipeline.groupOutput"), exact: true }).click();
   await palette.getByRole("group", { name: t("pipeline.groupOutput") }).getByRole("button", { name: t("pipeline.outputNode") })
-    .dragTo(canvas, { targetPosition: { x: box.width / 2, y: box.height - 90 } });
+    .dragTo(canvas, { targetPosition: { x: box.width / 2, y: box.height - 45 } });
   await expect(nodes).toHaveCount(3);
   await page.getByRole("button", { name: t("pipeline.fit") }).click();
 

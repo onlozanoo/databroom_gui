@@ -293,7 +293,9 @@ el catálogo de nodos y los problemas de un grafo, y deshacer y rehacer (tambié
 uno, y el código de un workflow, que solo se ejecuta tras confirmarlo. `tests/test_workflow_runs.py`: ejecución con los datasets del
 proyecto como fuentes, preview frente a completa, filas por nodo, resultados antiguos, publicación protegida,
 funciones no confiables y cancelación como tarea, y las columnas que llegan a un nodo (sin guardar ninguna
-ejecución, ni correr código no confiable).
+ejecución, ni correr código no confiable). `tests/test_workflow_execution.py`: qué nodos quedan antiguos tras un
+cambio, el progreso de una ejecución, la vista previa nueva que cancela a la anterior, el perfil de un nodo y los
+límites de lo que se ejecuta sin pedirlo.
 
 `tests/test_old_projects.py` abre los proyectos que guardó cada versión publicada (`tests/fixtures/projects/`). Al
 publicar una versión, añade su tag a `TAGS` en `tools/project_fixtures.py` y genera sus proyectos con un entorno
@@ -331,6 +333,9 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
 - **Configurar un paso** (`node-config.spec.ts`): los mismos parámetros desde el nodo, el panel y el diálogo (este
   solo con teclado), un valor que Core rechaza sin guardar ni ejecutar, las columnas que llegan al nodo, y el ancho y
   colapso del panel. En Vitest, `Configuration.test.tsx`.
+- **Ejecutar un workflow** (`execution.spec.ts`): vista previa al seleccionar, ejecución completa, las cuatro vistas
+  del resultado, lo que queda antiguo tras un cambio, el modo reactivo y un paso que falla. En Vitest,
+  `Execution.test.tsx` (los tres modos, respuestas que llegan tarde, cancelar, páginas y guardar resultados).
 - **El espacio de trabajo** (`layout.spec.ts`, 5 recorridos): el tamaño de la interfaz en una pantalla de 1280×720 y su
   ajuste, el ancho del panel (ratón y teclado), el menú de módulos y los avisos del borde derecho, que se abren sin
   mover la tabla.

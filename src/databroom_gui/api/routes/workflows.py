@@ -37,6 +37,7 @@ class RunBody(BaseModel):
     targets: List[str] = []
     mode: str = "full"
     sample_rows: int = Field(1000, ge=1, le=100_000)
+    automatic: bool = False  # nobody asked for it: refused when it would read too much
     engine: Optional[Engine] = None  # the general one: for a workflow and a project that set none
 
 
@@ -159,11 +160,19 @@ def export(workflow_id: str, body: ExportBody, request: Request) -> Dict[str, An
 
 @router.post("/workflows/{workflow_id}/run")
 def run(workflow_id: str, body: RunBody, request: Request):
-    """Run a workflow as it is at ``revision``: the run (status of every node, outputs, ``stale``), or a task."""
+    """Run a workflow as it is at ``revision``: the run (status of every node, outputs, ``stale``), or a task. A new
+    one cancels the one of the same workflow and mode that is still running."""
     session = _session(request)
     return as_task(request, "workflow", _name(request, workflow_id), None,
                    lambda: session.run_workflow(workflow_id, body.revision, body.scope, body.targets, body.mode,
-                                                body.sample_rows, body.engine))
+                                                body.sample_rows, body.engine, body.automatic),
+                   key=f"{workflow_id} {body.mode}")
+
+
+@router.get("/workflows/{workflow_id}/progress")
+def progress(workflow_id: str, request: Request) -> Dict[str, Any]:
+    """How the runs under way go: ``full`` and ``preview``, each node id -> status, or null when none is running."""
+    return _session(request).workflow_progress(workflow_id)
 
 
 @router.get("/workflows/{workflow_id}/nodes/{node_id}/inputs")
@@ -184,6 +193,13 @@ def run_rows(workflow_id: str, run_id: str, request: Request, node: str = Query(
              offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=MAX_WINDOW_ROWS)) -> Dict[str, Any]:
     """A window of the rows of one node of a run."""
     return _session(request).workflow_run_rows(workflow_id, run_id, node, offset, limit)
+
+
+@router.get("/workflows/{workflow_id}/runs/{run_id}/profile")
+def run_profile(workflow_id: str, run_id: str, request: Request, node: str = Query(...),
+                top: int = Query(5, ge=1, le=50)) -> Dict[str, Any]:
+    """Schema and statistics of the rows of one node of a run."""
+    return _session(request).workflow_run_profile(workflow_id, run_id, node, top)
 
 
 @router.post("/workflows/{workflow_id}/runs/{run_id}/publish")

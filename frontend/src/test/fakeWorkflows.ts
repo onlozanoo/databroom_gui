@@ -2,6 +2,7 @@
  * The workflow routes of the fake server. The graph check is a small stand-in for Core's: ports of the catalog below,
  * missing inputs, a taken input and cycles.
  */
+import type { RunMode, RunRequest, WorkflowRun } from "../api/workflowRuns";
 import type { GraphIssue, NodeEngine, SubpipelineSource, Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../api/workflows";
 import type { Engine, EngineChoice, ProjectState } from "../api/types";
 import { NODE_PARAMS } from "./workflowOperations";
@@ -104,15 +105,25 @@ export interface FakeWorkflows {
   engines: Record<string, "pandas" | "polars">;
   /** What a subpipeline made from ``pipeline:<id>`` or ``dataset:<id>`` is; without it, there are no steps. */
   subpipelines: Record<string, SubpipelineSource>;
+  /** The runs kept, by workflow and mode, each with the document it ran. */
+  runs: Record<string, Partial<Record<RunMode, { run: WorkflowRun; document: WorkflowDocument }>>>;
+  /** The nodes that fail, with their message. */
+  failing: Record<string, string>;
+  /** What is waited for before a run answers, and the error it answers with. */
+  holdRun: ((body: RunRequest) => Promise<void>) | null;
+  refuseRun: ((body: RunRequest) => { code: string; details?: Record<string, unknown> } | null) | null;
+  /** Result files written (full paths). */
+  published: string[];
 }
 
 export const noWorkflows = (): FakeWorkflows => ({
   documents: {}, refuse: null, exported: [], files: {}, columns: {}, engines: {}, subpipelines: {},
+  runs: {}, failing: {}, holdRun: null, refuseRun: null, published: [],
 });
 
 interface Server {
   json: (body: unknown, status?: number) => Response;
-  fail: (code: string, status?: number) => Response;
+  fail: (code: string, status?: number, details?: unknown) => Response;
   project: () => ProjectState | null;
   /** The function in ``source``, when this computer has not confirmed it. */
   untrusted: (source: string) => Omit<WorkflowGraph["untrusted"][0], "node_id"> | null;
@@ -218,7 +229,94 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     engine: worksIn(document, id),
     problem: null,
   });
-  return (method: string, path: string, body: Record<string, any>): Response | null => { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const around = (document: WorkflowDocument, ids: string[], way: "before" | "after"): Set<string> => {
+    const found = new Set(ids);
+    for (let grown = true; grown;) {
+      grown = false;
+      for (const { from, to } of document.definition.edges) {
+        const [near, next] = way === "before" ? [to.node, from.node] : [from.node, to.node];
+        if (found.has(near) && !found.has(next)) grown = Boolean(found.add(next));
+      }
+    }
+    return found;
+  };
+  let ran = 0;
+  const runNow = (id: string, body: RunRequest): WorkflowRun => {
+    const document = state.documents[id];
+    const { nodes } = document.definition;
+    const asked = body.scope === "all" ? nodes.map((node) => node.id)
+      : body.scope === "branch" ? [...around(document, body.targets, "after")] : body.targets;
+    const planned = around(document, asked, "before");
+    const failing = Object.keys(state.failing).filter((node) => planned.has(node));
+    const lost = around(document, failing, "after");
+    const preview = body.mode === "preview";
+    const run: WorkflowRun = {
+      run_id: `run_${++ran}`, mode: body.mode, scope: body.scope, targets: body.targets, status: failing.length ? "failed" : "success",
+      seconds: 0.5, started_at: `2026-12-23T10:00:${String(ran).padStart(2, "0")}+00:00`, revision: body.revision,
+      sample_rows: body.sample_rows, engine: body.engine, stale: false,
+      outputs: failing.length ? {} : Object.fromEntries(nodes.filter((node) => node.kind === "output" && planned.has(node.id))
+        .map((node) => [node.id, String(node.config.name)])),
+      nodes: nodes.filter((node) => planned.has(node.id)).map((node) => {
+        const failed = failing.includes(node.id);
+        const good = !lost.has(node.id);
+        return {
+          node_id: node.id, status: good ? "success" : failed ? "failed" : "blocked", rows: good ? (preview ? 2 : 250) : null,
+          columns: null, sample: good && preview, approximate: good && preview && node.kind === "combine", cached: false,
+          engine: good ? "pandas" : null, conversions: [], seconds: 0.1, code: failed ? "workflow_execution_failed" : null,
+          message: failed ? state.failing[node.id] : null, stale: false,
+        };
+      }),
+    };
+    (state.runs[id] ??= {})[body.mode] = { run, document };
+    return run;
+  };
+  const kept = (id: string) => Object.values(state.runs[id] ?? {}).map(({ run, document }) => {
+    const now = state.documents[id];
+    const config = (doc: WorkflowDocument, node: string) => JSON.stringify(doc.definition.nodes.find((item) => item.id === node)?.config);
+    const old = around(document, run.nodes.map((node) => node.node_id).filter((node) => config(document, node) !== config(now, node)), "after");
+    return { ...run, stale: old.size > 0, nodes: run.nodes.map((node) => ({ ...node, stale: old.has(node.node_id) })) };
+  });
+  const results = (id: string, method: string, rest: string, body: RunRequest, query: URLSearchParams) => {
+    if (rest === "runs") return server.json(kept(id));
+    if (rest === "progress") return server.json({ full: null, preview: null });
+    if (rest === "run") {
+      const answer = () => {
+        const refused = state.refuseRun?.(body);
+        return refused ? server.fail(refused.code, 409, refused.details) : server.json(runNow(id, body));
+      };
+      return state.holdRun ? state.holdRun(body).then(answer) : answer();
+    }
+    const [, runId, what] = rest.split("/");
+    const run = kept(id).find((item) => item.run_id === runId);
+    if (!run) return server.fail("run_not_found", 404);
+    if (what === "publish" && method === "POST") {
+      const { targets, overwrite } = body as unknown as { targets: Record<string, Record<string, string>>; overwrite: boolean };
+      const written = Object.fromEntries(Object.entries(targets).map(([node, to]) => [node, `${to.folder}\\${to.name}.${to.format}`]));
+      if (!overwrite && Object.values(written).some((path) => state.published.includes(path))) {
+        return server.fail("workflow_file_exists", 409);
+      }
+      state.published.push(...Object.values(written));
+      return server.json({ written });
+    }
+    const node = run.nodes.find((item) => item.node_id === query.get("node"))!;
+    const total = node.rows ?? 0;
+    if (what === "profile") {
+      return server.json({
+        rows: total, total_columns: 1, missing: 0, missing_percent: 0, duplicate_rows: 0, memory_bytes: 2048, sample: node.sample,
+        columns: [{
+          name: "amount", dtype: "int64", category: "integer", missing: 0, missing_percent: 0, unique: total, min: 0,
+          max: total - 1, mean: 1, top: [],
+        }],
+      });
+    }
+    const offset = Number(query.get("offset"));
+    const count = Math.min(Number(query.get("limit")), total - offset);
+    return server.json({
+      columns: [{ name: "amount", dtype: "int64" }], total, offset, sample: node.sample,
+      rows: Array.from({ length: count }, (_, index) => [`${run.run_id} ${node.node_id} ${offset + index}`]),
+    });
+  };
+  return (method: string, path: string, body: Record<string, any>, query = ""): Response | Promise<Response> | null => { // eslint-disable-line @typescript-eslint/no-explicit-any
     if (path === "/api/workflow-catalog") return server.json(WORKFLOW_CATALOG);
     if (path === "/api/workflows/check") return server.json(checked(body.document));
     if (path === "/api/workflows" && method === "POST") return add(emptyWorkflow(`wf_${++made}`, body.name));
@@ -232,6 +330,8 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     }
     const asked = path.match(/^\/api\/workflows\/([^/]+)\/nodes\/([^/]+)\/inputs$/);
     if (asked) return server.json(nodeInputs(state.documents[asked[1]], asked[2]));
+    const running = path.match(/^\/api\/workflows\/([^/]+)\/(runs?(?:\/.+)?|progress)$/);
+    if (running) return results(running[1], method, running[2], body as RunRequest, new URLSearchParams(query));
     const route = path.match(/^\/api\/workflows\/([^/]+)(?:\/(export|undo|redo))?$/);
     if (!route) return null;
     const id = route[1];

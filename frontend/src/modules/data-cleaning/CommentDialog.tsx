@@ -10,7 +10,7 @@ import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
 import { Markdown } from "../../ui/Markdown";
 import styles from "./CommentDialog.module.css";
-import tabs from "./Profile.module.css";
+import tabs from "../../ui/Profile.module.css";
 
 const VIEWS = ["write", "preview"] as const;
 

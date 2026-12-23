@@ -23,6 +23,7 @@ import {
   applyGraphEdit, groupOf, groupsOf, itemBoxes, newId, notesOf, portsOf, type Point,
 } from "./graphAdapter";
 import { EngineDialog, useEngineLevels } from "./Engines";
+import { useExecution, type ExecutionMode } from "./execution";
 import { NodePanel } from "./NodePanel";
 import {
   applyChange, carriedBy, carriedOperation, customConfig, nodeOperation, parametersOf, quickParams, withParameters,
@@ -31,6 +32,9 @@ import {
 import { issueText, nodeText } from "./nodeText";
 import { nodeFamilies, ownItem, type PaletteItem } from "./families";
 import { Palette } from "./Palette";
+import { PublishDialog } from "./PublishDialog";
+import { ResultsPanel } from "./ResultsPanel";
+import { RunMenu } from "./RunMenu";
 import { QuickParameters, type NodeForm } from "./Parameters";
 import styles from "./PipelineBuilder.module.css";
 import { openWorkflow, useWorkflowEditor, useWorkflowStore } from "./store";
@@ -55,7 +59,7 @@ export function PipelineBuilder() {
   return <Builder key={project.data.path} project={project.data} />;
 }
 
-type DialogKind = "new" | "import" | "export" | "delete" | "engine" | null;
+type DialogKind = "new" | "import" | "export" | "delete" | "engine" | "publish" | null;
 
 function Builder({ project }: { project: ProjectState }) {
   const { t, i18n } = useTranslation();
@@ -308,6 +312,18 @@ function Builder({ project }: { project: ProjectState }) {
   const reaching = useNodeInputs(project.path, current?.id ?? "", known ? selected.id : null, editor.saved?.revision ?? "",
     engine.general);
 
+  /** The steps selected: what a part of a run is asked with. */
+  const chosenSteps = selection.nodes.filter((id) => document?.definition.nodes.some((node) => node.id === id));
+  const settle = useCallback(async () => {
+    await configuring.current; // what was being typed
+    return editor.settle();
+  }, [editor.settle]);
+  const execution = useExecution({
+    project: project.path, id: current?.id ?? null, document, graph, revision: editor.saved?.revision ?? null,
+    unsent: editor.unsent, settle, engine: engine.general, selected: selected?.id ?? null,
+  });
+  const setMode = (mode: ExecutionMode) => edit((doc) => ({ ...doc, execution: { ...doc.execution, mode } }));
+
   const columnsHint = (): string | null => {
     if (!operation?.params.some((param) => param.kind === "column" || param.kind === "columns") || !document) return null;
     if (!document.definition.edges.some((link) => link.to.node === selected!.id)) return t("pipeline.connectForColumns");
@@ -477,6 +493,14 @@ function Builder({ project }: { project: ProjectState }) {
         >
           {entries.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
         </select>
+        {document && graph && (
+          <RunMenu
+            execution={execution}
+            selected={chosenSteps}
+            name={chosenSteps.length === 1 ? describe(document.definition.nodes.find((node) => node.id === chosenSteps[0])!).title : ""}
+            onMode={setMode}
+          />
+        )}
         {action("new", t("pipeline.new"), FilePlus2)}
         {action("import", t("pipeline.import"), FolderInput)}
         {action("export", t("pipeline.export"), FolderOutput)}
@@ -545,6 +569,7 @@ function Builder({ project }: { project: ProjectState }) {
               catalog={catalog.data}
               describe={describe}
               selection={selection}
+              states={execution.states}
               quick={form && quickParams(form.operation).length
                 ? { node: form.node, content: <QuickParameters form={form} /> }
                 : null}
@@ -574,10 +599,24 @@ function Builder({ project }: { project: ProjectState }) {
               onDuplicate={duplicate}
             />
           </div>
+          <ResultsPanel
+            key={current.id}
+            project={project.path}
+            workflow={current.id}
+            document={document}
+            describe={describe}
+            execution={execution}
+            selected={selected?.id ?? null}
+            onSelect={(id) => setSelection({ nodes: [id], edges: [] })}
+            onPublish={() => setDialog("publish")}
+          />
         </div>
       )}
       {dialogs}
       {engineDialog}
+      {dialog === "publish" && execution.runs.full && (
+        <PublishDialog workflow={current.id} run={execution.runs.full} onClose={() => setDialog(null)} />
+      )}
     </div>
   );
 }

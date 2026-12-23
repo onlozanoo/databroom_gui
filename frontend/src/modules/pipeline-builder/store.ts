@@ -197,6 +197,15 @@ export function useWorkflowEditor(project: string, id: string | null, around: st
     [client, key, project, id],
   );
 
+  /** The revision with what is on screen, once the project has it; null when it does not get there. */
+  const settle = useCallback(async (): Promise<string | null> => {
+    if (id === null) return null;
+    await stepping.get(key)?.catch(() => undefined);
+    if (draftOf(key)) await send(client, project, id);
+    if (draftOf(key)) return null;
+    return client.getQueryData<Workflow>(workflowKey(project, id))?.revision ?? null;
+  }, [client, key, project, id]);
+
   const history = saved.data?.history;
   return {
     loading: saved.isLoading,
@@ -208,6 +217,9 @@ export function useWorkflowEditor(project: string, id: string | null, around: st
     saved: saved.data ?? null,
     read,
     edit,
+    settle,
+    /** Whether something on screen is not in the project yet. */
+    unsent: Boolean(draft) || busy,
     saveError: draft?.error ?? null,
     retry,
     discard,

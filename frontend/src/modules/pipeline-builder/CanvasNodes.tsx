@@ -7,7 +7,9 @@ import { useTranslation } from "react-i18next";
 import { Markdown } from "../../ui/Markdown";
 import { Breakable } from "./Breakable";
 import styles from "./Canvas.module.css";
+import type { NodeInfo } from "./execution";
 import { GROUP_IN, GROUP_OUT, SIZE, type Box, type GroupFlowNode, type NoteFlowNode, type StepFlowNode } from "./graphAdapter";
+import { NodeStatus } from "./NodeStatus";
 import { portText, type NodeText } from "./nodeText";
 
 export type StepNode = StepFlowNode & { data: StepFlowNode["data"] & { text: NodeText } };
@@ -29,6 +31,9 @@ export interface QuickFields {
 
 export const Quick = createContext<QuickFields | null>(null);
 
+/** What each node is at. */
+export const States = createContext<Record<string, NodeInfo>>({});
+
 function useResize(id: string) {
   const { resize } = useContext(Actions);
   return useCallback(
@@ -41,6 +46,7 @@ export function StepView({ data }: NodeProps<StepNode>) {
   const { t } = useTranslation();
   const { ports, text, issues, comment } = data;
   const quick = useContext(Quick);
+  const state = useContext(States)[data.node.id];
   const problem = issues.length > 0 || Boolean(text.warning);
   const place = (index: number, count: number): CSSProperties => ({ left: `${((index + 1) / (count + 1)) * 100}%` });
   return (
@@ -68,6 +74,7 @@ export function StepView({ data }: NodeProps<StepNode>) {
         {comment && <span className={styles.comment} title={comment}><MessageSquare size={14} aria-hidden="true" /></span>}
       </div>
       <div className={styles.subtitle}>{text.subtitle}</div>
+      {state && <NodeStatus info={state} />}
       {quick?.node === data.node.id && <div className={`${styles.quick} nodrag nopan nowheel`}>{quick.content}</div>}
       {ports.outputs.map((port, index) => (
         <Handle

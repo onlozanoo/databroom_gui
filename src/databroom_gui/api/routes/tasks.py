@@ -23,13 +23,15 @@ def dataset_name(request: Request, dataset_id: str) -> str:
                  if item.get("id") == dataset_id), dataset_id)
 
 
-def as_task(request: Request, kind: str, name: str, dataset_id: Optional[str], work: Callable[[], Any]) -> Any:
+def as_task(request: Request, kind: str, name: str, dataset_id: Optional[str], work: Callable[[], Any],
+            key: Optional[str] = None) -> Any:
     """Run ``work`` as a task when the interface asks for one (``X-Databroom-Task: 1``), otherwise as before. A task
-    that ends within ``QUICK_SECONDS`` is answered like the plain request; a longer one answers 202 ``{"task"}``."""
+    that ends within ``QUICK_SECONDS`` is answered like the plain request; a longer one answers 202 ``{"task"}``.
+    ``key``: the running tasks with the same one are cancelled."""
     if request.headers.get(task_service.TASK_HEADER) != "1":
         return work()
     manager = _tasks(request)
-    task = manager.start(kind, name, dataset_id, work)
+    task = manager.start(kind, name, dataset_id, work, key)
     if not task.ended.wait(task_service.QUICK_SECONDS):
         return JSONResponse({"task": task.summary()}, status_code=202)
     manager.forget(task)

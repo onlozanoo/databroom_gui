@@ -1,6 +1,6 @@
 import { expectAccessible } from "./a11y";
 import { expect, newProject, test } from "./fixtures";
-import { importFile, openModule } from "./steps";
+import { hideResults, importFile, openModule } from "./steps";
 
 interface Document {
   definition: { nodes: { id: string; kind: string; config: { operation?: string; source?: string } }[] };
@@ -20,6 +20,7 @@ test("nodes inserted from the context menu of the canvas", async ({ page, t, api
   const create = page.getByRole("dialog", { name: t("pipeline.newTitle") });
   await create.getByRole("textbox", { name: t("pipeline.name") }).fill("Menú");
   await create.getByRole("button", { name: t("pipeline.create") }).click();
+  await hideResults(page, t);
 
   const id = (await api<{ manifest: { workflows: { id: string }[] } }>("GET", "/project")).manifest.workflows[0].id;
   const read = async () => (await api<{ document: Document }>("GET", `/workflows/${id}`)).document;

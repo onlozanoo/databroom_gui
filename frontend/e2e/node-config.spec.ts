@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "./a11y";
 import { expect, newProject, test, type Api } from "./fixtures";
-import { importFile, openModule } from "./steps";
+import { hideResults, importFile, openModule } from "./steps";
 
 interface Node {
   id: string;
@@ -51,6 +51,7 @@ test("the parameters of a step: in the node, in the panel and in a dialog", asyn
     .document.definition.nodes.find((item) => item.id === step)!.config.kwargs;
   await openModule(page, t, "pipelineBuilder");
   await expect(page.locator(".react-flow__node")).toHaveCount(6);
+  await hideResults(page, t);
 
   const wanted = { where: "monto > 100", keep: false };
   const panel = page.getByRole("region", { name: t("pipeline.panel") });
