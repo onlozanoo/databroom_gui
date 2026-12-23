@@ -5,7 +5,7 @@
 import type { Edge, Node } from "@xyflow/react";
 
 import type {
-  CanvasAnnotation, CanvasGroup, GraphIssue, NodePorts, PortSpec, WorkflowCatalog, WorkflowDocument, WorkflowEdge,
+  CanvasAnnotation, CanvasGroup, ErrorRule, GraphIssue, NodePorts, PortSpec, WorkflowCatalog, WorkflowDocument, WorkflowEdge,
   WorkflowGraph, WorkflowNode,
 } from "../../api/workflows";
 
@@ -72,7 +72,12 @@ export type GraphEdit =
   | { type: "config"; node: string; config: Record<string, unknown> }
   /** The name a node is shown with; an empty one gives it back its own. */
   | { type: "rename"; node: string; label: string }
+  /** What to do when the node fails, over what it said. */
+  | { type: "onError"; node: string; change: ErrorRule }
   | { type: "reorder"; edge: string; by: 1 | -1 };
+
+/** The input of what is used when a node fails. */
+export const FALLBACK = "fallback";
 
 /** Where a node without a saved position goes: a column of this width, a row of this height. */
 const COLUMN = 260;
@@ -94,7 +99,9 @@ function catalogPorts(node: WorkflowNode, catalog: WorkflowCatalog): NodePorts {
 export function portsOf(
   document: WorkflowDocument, node: WorkflowNode, graph: WorkflowGraph, catalog: WorkflowCatalog,
 ): NodePorts {
-  const { inputs, outputs } = graph.ports[node.id] ?? catalogPorts(node, catalog);
+  const { inputs: known, outputs } = graph.ports[node.id] ?? catalogPorts(node, catalog);
+  const alternative = node.on_error?.fallback === "connection" && !known.some((port) => port.name === FALLBACK);
+  const inputs = alternative ? [...known, { name: FALLBACK, type: "dataset", required: true, variadic: false, min: 1 }] : known;
   const used = (ports: PortSpec[], names: string[]) => {
     const extra = [...new Set(names)].filter((name) => !ports.some((port) => port.name === name));
     return [...ports, ...extra.map((name) => ({ name, type: "dataset", required: false, variadic: false, min: 0 }))];
@@ -260,6 +267,8 @@ export function toFlow(
       targetHandle: target.handle,
       // which table goes first, when several go into one input
       label: together.length > 1 ? String(together.findIndex((item) => item.id === edge.id) + 1) : undefined,
+      // used only when the node fails
+      ...(edge.to.port === FALLBACK ? { style: { strokeDasharray: "6 4" } } : {}),
     }];
   });
   // later ones are drawn on top: a note never hides what runs
@@ -495,6 +504,26 @@ function resize(document: WorkflowDocument, id: string, box: Box): WorkflowDocum
       });
 }
 
+/** The rule of a node with ``change``, without what says nothing: no rule at all when nothing is left. */
+function onError(document: WorkflowDocument, id: string, change: ErrorRule): WorkflowDocument {
+  const node = document.definition.nodes.find((item) => item.id === id);
+  if (!node) return document;
+  const rule: ErrorRule = { ...node.on_error, ...change };
+  if (!rule.retries) for (const key of ["retries", "wait_seconds", "safe_to_repeat"]) delete rule[key];
+  if (!rule.safe_to_repeat) delete rule.safe_to_repeat;
+  if (!rule.fallback) delete rule.fallback;
+  if (same(rule, node.on_error ?? {})) return document;
+  const { on_error: _, ...plain } = node;
+  const changed = (Object.keys(rule).length ? { ...plain, on_error: rule } : plain) as WorkflowNode;
+  const { nodes, edges } = document.definition;
+  return defined(document, {
+    nodes: nodes.map((item) => (item === node ? changed : item)),
+    // its port goes with it
+    ...(rule.fallback === "connection" ? {}
+      : { edges: edges.filter((edge) => edge.to.node !== id || edge.to.port !== FALLBACK) }),
+  });
+}
+
 /** ``document`` with ``edit`` made to it; the same object when the edit changes nothing. */
 export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): WorkflowDocument {
   const { nodes, edges } = document.definition;
@@ -559,6 +588,8 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
         nodes: nodes.map((item) => (item === node ? (label ? { ...node, label } : plain as WorkflowNode) : item)),
       });
     }
+    case "onError":
+      return onError(document, edit.node, edit.change);
     case "reorder": {
       const moving = edges.find((edge) => edge.id === edit.edge);
       if (!moving) return document;

@@ -18,7 +18,8 @@ same thing, and the tests check every project against it.
     ├── cache/                  #   regenerable
     ├── recovery.json           #   unsaved changes of a session that did not close
     ├── project.broom.json.bak  #   the manifest as it was before the last save
-    └── workflows/              #   the workflow files the last save replaced or removed (.bak)
+    ├── workflows/              #   the workflow files the last save replaced or removed (.bak)
+    └── runs/                   #   what was run of each workflow, without data (since GUI 1.0.2)
 ```
 
 ## Compatibility
@@ -159,6 +160,11 @@ key and the files without using them.
 A change of a workflow lives in the recovery copy until **Save**, which writes the changed files and keeps the ones it
 replaces or removes in `.databroom/workflows/`. A file that cannot be read (a newer workflow format, a damaged or
 missing file) is listed with its problem; it is never rewritten or deleted.
+
+`.databroom/runs/<workflow id>.json` (`{"format": "databroom-runs", "version": 1, "runs": […]}`) is the record of the
+last 100 complete runs of a workflow: when, what ran, how each node went, and the paths of the files read and written. It
+is written when a run ends, it holds no data of the tables, and the project works the same without it. Saving a project
+without a workflow deletes its record.
 
 ### Snapshots
 

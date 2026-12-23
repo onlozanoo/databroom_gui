@@ -23,7 +23,7 @@ import {
   applyGraphEdit, groupOf, groupsOf, itemBoxes, newId, notesOf, portsOf, type Point,
 } from "./graphAdapter";
 import { EngineDialog, useEngineLevels } from "./Engines";
-import { useExecution, type ExecutionMode } from "./execution";
+import { policyOf, useExecution, type ErrorPolicy, type ExecutionMode } from "./execution";
 import { NodePanel } from "./NodePanel";
 import {
   applyChange, carriedBy, carriedOperation, customConfig, nodeOperation, parametersOf, quickParams, withParameters,
@@ -323,6 +323,7 @@ function Builder({ project }: { project: ProjectState }) {
     unsent: editor.unsent, settle, engine: engine.general, selected: selected?.id ?? null,
   });
   const setMode = (mode: ExecutionMode) => edit((doc) => ({ ...doc, execution: { ...doc.execution, mode } }));
+  const setPolicy = (policy: ErrorPolicy) => edit((doc) => ({ ...doc, execution: { ...doc.execution, error_policy: policy } }));
 
   const columnsHint = (): string | null => {
     if (!operation?.params.some((param) => param.kind === "column" || param.kind === "columns") || !document) return null;
@@ -499,6 +500,8 @@ function Builder({ project }: { project: ProjectState }) {
             selected={chosenSteps}
             name={chosenSteps.length === 1 ? describe(document.definition.nodes.find((node) => node.id === chosenSteps[0])!).title : ""}
             onMode={setMode}
+            policy={policyOf(document)}
+            onPolicy={setPolicy}
           />
         )}
         {action("new", t("pipeline.new"), FilePlus2)}
@@ -615,7 +618,7 @@ function Builder({ project }: { project: ProjectState }) {
       {dialogs}
       {engineDialog}
       {dialog === "publish" && execution.runs.full && (
-        <PublishDialog workflow={current.id} run={execution.runs.full} onClose={() => setDialog(null)} />
+        <PublishDialog project={project.path} workflow={current.id} run={execution.runs.full} onClose={() => setDialog(null)} />
       )}
     </div>
   );

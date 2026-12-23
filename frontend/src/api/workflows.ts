@@ -53,6 +53,18 @@ export interface WorkflowNode {
   id: string;
   kind: string;
   config: Record<string, unknown>;
+  on_error?: ErrorRule;
+  [key: string]: unknown;
+}
+
+/** What to do when a node fails. Core gives the limits: up to 10 retries, and 300 seconds of wait. */
+export interface ErrorRule {
+  retries?: number;
+  wait_seconds?: number;
+  /** Its own code can run more than once. */
+  safe_to_repeat?: boolean;
+  /** What takes the place of its result: its input as it came, or what is connected to its port ``fallback``. */
+  fallback?: "input" | "connection";
   [key: string]: unknown;
 }
 

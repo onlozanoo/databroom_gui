@@ -1,11 +1,11 @@
-/** Run the workflow, all of it or a part, and when it runs by itself. */
+/** Run the workflow, all of it or a part, when it runs by itself and what happens when a step fails. */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown, Play, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import buttons from "../../ui/buttons.module.css";
 import menu from "../../ui/menu.module.css";
-import { EXECUTION_MODES, type Execution, type ExecutionMode } from "./execution";
+import { ERROR_POLICIES, EXECUTION_MODES, type ErrorPolicy, type Execution, type ExecutionMode } from "./execution";
 import styles from "./Results.module.css";
 
 interface RunMenuProps {
@@ -14,9 +14,11 @@ interface RunMenuProps {
   selected: string[];
   name: string;
   onMode: (mode: ExecutionMode) => void;
+  policy: ErrorPolicy;
+  onPolicy: (policy: ErrorPolicy) => void;
 }
 
-export function RunMenu({ execution, selected, name, onMode }: RunMenuProps) {
+export function RunMenu({ execution, selected, name, onMode, policy, onPolicy }: RunMenuProps) {
   const { t } = useTranslation();
   const { start, cancel, running, mode, runnable } = execution;
   const one = selected.length === 1;
@@ -24,6 +26,25 @@ export function RunMenu({ execution, selected, name, onMode }: RunMenuProps) {
   const all = () => void start({ mode: "full", scope: "all", targets: [] });
   const item = (label: string, onSelect: () => void, enabled = true) => (
     <DropdownMenu.Item className={menu.item} disabled={!enabled} onSelect={onSelect}>{label}</DropdownMenu.Item>
+  );
+  const choice = (name: "mode" | "policy", options: readonly string[], value: string, onChange: (value: string) => void) => (
+    <>
+      <DropdownMenu.Separator className={menu.separator} />
+      <DropdownMenu.Label className={styles.menuLabel}>{t(`pipeline.${name}Label`)}</DropdownMenu.Label>
+      <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
+        {options.map((option) => (
+          <DropdownMenu.RadioItem key={option} value={option} className={`${menu.item} ${styles.mode}`}>
+            <span className={styles.check}>
+              <DropdownMenu.ItemIndicator><Check size={14} aria-hidden="true" /></DropdownMenu.ItemIndicator>
+            </span>
+            <span>
+              {t(`pipeline.${name}_${option}`)}
+              <small>{t(`pipeline.${name}Help_${option}`)}</small>
+            </span>
+          </DropdownMenu.RadioItem>
+        ))}
+      </DropdownMenu.RadioGroup>
+    </>
   );
   return (
     <span className={styles.run}>
@@ -51,21 +72,8 @@ export function RunMenu({ execution, selected, name, onMode }: RunMenuProps) {
               () => void start({ mode: "full", scope: "branch", targets: selected }), can)}
             {item(one ? t("pipeline.runPreview", { name }) : t("pipeline.runPreviews"),
               () => void start({ mode: "preview", scope: one ? "until" : "selection", targets: selected }), can)}
-            <DropdownMenu.Separator className={menu.separator} />
-            <DropdownMenu.Label className={styles.menuLabel}>{t("pipeline.modeLabel")}</DropdownMenu.Label>
-            <DropdownMenu.RadioGroup value={mode} onValueChange={(value) => onMode(value as ExecutionMode)}>
-              {EXECUTION_MODES.map((option) => (
-                <DropdownMenu.RadioItem key={option} value={option} className={`${menu.item} ${styles.mode}`}>
-                  <span className={styles.check}>
-                    <DropdownMenu.ItemIndicator><Check size={14} aria-hidden="true" /></DropdownMenu.ItemIndicator>
-                  </span>
-                  <span>
-                    {t(`pipeline.mode_${option}`)}
-                    <small>{t(`pipeline.modeHelp_${option}`)}</small>
-                  </span>
-                </DropdownMenu.RadioItem>
-              ))}
-            </DropdownMenu.RadioGroup>
+            {choice("mode", EXECUTION_MODES, mode, (value) => onMode(value as ExecutionMode))}
+            {choice("policy", ERROR_POLICIES, policy, (value) => onPolicy(value as ErrorPolicy))}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>

@@ -12,6 +12,7 @@ import os
 import tempfile
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -560,10 +561,29 @@ def run_data(result) -> Dict[str, Any]:
     for node in data["nodes"]:
         if node["code"] is None:
             continue
-        code, details = _failure(result.nodes[node["node_id"]].error)
+        error = result.nodes[node["node_id"]].error
+        code, details = _failure(error)
+        if node["node_id"] in result.sources and isinstance(error, FileNotFoundError):
+            code = "source_missing"
         node["code"] = code or f"workflow_{node['code']}"
         node["details"] = details
     return data
+
+
+def read_as_it_is(result, node_id: str) -> bool:
+    """Whether a source read its files as they are now."""
+    node = result.nodes[node_id]
+    return node.status == "success" and node.fallback is None and all(
+        file["bytes"] is not None and _file_now(file["path"]) == (file["bytes"], file["modified"])
+        for file in result.sources[node_id]["files"])
+
+
+def _file_now(path: str) -> Optional[Tuple[int, str]]:
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return stat.st_size, datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(timespec="milliseconds")
 
 
 def run_rows(result, node_id: str, offset: int, limit: int) -> Dict[str, Any]:

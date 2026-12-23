@@ -170,3 +170,39 @@ def test_own_code_is_not_repeated_without_saying_it_can(api, totals, datasets): 
     workflow = put(api, get(api, totals["id"]), document)
     assert [(item["code"], item["node_id"]) for item in workflow["graph"]["issues"]] == [
         ("workflow_invalid_config", "mine")]
+
+
+# -- a file that is not there --------------------------------------------------------------------------------
+
+def test_a_missing_file_stops_the_run_unless_something_was_said_for_it(api, two_branches, data_dir):  # noqa: F811
+    (data_dir / "loans.csv").rename(data_dir / "away.csv")
+    assert failed(run(api, two_branches)) == (409, "source_missing") and history(api, two_branches) == []
+    assert failed(run(api, two_branches, automatic=True)) == (409, "source_missing")
+    url = f"/api/workflows/{two_branches['id']}/nodes/joined/inputs"
+    assert ok(api.get(url))["problem"]["code"] == "source_missing"
+    result = ok(run(api, changed(api, two_branches, "fail_branch")))
+    loans = by_node(result)["s_loans"]
+    assert result["status"] == "partial" and (loans["status"], loans["code"]) == ("failed", "source_missing")
+    assert not result["stale"] and list(result["outputs"]) == ["everyone"]
+    (data_dir / "away.csv").rename(data_dir / "loans.csv")
+    assert old(api, two_branches) == {"s_loans", "joined", "by_segment", "out"}
+
+
+def test_a_file_that_comes_back_changed_gives_a_current_result(api, two_branches, data_dir, out_dir,  # noqa: F811
+                                                              monkeypatch):
+    path, away = data_dir / "loans.csv", data_dir / "away.csv"
+    path.rename(away)
+    wait = executor._Run._waited
+
+    def back(self, node_id, seconds):
+        away.write_text(away.read_text(encoding="utf-8") + "4,20,400\n", encoding="utf-8")
+        away.rename(path)
+        return wait(self, node_id, 0)
+    monkeypatch.setattr(executor._Run, "_waited", back)
+    workflow = changed(api, two_branches, s_loans={"retries": 1})
+    result = ok(run(api, workflow))
+    assert result["status"] == "success" and not result["stale"] and old(api, workflow) == set()
+    assert len(by_node(result)["s_loans"]["failures"]) == 1 and by_node(result)["s_loans"]["rows"] == 3
+    assert ok(publish(api, workflow, result, out_dir))["written"]
+    path.write_text("loan_id,client_id,balance\n1,10,900\n", encoding="utf-8")
+    assert "s_loans" in old(api, workflow)

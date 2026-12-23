@@ -896,12 +896,18 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
 
     # -- every row of a sampled dataset: exports, code, inputs of other datasets ----------------
     def _full_inputs(self, dataset: Dict[str, Any], steps: List[Dict[str, Any]],
-                     sources: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                     sources: Optional[Dict[str, Any]] = None, missing: bool = False) -> Dict[str, Any]:
         """All that :meth:`_process` needs to run ``steps`` on the whole source, copied from the project.
-        ``sources``: named datasets that are not snapshots of the project (a pipeline's own)."""
-        file, file_type, options = self._source_file(dataset)
-        stat = file.stat()
-        return {"path": str(file), "stamp": [stat.st_mtime_ns, stat.st_size], "file_type": file_type,
+        ``sources``: named datasets that are not snapshots of the project (a pipeline's own). ``missing``: the
+        source may not be there (``stamp`` is ``None``)."""
+        file, file_type, options = self._source_file(dataset, missing)
+        try:
+            stat = file.stat()
+        except FileNotFoundError:
+            if not missing:
+                raise
+            stat = None
+        return {"path": str(file), "stamp": stat and [stat.st_mtime_ns, stat.st_size], "file_type": file_type,
                 "read_options": dict(options), "engine": self._engine(dataset), "steps": copy.deepcopy(steps),
                 "sources": {**self._snapshot_sources(core_adapter.referenced_aliases(steps)), **(sources or {})}}
 
@@ -1026,13 +1032,13 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
         frame = core_adapter.state_at(self._frame(dataset), dataset["steps"], at)
         return (frame, None) if frame is not None else self._build(dataset, at)
 
-    def _source_file(self, dataset: Dict[str, Any]) -> Tuple[Path, str, Dict[str, Any]]:
-        """Path, file type and read options of the dataset's source, which has to exist."""
+    def _source_file(self, dataset: Dict[str, Any], missing: bool = False) -> Tuple[Path, str, Dict[str, Any]]:
+        """Path, file type and read options of the dataset's source, which has to exist unless ``missing``."""
         source = self.manifest["sources"].get(dataset.get("source"))
         if source is None:
             raise ProjectError("source_missing", "The dataset has no source file", status_code=409)
         path = ds.source_path(self.folder, source)
-        if not path.is_file():
+        if not missing and not path.is_file():
             raise ProjectError("source_missing", "The source file was not found", str(path), 409)
         return path, source.get("file_type") or core_adapter.file_type_of(str(path)), source.get("read_options") or {}
 

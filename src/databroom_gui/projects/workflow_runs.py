@@ -29,6 +29,14 @@ def _problem(code: str, message: str, node_id: Optional[str] = None) -> Dict[str
     return {"code": code, "message": message, "node_id": node_id}
 
 
+def _missing(exc: CoreOperationError, inputs: Dict[str, Any]) -> Optional[ProjectError]:
+    """The error of a dataset whose file is not there, as the rest of the app says it."""
+    source = inputs.get((exc.details or {}).get("node_id"))
+    if exc.code != "workflow_unresolved_source" or source is None or Path(source["path"]).is_file():
+        return None
+    return ProjectError("source_missing", "The source file was not found", source["path"], 409)
+
+
 def _stamp(path: str) -> Optional[List[int]]:
     try:
         stat = Path(path).stat()
@@ -83,7 +91,8 @@ class WorkflowRunsMixin:
 
     def _workflow_inputs(self, document: Dict[str, Any], planned: Sequence[str]):
         """``(inputs, states)`` of the sources in ``planned`` that are datasets of the project: what Core reads, and
-        what tells later whether it changed. The others are left to the definition in their node, if any."""
+        what tells later whether it changed. A file that is not there is left to Core, which knows whether the workflow
+        says what to do then. The others are left to the definition in their node, if any."""
         inputs: Dict[str, Any] = {}
         states: Dict[str, str] = {}
         for node in document["definition"]["nodes"]:
@@ -94,7 +103,7 @@ class WorkflowRunsMixin:
             if dataset is None:
                 continue
             steps = [] if config.get("state") == "original" else dataset["steps"]
-            full = self._full_inputs(dataset, steps)
+            full = self._full_inputs(dataset, steps, missing=True)
             inputs[node["id"]] = self._definition(full, dataset)
             states[node["id"]] = self._full_key(dict(full, engine=dataset.get("engine")))
         return inputs, states
@@ -151,7 +160,7 @@ class WorkflowRunsMixin:
                 default_engine=project_engine or engine, cache=cache, cancel=function_runner.cancelled,
                 base_dir=str(folder / "workflows"), progress=progress.__setitem__)
         except CoreOperationError as exc:
-            raise _error(exc) from exc
+            raise _missing(exc, inputs) or _error(exc) from exc
         finally:
             if self._progress.get((workflow_id, mode)) is progress:  # not that of a newer run
                 self._progress.pop((workflow_id, mode), None)
@@ -171,6 +180,7 @@ class WorkflowRunsMixin:
         with self._lock:
             if self.manifest is None or self._session_id != session:
                 raise ProjectError("no_project", "The project was closed", status_code=409)
+            self._read_again(run)
             self._runs.setdefault(workflow_id, {})[mode] = run
             if mode == "full":
                 self._record_run(workflow_id, core_adapter.run_data(result), **about)
@@ -208,7 +218,9 @@ class WorkflowRunsMixin:
                 document, inputs=sources, scope="until", targets=origins, mode="preview",
                 sample_rows=INPUT_SAMPLE_ROWS, default_engine=default, cache=cache, base_dir=str(folder / "workflows"))
         except CoreOperationError as exc:
-            problem = _problem(exc.code, exc.message, (exc.details or {}).get("node_id"))
+            gone = _missing(exc, sources)
+            problem = _problem(gone.code if gone else exc.code, gone.message if gone else exc.message,
+                               (exc.details or {}).get("node_id"))
         except ProjectError as exc:
             problem = _problem(exc.code, exc.message)
         else:
@@ -230,8 +242,9 @@ class WorkflowRunsMixin:
     @staticmethod
     def _check_automatic(inputs: Dict[str, Any], mode: str) -> None:
         limit = AUTOMATIC_FULL_BYTES if mode == "full" else AUTOMATIC_PREVIEW_BYTES
-        size = sum(Path(source["path"]).stat().st_size for source in inputs.values()
-                   if mode == "full" or core_adapter.read_whole(source["file_type"]))
+        read = [Path(source["path"]) for source in inputs.values()
+                if mode == "full" or core_adapter.read_whole(source["file_type"])]
+        size = sum(path.stat().st_size for path in read if path.is_file())
         if size > limit:
             raise ProjectError("automatic_limit", "The files are too large to be run without being asked for",
                                status_code=409, details={"bytes": size, "limit": limit})
@@ -241,6 +254,18 @@ class WorkflowRunsMixin:
         self._workflow_entry(workflow_id)
         found = {mode: self._progress.get((workflow_id, mode)) for mode in ("full", "preview")}
         return {mode: None if nodes is None else dict(nodes) for mode, nodes in found.items()}
+
+    def _read_again(self, run: Dict[str, Any]) -> None:
+        """A source that was tried again was read later than its ``states`` say: they are those of the file it did read,
+        if that is still the one there."""
+        retried = [node_id for node_id in run["states"] if run["result"].nodes[node_id].failures]
+        try:
+            inputs, now = self._workflow_inputs(run["document"], retried)
+        except (ProjectError, CoreOperationError):
+            return
+        for node_id in retried:
+            if core_adapter.read_as_it_is(run["result"], node_id):
+                run["states"][node_id] = now[node_id]
 
     def _stale_nodes(self, workflow_id: str, run: Dict[str, Any]) -> List[str]:
         """The nodes of a run whose results are old: they, or something they depend on, changed since."""

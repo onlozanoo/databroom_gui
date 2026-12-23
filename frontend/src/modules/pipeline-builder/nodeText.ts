@@ -14,7 +14,7 @@ export interface NodeText {
 }
 
 const KINDS = ["source", "operation", "combine", "validation", "custom", "subpipeline", "output"];
-const PORTS = ["input", "inputs", "left", "right", "result", "dataset"];
+const PORTS = ["input", "inputs", "left", "right", "result", "dataset", "fallback"];
 
 export const kindText = (t: TFunction, kind: string) => (KINDS.includes(kind) ? t(`pipeline.kind_${kind}`) : kind);
 

@@ -30,6 +30,12 @@ export const modeOf = (document: WorkflowDocument | null): ExecutionMode => {
   return EXECUTION_MODES.includes(mode) ? mode : "hybrid";
 };
 
+export const ERROR_POLICIES = ["fail_fast", "fail_branch"] as const;
+export type ErrorPolicy = (typeof ERROR_POLICIES)[number];
+
+export const policyOf = (document: WorkflowDocument | null): ErrorPolicy =>
+  (document?.execution?.error_policy === "fail_branch" ? "fail_branch" : "fail_fast");
+
 /** Until nothing changed for this long, nothing starts by itself. */
 export const DEBOUNCE_MS: Record<RunMode, number> = { preview: 400, full: 1200 };
 /** What started by itself is given up after this long. */
@@ -93,7 +99,16 @@ export function runnableNodes(document: WorkflowDocument, graph: WorkflowGraph):
   return new Set(nodes.filter((node) => !broken.has(node.id)).map((node) => node.id));
 }
 
-export type NodeState = "unconfigured" | "ready" | "stale" | "queued" | "running" | "success" | "failed" | "blocked" | "cancelled";
+export type NodeState =
+  | "unconfigured" | "ready" | "stale" | "queued" | "running" | "retrying" | "success" | "failed" | "blocked" | "cancelled"
+  /** It failed, and something else is used in its place. */
+  | "fallback";
+
+const UNDER_WAY = ["running", "retrying", "queued"];
+
+/** What a node of a run is at. */
+export const stateOf = (run: NodeRun): NodeState =>
+  (run.stale ? "stale" : run.status === "success" && run.fallback ? "fallback" : run.status as NodeState);
 
 export interface NodeInfo {
   state: NodeState;
@@ -117,13 +132,13 @@ export function nodeStates(
   document: WorkflowDocument, runnable: Set<string>, runs: Partial<Record<RunMode, WorkflowRun>>, progress: Progress | undefined,
 ): Record<string, NodeInfo> {
   return Object.fromEntries(document.definition.nodes.map(({ id }): [string, NodeInfo] => {
-    const doing = [progress?.full?.[id], progress?.preview?.[id]].find((item) => item === "running" || item === "queued");
+    const doing = [progress?.full?.[id], progress?.preview?.[id]].find((item) => UNDER_WAY.includes(item ?? ""));
     if (doing) return [id, { state: doing as NodeState }];
     if (!runnable.has(id)) return [id, { state: "unconfigured" }];
     const mode = bestRun(runs, id);
     const run = mode ? nodeOf(runs[mode], id)! : undefined;
     if (!run) return [id, { state: "ready" }];
-    return [id, { state: run.stale ? "stale" : run.status as NodeState, run }];
+    return [id, { state: stateOf(run), run }];
   }));
 }
 

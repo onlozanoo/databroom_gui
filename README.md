@@ -364,8 +364,10 @@ The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files,
    its parameters are too.
 3. Select a node to see its rows on a sample. **Run** computes everything; the menu beside it, only a part. A change
    marks as old only what depends on it.
-4. **Save results…** writes the outputs to files, and can open one in Data Cleaning.
-5. Notes, comments and groups document the graph; none of them change what is computed.
+4. **Save results…** writes the outputs to files, and can open one in Data Cleaning. **History** says what was run before.
+5. When a step fails everything stops, unless you say otherwise: go on with the other branches (menu beside **Run**), try
+   again, or use another result in its place (panel of the node).
+6. Notes, comments and groups document the graph; none of them change what is computed.
 
 **Export…** writes the workflow as a file that
 [runs from the command line](https://github.com/onlozanoo/databroom_core/blob/main/docs/workflows.md) without the app:
