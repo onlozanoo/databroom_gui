@@ -319,6 +319,9 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   Pipeline Builder, la ayuda de cada menú, los paneles bajo su botón y dentro de una ventana de 1024 px (solo iconos).
   En Vitest, `Palette.test.tsx` y `SidePanelCollapse.test.tsx`.
   También, un nombre largo sin espacios: parte en los `_` dentro de su caja y del marco de un grupo.
+- **Menú contextual del canvas** (`canvas-menu.spec.ts`): insertar donde se abre, con ratón y teclado, dentro de un
+  grupo, y el menú del navegador sobre un nodo y sus campos; también en una ventana de 1024 px. En Vitest,
+  `CanvasMenu.test.tsx`.
 - **Configurar un paso** (`node-config.spec.ts`): los mismos parámetros desde el nodo, el panel y el diálogo (este
   solo con teclado), un valor que Core rechaza sin guardar ni ejecutar, las columnas que llegan al nodo, y el ancho y
   colapso del panel. En Vitest, `Configuration.test.tsx`.

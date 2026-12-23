@@ -821,6 +821,8 @@ const en: Messages = {
     configureTitle: "Configure {{name}}",
     editParameter: "Edit {{name}}",
     notSet: "Not set",
+    insertHere: "Insert here",
+    noDatasetsShort: "No datasets yet",
     connectForColumns: "Connect an input to choose its columns.",
     columnsUnknown: "The columns are not known yet. {{message}}",
     showPanel: "Show the selection panel",

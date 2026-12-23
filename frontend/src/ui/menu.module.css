@@ -30,6 +30,15 @@
   background: var(--line);
 }
 
+/* The item that opens a submenu, and its arrow */
+.item[data-state="open"] {
+  background: var(--surface-alt);
+}
+
+.more {
+  margin-left: auto;
+}
+
 .item[data-highlighted] {
   background: var(--accent);
   color: var(--on-accent);

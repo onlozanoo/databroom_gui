@@ -1,34 +1,14 @@
-import { ChevronDown, Database, LogOut, Merge, SlidersHorizontal, StickyNote, type LucideIcon } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Operation } from "../../api/types";
 import type { WorkflowCatalog } from "../../api/workflows";
-import { isOffered } from "../../operations/form";
 import forms from "../../ui/forms.module.css";
 import { Breakable } from "./Breakable";
 import { DRAG_TYPE } from "./Canvas";
+import { nodeFamilies, type Entry, type Family, type PaletteItem } from "./families";
 import styles from "./Palette.module.css";
-
-/** What can be put on the canvas. ``name``: the dataset of a source, the operation of a step. */
-export interface PaletteItem {
-  /** ``note``, ``markdown`` and ``group`` document the workflow: they compute nothing. */
-  kind: "source" | "operation" | "combine" | "output" | "note" | "markdown" | "group";
-  name: string;
-}
-
-interface Entry extends PaletteItem {
-  label: string;
-  hint?: string;
-}
-
-interface Family {
-  id: "source" | "operation" | "combine" | "output" | "document";
-  title: string;
-  help: string;
-  icon: LucideIcon;
-  entries: Entry[];
-}
 
 interface PaletteProps {
   catalog: WorkflowCatalog;
@@ -56,31 +36,7 @@ export function Palette({ catalog, operations, datasets, onAdd }: PaletteProps) 
   const wanted = search.trim().toLocaleLowerCase();
   const shown = wanted ? "results" : open;
 
-  const steps = (kind: "operation" | "combine"): Entry[] => {
-    const offered = new Set(catalog.nodes.find((item) => item.kind === kind)?.operations?.map((item) => item.name));
-    return operations
-      // the ones Data Cleaning offers: not the edits made by hand in its table
-      .filter((operation) => offered.has(operation.name) && isOffered(operation))
-      .map((operation) => ({ kind, name: operation.name, label: operation.title, hint: operation.summary }));
-  };
-  const families: Family[] = [
-    {
-      id: "source", title: t("pipeline.groupSources"), help: t("pipeline.helpSources"), icon: Database,
-      entries: datasets.map((name) => ({ kind: "source", name, label: name, hint: t("pipeline.sourceHint") })),
-    },
-    { id: "operation", title: t("pipeline.groupTransform"), help: t("pipeline.helpTransform"), icon: SlidersHorizontal, entries: steps("operation") },
-    { id: "combine", title: t("pipeline.groupCombine"), help: t("pipeline.helpCombine"), icon: Merge, entries: steps("combine") },
-    {
-      id: "output", title: t("pipeline.groupOutput"), help: t("pipeline.helpOutput"), icon: LogOut,
-      entries: [{ kind: "output", name: "", label: t("pipeline.outputNode"), hint: t("pipeline.outputHint") }],
-    },
-    {
-      id: "document", title: t("pipeline.groupDocument"), help: t("pipeline.helpDocument"), icon: StickyNote,
-      entries: (["note", "markdown", "group"] as const).map(
-        (kind) => ({ kind, name: "", label: t(`pipeline.${kind}`), hint: t(kind === "group" ? "pipeline.groupFrameHint" : `pipeline.${kind}Hint`) }),
-      ),
-    },
-  ];
+  const families = nodeFamilies(t, catalog, operations, datasets);
   const matches = (entry: Entry) => `${entry.label} ${entry.name}`.toLocaleLowerCase().includes(wanted);
   const results = families
     .map((family) => ({ ...family, entries: family.entries.filter(matches) }))
