@@ -20,7 +20,7 @@ import styles from "./DataCleaningModule.module.css";
 import { DataTable, type TableAction } from "./DataTable";
 import { BranchDialog } from "./BranchDialog";
 import { CLEANING_PANEL_ID, cleaningTabId, ModuleTabs, useShownTab } from "./ModuleTabs";
-import profileStyles from "./Profile.module.css";
+import profileStyles from "../../ui/Profile.module.css";
 import { ProfileView, SchemaView } from "./ProfileViews";
 import edgeStyles from "./EdgeNotice.module.css";
 import { FallbackNotice } from "./FallbackNotice";

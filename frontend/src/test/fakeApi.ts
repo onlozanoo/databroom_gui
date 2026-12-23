@@ -280,7 +280,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       }
       const answer = path.startsWith("/api/custom") ? await own.handle(method, path, body, query) : null;
       if (answer) return answer;
-      const workflow = path.startsWith("/api/workflow") ? workflows(method, path, body) : null;
+      const workflow = path.startsWith("/api/workflow") ? workflows(method, path, body, query) : null;
       if (workflow) return workflow;
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;

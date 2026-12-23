@@ -99,13 +99,20 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   and the selection panel each node's, with a notice when an input is converted. Changing the project's engine reads its
   datasets again, except those with an engine of their own. A run is `stale` when any of these engines changed inside
   the project.
-- **Workflow runs:** `POST /api/workflows/{id}/run` `{revision, scope, targets, mode, sample_rows, engine}` (a task with
-  `X-Databroom-Task: 1`; cancel it as any task). A source naming a dataset of the project (id or name) reads its source
+- **Workflow runs:** `POST /api/workflows/{id}/run` `{revision, scope, targets, mode, sample_rows, engine, automatic}` (a task
+  with `X-Databroom-Task: 1`; cancel it as any task). A new run cancels the one of the same workflow and mode that is
+  still going. `automatic: true` says that nobody asked for it: it is refused (409 `automatic_limit`, with `bytes` and
+  `limit`) when a full run would read more than 200 MB of files, or a preview more than 50 MB of the types that are read
+  whole (Excel, JSON, pickle). A source naming a dataset of the project (id or name) reads its source
   file with its current history (`config.state: "original"`: without it), on every row in `full` and on the first
   `sample_rows` in `preview`. `GET .../runs` gives the last full run and the last preview,
-  each with `stale` (the graph, a dataset or a file changed since), `GET .../runs/{run_id}/rows?node=&offset=&limit=`
-  the rows of a node, and `POST .../runs/{run_id}/publish` `{targets: {output: {folder, name, format}}, overwrite}`
-  writes outputs of a current, successful full run, never over a source, snapshot, workflow or manifest of the project.
+  each with what it was asked with, `started_at`, `seconds` and `stale`. Each node of a run says its own `stale` (it, or
+  something it depends on, changed since: its configuration or engine, a dataset, a file), `sample` (made from only the
+  first rows) and `approximate` (and a step on the way looks at other rows, so the full result can differ).
+  `GET .../progress` gives, while there is a run, `full` and `preview` with the status of each node. `GET
+  .../runs/{run_id}/rows?node=&offset=&limit=` gives the rows of a node, `GET .../runs/{run_id}/profile?node=&top=` its
+  schema and statistics, and `POST .../runs/{run_id}/publish` `{targets: {output: {folder, name, format}}, overwrite}`
+  writes current outputs of a successful full run (an old one of another branch does not stop them), never over a source, snapshot, workflow or manifest of the project.
   Results live in memory until the project is closed. An exported workflow carries, in each of those sources,
   `config.definition` (file, history and the files the history reads, with their paths on this computer), so
   `databroom workflow run` gives the same data without the project.
@@ -526,6 +533,21 @@ when the project is saved. Nothing is run from here yet.
   text is being written or a dialog is open.
 - **View:** drag the background to pan, the wheel to zoom, the buttons to zoom, fit everything or center on the
   selection, and a map of the graph. Where nodes are and the view are part of the workflow file.
+- **Running:** **Run** runs everything on all the data. The menu beside it runs up to the selected node or the selected
+  node and what follows, previews it, and sets when the workflow runs (kept in the workflow, `execution.mode`):
+  *Manual*, only when asked; *Hybrid* (by default), which previews the selected node on a sample 0.4 s after the last
+  change; *Reactive*, which also runs everything after 1.2 s without changes, computing only what is affected. What
+  starts by itself is cancelled after 20 s (preview) or 60 s (complete), is not run when its files are too large, and
+  is not tried again until something changes. Nothing is previewed by itself while the results are hidden.
+- **State of each node**, in words and with an icon: not configured, ready, waiting, running, done (with its rows),
+  failed, blocked, cancelled, or old when it, or something before it, changed since it ran.
+- **Results,** under the canvas: the rows of the selected node by pages of 100, its schema, its profile and what each
+  node of the run did (time, engine, conversions, what came from memory, why it failed). It always says whether the rows
+  are of all the data, of a sample or approximate. A complete, current result is shown before a preview, and when there
+  are both a list changes between them. The height, whether it is open and the size of the sample are remembered on this
+  computer.
+- **Save results…** writes the current outputs of a complete run to files (CSV, Excel, JSON or Parquet) in a folder,
+  and can then open one in Data Cleaning as a new dataset.
 - **Problems:** the toolbar says how many the graph has; each one of the list selects its node.
 - A change the project refuses (it changed meanwhile, no answer) stays on screen with **Try again** and **Discard**.
 

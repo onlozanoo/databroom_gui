@@ -21,6 +21,12 @@ export async function openModule(page: Page, t: Texts, module: "code" | "dataCle
   await page.getByRole("menuitem", { name: t(`modules.${module}.title`), exact: true }).click();
 }
 
+/** Leaves the whole height of Pipeline Builder to the canvas, and fits the graph in it. */
+export async function hideResults(page: Page, t: Texts): Promise<void> {
+  await page.getByRole("button", { name: t("pipeline.hideResults") }).click();
+  await page.getByRole("button", { name: t("pipeline.fit") }).click();
+}
+
 /** Opens a notice of the dataset from its tab at the right edge: its box, which closes when the pointer leaves it. */
 export async function openNotice(page: Page, t: Texts, notice: "sample" | "fallback"): Promise<Locator> {
   await page.getByRole("button", { name: pattern(t, `${notice}.title`, ["sample"]) }).click();

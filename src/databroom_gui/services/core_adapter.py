@@ -524,6 +524,15 @@ def workflow_digest(document: Dict[str, Any]) -> str:
     return _workflow(lambda core: core.semantic_digest(core.parse_workflow(document)))
 
 
+def workflow_node_digests(document: Dict[str, Any]) -> Dict[str, str]:
+    """Identity of what each node computes, with all it depends on: another one after a change means an old result."""
+    return _workflow(lambda core: core.node_digests(core.parse_workflow(document)))
+
+
+def workflow_descendants(document: Dict[str, Any], nodes) -> List[str]:
+    return _workflow(lambda core: sorted(core.descendants(core.parse_workflow(document), nodes)))
+
+
 def workflow_cache():
     """Core's results kept between the runs of a project, up to its default size."""
     from databroom import workflow
@@ -567,6 +576,16 @@ def run_rows(result, node_id: str, offset: int, limit: int) -> Dict[str, Any]:
     node = result.nodes[node_id]
     return {"columns": node.columns, "rows": _json_rows(window), "total": node.rows, "offset": offset,
             "sample": node.sample}
+
+
+def run_profile(result, node_id: str, top: int) -> Dict[str, Any]:
+    """Schema and statistics of the rows a node gave."""
+    return dict(profile(_workflow(lambda core: result.data(node_id)), top), sample=result.nodes[node_id].sample)
+
+
+def read_whole(file_type: Optional[str]) -> bool:
+    """Whether the first rows of a file of that type cost as much as all of them."""
+    return file_type in ("excel", "json", "pickle")
 
 
 def publish_run(result, targets: Dict[str, str], overwrite: bool, protected: List[str], cancel) -> Dict[str, str]:

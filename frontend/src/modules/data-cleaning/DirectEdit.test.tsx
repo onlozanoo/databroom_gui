@@ -6,8 +6,9 @@ import i18n from "../../i18n";
 import { useProjectDialogs } from "../../projects/actions";
 import { installFakeApi, makePreview, makeProjectWithDataset } from "../../test/fakeApi";
 import { renderAt } from "../../test/render";
+import { editText } from "../../ui/cellText";
 import { useWorkspaceDialogs } from "../../workspace/store";
-import { dtypeCategory, editText, equalsCondition, invalidReason } from "./cellText";
+import { dtypeCategory, equalsCondition, invalidReason } from "./cellText";
 import { useHistoryView } from "../../workspace/historyView";
 
 beforeEach(async () => {

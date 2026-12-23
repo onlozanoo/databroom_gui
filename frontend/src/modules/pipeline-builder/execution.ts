@@ -1,0 +1,301 @@
+/**
+ * When a workflow runs and what is known of its nodes. The server runs it and keeps the results; here is only what starts
+ * a run: the person, or the mode of the workflow (``execution.mode``):
+ *
+ * - ``manual``: nothing by itself.
+ * - ``hybrid``: the preview of the selected node, on the first rows, a moment after a change.
+ * - ``reactive``: also the complete run, of which only what changed is computed (the rest is in the server's memory).
+ *
+ * What starts by itself stops when it takes too long, and the server refuses it when it would read too much.
+ */
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
+
+import { ApiError } from "../../api/client";
+import { projectKey } from "../../api/projects";
+import { cancelTask } from "../../api/tasks";
+import type { EngineChoice, ProjectState } from "../../api/types";
+import {
+  keepRun, runsKey, startRun, useRunProgress, useWorkflowRuns, type NodeRun, type Progress, type RunMode,
+  type RunScope, type WorkflowRun,
+} from "../../api/workflowRuns";
+import type { WorkflowDocument, WorkflowGraph } from "../../api/workflows";
+
+export const EXECUTION_MODES = ["manual", "hybrid", "reactive"] as const;
+export type ExecutionMode = (typeof EXECUTION_MODES)[number];
+
+export const modeOf = (document: WorkflowDocument | null): ExecutionMode => {
+  const mode = document?.execution?.mode as ExecutionMode;
+  return EXECUTION_MODES.includes(mode) ? mode : "hybrid";
+};
+
+/** Until nothing changed for this long, nothing starts by itself. */
+export const DEBOUNCE_MS: Record<RunMode, number> = { preview: 400, full: 1200 };
+/** What started by itself is given up after this long. */
+export const AUTOMATIC_MS: Record<RunMode, number> = { preview: 20_000, full: 60_000 };
+
+export const SAMPLE_SIZES = [100, 1000, 10_000, 100_000];
+export const RESULTS_STORAGE_KEY = "databroom.results";
+export const MIN_RESULTS_HEIGHT = 120;
+export const MAX_RESULTS_HEIGHT = 640;
+export const DEFAULT_RESULTS_HEIGHT = 240;
+
+interface ResultsState {
+  height: number;
+  collapsed: boolean;
+  sampleRows: number;
+  set: (change: Partial<Omit<ResultsState, "set">>) => void;
+}
+
+function readResults(): Omit<ResultsState, "set"> {
+  let saved: Partial<ResultsState> = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(RESULTS_STORAGE_KEY) ?? "{}") as Partial<ResultsState>;
+  } catch {
+    // as if nothing had been saved
+  }
+  return {
+    height: heightWithin(Number(saved.height) || DEFAULT_RESULTS_HEIGHT),
+    collapsed: saved.collapsed === true,
+    sampleRows: SAMPLE_SIZES.includes(saved.sampleRows!) ? saved.sampleRows! : 1000,
+  };
+}
+
+const heightWithin = (height: number) => Math.min(MAX_RESULTS_HEIGHT, Math.max(MIN_RESULTS_HEIGHT, Math.round(height)));
+
+/** The panel of results and the size of the samples, remembered on this computer. */
+export const useResults = create<ResultsState>((set, get) => ({
+  ...readResults(),
+  set: (change) => {
+    const { set: _, ...now } = { ...get(), ...change };
+    const next = { ...now, height: heightWithin(now.height) };
+    localStorage.setItem(RESULTS_STORAGE_KEY, JSON.stringify(next));
+    set(next);
+  },
+}));
+
+/** The nodes that can run: neither they nor anything they depend on has a problem. */
+export function runnableNodes(document: WorkflowDocument, graph: WorkflowGraph): Set<string> {
+  const { nodes, edges } = document.definition;
+  const broken = new Set(graph.issues.flatMap((issue) =>
+    issue.node_id ?? edges.find((edge) => edge.id === issue.edge_id)?.to.node ?? []));
+  const pending = [...broken];
+  while (pending.length) {
+    const from = pending.pop();
+    for (const edge of edges) {
+      if (edge.from.node === from && !broken.has(edge.to.node)) {
+        broken.add(edge.to.node);
+        pending.push(edge.to.node);
+      }
+    }
+  }
+  return new Set(nodes.filter((node) => !broken.has(node.id)).map((node) => node.id));
+}
+
+export type NodeState = "unconfigured" | "ready" | "stale" | "queued" | "running" | "success" | "failed" | "blocked" | "cancelled";
+
+export interface NodeInfo {
+  state: NodeState;
+  /** The result the state speaks of. */
+  run?: NodeRun;
+}
+
+const nodeOf = (run: WorkflowRun | undefined, id: string) => {
+  const node = run?.nodes.find((item) => item.node_id === id);
+  return node && node.status !== "not_run" ? node : undefined;
+};
+
+/** The result of a node to show first: a current one before an old one, and a complete one before a preview. */
+export function bestRun(runs: Partial<Record<RunMode, WorkflowRun>>, id: string): RunMode | null {
+  const found = (["full", "preview"] as const).filter((mode) => nodeOf(runs[mode], id));
+  return found.find((mode) => !nodeOf(runs[mode], id)!.stale) ?? found[0] ?? null;
+}
+
+/** What each node is at. */
+export function nodeStates(
+  document: WorkflowDocument, runnable: Set<string>, runs: Partial<Record<RunMode, WorkflowRun>>, progress: Progress | undefined,
+): Record<string, NodeInfo> {
+  return Object.fromEntries(document.definition.nodes.map(({ id }): [string, NodeInfo] => {
+    const doing = [progress?.full?.[id], progress?.preview?.[id]].find((item) => item === "running" || item === "queued");
+    if (doing) return [id, { state: doing as NodeState }];
+    if (!runnable.has(id)) return [id, { state: "unconfigured" }];
+    const mode = bestRun(runs, id);
+    const run = mode ? nodeOf(runs[mode], id)! : undefined;
+    if (!run) return [id, { state: "ready" }];
+    return [id, { state: run.stale ? "stale" : run.status as NodeState, run }];
+  }));
+}
+
+interface Asked {
+  scope: RunScope;
+  targets: string[];
+  mode: RunMode;
+}
+
+interface Under {
+  /** Known once the run takes long. */
+  task: string | null;
+  automatic: boolean;
+  cancelled: boolean;
+}
+
+export type RunNotice = { kind: "limit" | "slow"; mode: RunMode; details?: Record<string, unknown> | null };
+
+interface ExecutionProps {
+  project: string;
+  id: string | null;
+  document: WorkflowDocument | null;
+  graph: WorkflowGraph | null;
+  /** The revision the project holds, and whether something on screen is not in it yet. */
+  revision: string | null;
+  unsent: boolean;
+  /** Resolves to the revision with all that is on screen, or null when it could not be sent. */
+  settle: () => Promise<string | null>;
+  engine: EngineChoice;
+  /** The only node selected. */
+  selected: string | null;
+}
+
+export function useExecution({ project, id, document, graph, revision, unsent, settle, engine, selected }: ExecutionProps) {
+  const client = useQueryClient();
+  const query = useWorkflowRuns(project, id);
+  const { sampleRows, collapsed } = useResults();
+  const [under, setUnder] = useState<Partial<Record<RunMode, Under>>>({});
+  const [error, setError] = useState<unknown>(null);
+  const [notice, setNotice] = useState<RunNotice | null>(null);
+  const latest = useRef<Partial<Record<RunMode, Under>>>({});
+  const mode = modeOf(document);
+
+  const runs = useMemo(
+    () => Object.fromEntries((query.data ?? []).map((run) => [run.mode, run])) as Partial<Record<RunMode, WorkflowRun>>,
+    [query.data],
+  );
+  // a change can make old some of the results
+  const asked = useRef(revision);
+  useEffect(() => {
+    if (asked.current === revision) return;
+    asked.current = revision;
+    if (id !== null) void client.invalidateQueries({ queryKey: runsKey(project, id) });
+  }, [client, id, project, revision]);
+  const running = Boolean(under.full || under.preview);
+  const progress = useRunProgress(project, id, running);
+  const runnable = useMemo(
+    () => (document && graph ? runnableNodes(document, graph) : new Set<string>()), [document, graph],
+  );
+  const states = useMemo(
+    () => (document ? nodeStates(document, runnable, runs, progress) : {}), [document, runnable, runs, progress],
+  );
+
+  const give = useCallback((what: Under) => {
+    what.cancelled = true;
+    // one that has not become a task yet is cancelled when it does, or its answer is ignored
+    if (what.task) void cancelTask(what.task).catch(() => undefined);
+  }, []);
+  const cancel = useCallback((which: RunMode) => {
+    const what = latest.current[which];
+    if (what) give(what);
+  }, [give]);
+
+  const start = useCallback(async (what: Asked, automatic = false) => {
+    if (id === null) return;
+    const previous = latest.current[what.mode];
+    if (previous) give(previous);
+    const mine: Under = { task: null, automatic, cancelled: false };
+    latest.current[what.mode] = mine;
+    setUnder((all) => ({ ...all, [what.mode]: mine }));
+    setNotice(null);
+    if (!automatic) setError(null);
+    const current = () => latest.current[what.mode] === mine;
+    const elsewhere = () => client.getQueryData<ProjectState>(projectKey)?.path !== project;
+    let slow = false;
+    const timer = automatic ? setTimeout(() => {
+      slow = true;
+      give(mine);
+    }, AUTOMATIC_MS[what.mode]) : undefined;
+    try {
+      const base = await settle();
+      if (base === null || mine.cancelled) return;
+      const run = await startRun(id, {
+        ...what, revision: base, sample_rows: useResults.getState().sampleRows, engine, automatic,
+      }, (task) => {
+        mine.task = task;
+        if (mine.cancelled) give(mine);
+      });
+      // an answer that was given up, or of another opening of the project, is not shown; the server says what it keeps
+      if (current() && !mine.cancelled && !elsewhere()) keepRun(client, project, id, run);
+    } catch (failure) {
+      const code = failure instanceof ApiError ? failure.code : null;
+      if (!current() || elsewhere() || code === "task_cancelled" || code === "revision_conflict") return;
+      if (code === "automatic_limit") setNotice({ kind: "limit", mode: what.mode, details: (failure as ApiError).details });
+      else setError(failure);
+    } finally {
+      clearTimeout(timer);
+      if (current()) {
+        latest.current[what.mode] = undefined;
+        setUnder((all) => ({ ...all, [what.mode]: undefined }));
+        if (slow) setNotice({ kind: "slow", mode: what.mode });
+      }
+      if (!elsewhere()) void client.invalidateQueries({ queryKey: runsKey(project, id) });
+    }
+  }, [client, engine, give, id, project, settle]);
+
+  // what one workflow asked for says nothing in another, and nobody waits for it any more
+  useEffect(() => {
+    setError(null);
+    setNotice(null);
+    const mine = latest.current;
+    return () => {
+      for (const what of [mine.full, mine.preview]) if (what?.automatic) give(what);
+    };
+  }, [id, give]);
+
+  const calm = revision !== null && !unsent && query.isSuccess;
+  const shown = selected !== null && runnable.has(selected) ? selected : null;
+  const seen = shown === null ? undefined : nodeOf(runs.preview, shown);
+  const previewed = Boolean(seen && !seen.stale && runs.preview!.sample_rows === sampleRows && runs.preview!.engine === engine);
+  const complete = shown === null ? undefined : nodeOf(runs.full, shown);
+  const wantsPreview = mode !== "manual" && !collapsed && calm && shown !== null && !previewed
+    && !(complete?.status === "success" && !complete.stale);
+  /** What the last run by itself was for: one that failed is not tried again until something changes. */
+  const tried = useRef<Partial<Record<RunMode, string>>>({});
+  const previewFor = JSON.stringify([id, shown, revision, sampleRows, engine, seen?.stale]);
+  useEffect(() => {
+    if (!wantsPreview || tried.current.preview === previewFor) return;
+    const timer = setTimeout(() => {
+      tried.current.preview = previewFor;
+      void start({ mode: "preview", scope: "until", targets: [shown!] }, true);
+    }, DEBOUNCE_MS.preview);
+    return () => clearTimeout(timer);
+  }, [wantsPreview, previewFor, shown, start]);
+
+  const targets = [...runnable];
+  const missing = targets.filter((node) => {
+    const result = nodeOf(runs.full, node);
+    return !result || result.stale;
+  });
+  const wantsFull = mode === "reactive" && calm && missing.length > 0;
+  const fullFor = JSON.stringify([id, revision, engine, runs.full?.stale]);
+  const all = targets.length === document?.definition.nodes.length;
+  const targetList = targets.join("\n");
+  useEffect(() => {
+    if (!wantsFull || tried.current.full === fullFor) return;
+    const timer = setTimeout(() => {
+      tried.current.full = fullFor;
+      void start(all ? { mode: "full", scope: "all", targets: [] }
+        : { mode: "full", scope: "selection", targets: targetList.split("\n") }, true);
+    }, DEBOUNCE_MS.full);
+    return () => clearTimeout(timer);
+  }, [wantsFull, fullFor, all, targetList, start]);
+
+  return {
+    mode, runs, states, runnable, running: { full: Boolean(under.full), preview: Boolean(under.preview) }, error, notice,
+    dismiss: () => {
+      setError(null);
+      setNotice(null);
+    },
+    start, cancel,
+  };
+}
+
+export type Execution = ReturnType<typeof useExecution>;

@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { create } from "zustand";
 
 import { useProject, useSelectModule } from "../../api/projects";
-import styles from "./Profile.module.css";
+import styles from "../../ui/Profile.module.css";
 
 const TABS = ["data", "profile", "schema"] as const;
 export type CleaningTab = (typeof TABS)[number];

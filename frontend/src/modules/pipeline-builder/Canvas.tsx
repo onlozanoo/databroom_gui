@@ -19,9 +19,10 @@ import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode } f
 import buttons from "../../ui/buttons.module.css";
 import styles from "./Canvas.module.css";
 import {
-  Actions, GroupView, NoteView, Quick, StepView, type AnyNode, type NodeActions, type QuickFields,
+  Actions, GroupView, NoteView, Quick, States, StepView, type AnyNode, type NodeActions, type QuickFields,
 } from "./CanvasNodes";
 import { CanvasMenu, insertsAt } from "./CanvasMenu";
+import type { NodeInfo } from "./execution";
 import type { Family, PaletteItem } from "./families";
 import { toFlow, type Box, type GraphEdit, type Point } from "./graphAdapter";
 import type { NodeText } from "./nodeText";
@@ -54,6 +55,8 @@ interface CanvasProps {
   catalog: WorkflowCatalog;
   describe: (node: WorkflowNode) => NodeText;
   selection: Selection;
+  /** What each node is at. */
+  states: Record<string, NodeInfo>;
   /** Fields drawn inside a node. */
   quick: QuickFields | null;
   onSelection: (change: (selection: Selection) => Selection) => void;
@@ -80,7 +83,7 @@ function useStable<A extends unknown[]>(handler: (...args: A) => void): (...args
 }
 
 const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
-  { document, graph, catalog, describe, selection, quick, families, onSelection, onEdit, onConnect, onAddItem }, ref,
+  { document, graph, catalog, describe, selection, states, quick, families, onSelection, onEdit, onConnect, onAddItem }, ref,
 ) {
   const { t } = useTranslation();
   const flow = useReactFlow<AnyNode, Edge>();
@@ -256,6 +259,7 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
       }}
       >
         <Actions.Provider value={actions}>
+          <States.Provider value={states}>
           <Quick.Provider value={quick}>
             <ReactFlow<AnyNode, Edge>
               nodes={nodes}
@@ -294,6 +298,7 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
               />
             </ReactFlow>
           </Quick.Provider>
+          </States.Provider>
         </Actions.Provider>
       </div>
     </CanvasMenu>

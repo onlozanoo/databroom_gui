@@ -42,6 +42,7 @@ class Task:
     kind: str
     name: str
     dataset_id: Optional[str]
+    key: Optional[str] = None  # a new task with the same one takes the place of this one
     started: float = field(default_factory=time.time)
     status: str = RUNNING
     finished: Optional[float] = None
@@ -83,8 +84,10 @@ class TaskManager:
         self._tasks: Dict[str, Task] = {}
         self._lock = threading.Lock()
 
-    def start(self, kind: str, name: str, dataset_id: Optional[str], work: Callable[[], Any]) -> Task:
-        task = Task(id=f"tk_{uuid.uuid4().hex[:12]}", kind=kind, name=name, dataset_id=dataset_id)
+    def start(self, kind: str, name: str, dataset_id: Optional[str], work: Callable[[], Any],
+              key: Optional[str] = None) -> Task:
+        """``key``: what the task gives the current value of (a preview): the running ones with it are given up."""
+        task = Task(id=f"tk_{uuid.uuid4().hex[:12]}", kind=kind, name=name, dataset_id=dataset_id, key=key)
         context = contextvars.copy_context()
 
         def run() -> None:
@@ -107,7 +110,13 @@ class TaskManager:
 
         with self._lock:
             self._forget_old()
+            replaced = [other for other in self._tasks.values() if key is not None and other.key == key
+                        and other.status == RUNNING]
+            for other in replaced:
+                other.status = CANCELLING
             self._tasks[task.id] = task
+        for other in replaced:
+            functions.give_up(other.cancellation)
         threading.Thread(target=context.run, args=(run,), name=f"databroom-{task.id}", daemon=True).start()
         return task
 
