@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { FilePlus2, FolderInput, FolderOutput, Redo2, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import { Cpu, FilePlus2, FolderInput, FolderOutput, Redo2, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -22,6 +22,7 @@ import { DeleteWorkflowDialog, ExportWorkflowDialog, ImportWorkflowDialog, NewWo
 import {
   applyGraphEdit, groupOf, groupsOf, itemBoxes, newId, notesOf, portsOf, type Point,
 } from "./graphAdapter";
+import { EngineDialog, useEngineLevels } from "./Engines";
 import { NodePanel } from "./NodePanel";
 import {
   applyChange, carriedBy, carriedOperation, customConfig, nodeOperation, parametersOf, quickParams, withParameters,
@@ -54,7 +55,7 @@ export function PipelineBuilder() {
   return <Builder key={project.data.path} project={project.data} />;
 }
 
-type DialogKind = "new" | "import" | "export" | "delete" | null;
+type DialogKind = "new" | "import" | "export" | "delete" | "engine" | null;
 
 function Builder({ project }: { project: ProjectState }) {
   const { t, i18n } = useTranslation();
@@ -62,7 +63,9 @@ function Builder({ project }: { project: ProjectState }) {
   const entries = project.manifest.workflows ?? [];
   const asked = useWorkflowStore((state) => state.open[project.path]);
   const current = entries.find((entry) => entry.id === asked) ?? entries[0] ?? null;
-  const editor = useWorkflowEditor(project.path, current?.id ?? null);
+  const editor = useWorkflowEditor(project.path, current?.id ?? null, JSON.stringify([
+    project.manifest.settings, project.manifest.datasets.map((dataset) => [dataset.id, dataset.name, dataset.engine]),
+  ]));
   const catalog = useWorkflowCatalog();
   const operations = useOperations(i18n.resolvedLanguage ?? "en");
   const own = useOwnOperations().data;
@@ -75,6 +78,7 @@ function Builder({ project }: { project: ProjectState }) {
   const datasets = project.manifest.datasets.map((dataset) => dataset.name);
   const names = datasets.join("\n");
   const { document, graph, edit, read } = editor;
+  const engine = useEngineLevels(document, (project.manifest.settings as { engine?: unknown } | undefined)?.engine);
   const untrusted = graph?.untrusted;
   const describe = useCallback(
     (node: WorkflowNode) => nodeText(
@@ -300,8 +304,9 @@ function Builder({ project }: { project: ProjectState }) {
   const operation = !selected || !catalog.data ? null
     : selected.kind === "custom" ? carriedOperation(ownDefinition, operations.data ?? [])
     : nodeOperation(selected, catalog.data, operations.data ?? []);
-  const known = operation && editor.saved?.document.definition.nodes.some((node) => node.id === selected!.id);
-  const reaching = useNodeInputs(project.path, current?.id ?? "", known ? selected!.id : null, editor.saved?.revision ?? "");
+  const known = selected && selected.kind !== "source" && selected.kind !== "output" && editor.saved?.document.definition.nodes.some((node) => node.id === selected.id);
+  const reaching = useNodeInputs(project.path, current?.id ?? "", known ? selected.id : null, editor.saved?.revision ?? "",
+    engine.general);
 
   const columnsHint = (): string | null => {
     if (!operation?.params.some((param) => param.kind === "column" || param.kind === "columns") || !document) return null;
@@ -409,6 +414,15 @@ function Builder({ project }: { project: ProjectState }) {
       )}
     </>
   );
+  const engineDialog = dialog === "engine" && (
+    <EngineDialog
+      levels={engine}
+      onWorkflow={(chosenEngine) => edit((doc) => (
+        { ...doc, execution: { ...doc.execution, engine: chosenEngine } }
+      ))}
+      onClose={() => setDialog(null)}
+    />
+  );
   const action = (kind: DialogKind, label: string, Icon: typeof FilePlus2, primary = false) => (
     <button type="button" className={primary ? buttons.primary : buttons.button} onClick={() => setDialog(kind)}>
       <Icon size={14} aria-hidden="true" />
@@ -467,6 +481,7 @@ function Builder({ project }: { project: ProjectState }) {
         {action("import", t("pipeline.import"), FolderInput)}
         {action("export", t("pipeline.export"), FolderOutput)}
         {action("delete", t("pipeline.delete"), Trash2)}
+        {document && action("engine", t("pipeline.engineButton", { engine: t(`engine.${engine.current}`) }), Cpu)}
         {history("undo", Undo2)}
         {history("redo", Redo2)}
         {document && graph && (
@@ -541,6 +556,8 @@ function Builder({ project }: { project: ProjectState }) {
             />
             <NodePanel
               form={form}
+              engines={editor.engines}
+              reaching={known ? reaching.data : undefined}
               document={document}
               graph={graph}
               catalog={catalog.data}
@@ -560,6 +577,7 @@ function Builder({ project }: { project: ProjectState }) {
         </div>
       )}
       {dialogs}
+      {engineDialog}
     </div>
   );
 }

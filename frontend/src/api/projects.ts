@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { getJson, sendJson } from "./client";
 import { withReview } from "./review";
-import type { FolderListing, ProjectState, RecentProject, RecoverableProject } from "./types";
+import type { EngineChoice, FolderListing, ProjectState, RecentProject, RecoverableProject } from "./types";
 
 export const projectKey = ["project"] as const;
 /** What Home lists: recent projects and changes to recover. */
@@ -99,6 +99,18 @@ export const useSaveProjectAs = () =>
   useProjectMutation((v: { parent: string; name: string }) => sendJson<ProjectState>("POST", "/project/save-as", v));
 export const useRenameProject = () =>
   useProjectMutation((v: { name: string }) => sendJson<ProjectState>("PATCH", "/project", v));
+/** ``inherit``: the project sets none. The datasets without an engine of their own are read again with it. */
+export function useSetProjectEngine() {
+  const queryClient = useQueryClient();
+  const mutation = useProjectMutation((v: { engine: EngineChoice | "inherit" }) =>
+    sendJson<ProjectState>("PATCH", "/project", v));
+  const { mutate } = mutation;
+  return {
+    ...mutation,
+    mutate: (v: { engine: EngineChoice | "inherit" }) =>
+      mutate(v, { onSuccess: () => void queryClient.invalidateQueries({ queryKey: datasetsKey }) }),
+  };
+}
 /** Remember the module last used with the project and its view (UI state: the project is not marked as changed). */
 export const useSelectModule = () =>
   useProjectMutation(({ moduleId, view }: { moduleId: string; view?: string }) =>

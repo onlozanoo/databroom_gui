@@ -2,13 +2,16 @@ import { ArrowDown, ArrowUp, Copy, CopyPlus, Group, ListOrdered, PanelRightClose
 import { useTranslation } from "react-i18next";
 
 import type { Operation } from "../../api/types";
-import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode } from "../../api/workflows";
+import type {
+  NodeEngine, NodeInputs, WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode,
+} from "../../api/workflows";
 import { ReviewButton } from "../../code/ReviewDialog";
 import { rem } from "../../theme/scale";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import { Breakable } from "./Breakable";
 import type { CanvasConnection, Selection } from "./Canvas";
+import { NodeEngineField } from "./Engines";
 import { InspectorResizer } from "./InspectorResizer";
 import { useInspector } from "./inspectorSize";
 import { annotationsOf, commentOf, groupsOf, notesOf, portsOf, siblings, type GraphEdit } from "./graphAdapter";
@@ -23,6 +26,10 @@ import { TextField } from "./TextField";
 interface NodePanelProps {
   /** The fields of the selected node, when its operation has them. */
   form: NodeForm | null;
+  /** The engine set for each node. */
+  engines: Record<string, NodeEngine>;
+  /** What reaches the selected node, when it is known. */
+  reaching: NodeInputs | undefined;
   document: WorkflowDocument;
   graph: WorkflowGraph;
   catalog: WorkflowCatalog;
@@ -128,7 +135,7 @@ export function NodePanel(props: NodePanelProps) {
 }
 
 function Node({
-  node, titleOf, form, document, graph, catalog, operations, datasets, describe, onEdit, onConnect,
+  node, titleOf, form, engines, reaching, document, graph, catalog, operations, datasets, describe, onEdit, onConnect,
 }: NodePanelProps & { node: WorkflowNode; titleOf: (id: string) => string }) {
   const { t } = useTranslation();
   const text = describe(node);
@@ -270,6 +277,15 @@ function Node({
             ))}
           </dl>
         </div>
+      )}
+      {node.kind !== "output" && (
+        <NodeEngineField
+          node={node}
+          set={engines[node.id]}
+          reaching={reaching}
+          titleOf={titleOf}
+          onChange={(config) => onEdit({ type: "config", node: node.id, config })}
+        />
       )}
       {node.kind === "subpipeline" && <StepList node={node} operations={operations} />}
       {issues.length > 0 && (

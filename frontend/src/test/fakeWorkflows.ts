@@ -2,8 +2,8 @@
  * The workflow routes of the fake server. The graph check is a small stand-in for Core's: ports of the catalog below,
  * missing inputs, a taken input and cycles.
  */
-import type { GraphIssue, SubpipelineSource, Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../api/workflows";
-import type { ProjectState } from "../api/types";
+import type { GraphIssue, NodeEngine, SubpipelineSource, Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../api/workflows";
+import type { Engine, EngineChoice, ProjectState } from "../api/types";
 import { NODE_PARAMS } from "./workflowOperations";
 
 const port = (name: string, extra: Partial<{ variadic: boolean; min: number }> = {}) =>
@@ -100,12 +100,14 @@ export interface FakeWorkflows {
   files: Record<string, WorkflowDocument>;
   /** The columns of each dataset; a step gives the columns of its first input. */
   columns: Record<string, string[]>;
+  /** The engine of each dataset (pandas without one). */
+  engines: Record<string, "pandas" | "polars">;
   /** What a subpipeline made from ``pipeline:<id>`` or ``dataset:<id>`` is; without it, there are no steps. */
   subpipelines: Record<string, SubpipelineSource>;
 }
 
 export const noWorkflows = (): FakeWorkflows => ({
-  documents: {}, refuse: null, exported: [], files: {}, columns: {}, subpipelines: {},
+  documents: {}, refuse: null, exported: [], files: {}, columns: {}, engines: {}, subpipelines: {},
 });
 
 interface Server {
@@ -127,6 +129,7 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
   const listed = () => server.project()?.manifest.workflows ?? [];
   const described = (id: string): Workflow => ({
     id, revision: `r${revisions[id] ?? 0}`, document: state.documents[id], graph: checked(state.documents[id]),
+    engines: enginesOf(state.documents[id]),
     history: {
       undo: stacks.undo[id]?.length ?? 0,
       redo: stacks.redo[id]?.length ?? 0,
@@ -186,12 +189,33 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     const edge = document.definition.edges.find((item) => item.to.node === id);
     return edge ? columnsOf(document, edge.from.node) : null;
   };
+  const setIn = (value: unknown) => (value && value !== "inherit" ? value as EngineChoice : null);
+  const enginesOf = (document: WorkflowDocument): Workflow["engines"] => Object.fromEntries(
+    document.definition.nodes.filter((node) => node.kind !== "output").map((node) => {
+      const levels: [NodeEngine["level"], unknown][] = [
+        ["node", node.config.engine], ["dataset", node.kind === "source" ? state.engines[String(node.config.source)] : null],
+        ["workflow", document.execution?.engine],
+        ["project", (server.project()?.manifest.settings as { engine?: string } | undefined)?.engine],
+      ];
+      const [level, engine] = levels.find(([, value]) => setIn(value)) ?? ["general", "auto"];
+      return [node.id, { engine: engine as EngineChoice, level }];
+    }),
+  );
+  /** The engine a node works in: the one set for it or that of its first input. */
+  const worksIn = (document: WorkflowDocument, id: string): Engine | null => {
+    const set = enginesOf(document)[id]?.engine;
+    if (set && set !== "auto") return set;
+    const edge = document.definition.edges.find((item) => item.to.node === id);
+    return edge ? worksIn(document, edge.from.node) : "pandas";
+  };
   const nodeInputs = (document: WorkflowDocument, id: string) => ({
     inputs: document.definition.edges.filter((edge) => edge.to.node === id).map((edge) => ({
       port: edge.to.port,
       node: edge.from.node,
       columns: columnsOf(document, edge.from.node)?.map((name) => ({ name, dtype: "object" })) ?? null,
+      engine: worksIn(document, edge.from.node),
     })),
+    engine: worksIn(document, id),
     problem: null,
   });
   return (method: string, path: string, body: Record<string, any>): Response | null => { // eslint-disable-line @typescript-eslint/no-explicit-any
