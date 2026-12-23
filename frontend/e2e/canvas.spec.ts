@@ -72,11 +72,20 @@ test("a documented workflow: notes, a comment, a group, copies, undo, and all of
   await node(unique).click();
   await panel.getByRole("textbox", { name: t("pipeline.comment") }).fill("Revisar las claves");
   const free = (await canvas.boundingBox())!;
-  await (await offered(t("pipeline.groupDocument"), t("pipeline.note")))
-    .dragTo(canvas, { targetPosition: { x: 40, y: free.height - 250 } });
+  /** Drag a node of a menu to a place of the canvas as a hand does: the menu leaves the way once the drag starts. */
+  const drop = async (label: string, x: number, y: number) => {
+    const item = await offered(t("pipeline.groupDocument"), label);
+    const from = (await item.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 20, from.y + from.height / 2 + 20, { steps: 4 });
+    await page.mouse.move(free.x + x, free.y + y, { steps: 8 });
+    await page.mouse.up();
+    await expect(palette.getByRole("group", { name: t("pipeline.groupDocument") })).toBeHidden();
+  };
+  await drop(t("pipeline.note"), 40, free.height - 250);
   await panel.getByRole("textbox", { name: t("pipeline.noteText") }).fill("Archivo mensual");
-  await (await offered(t("pipeline.groupDocument"), t("pipeline.markdown")))
-    .dragTo(canvas, { targetPosition: { x: free.width - 300, y: 80 } });
+  await drop(t("pipeline.markdown"), free.width - 300, 80); // under where its own menu was
   await panel.getByRole("textbox", { name: t("pipeline.markdownText") }).fill("## Origen\n\n- ventas.csv");
   await page.getByRole("button", { name: t("pipeline.fit") }).click();
   await expect(canvas.getByRole("heading", { name: "Origen", exact: true })).toBeVisible(); // drawn with its format
