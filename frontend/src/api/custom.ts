@@ -2,7 +2,7 @@ import { useIsFetching, useIsMutating, useMutation, useQuery, useQueryClient, ty
 
 import { ApiError, getJson, sendJson } from "./client";
 import { previewKey, useSettled } from "./datasets";
-import { customKey, datasetsKey, projectKey, useProject, useProjectMutation } from "./projects";
+import { customKey, datasetsKey, projectKey, useProject, useProjectMutation, workflowsKey } from "./projects";
 import { withReview } from "./review";
 import type {
   DatasetEntry, FunctionRun, FunctionTry, MacroDefinition, MacroDraft, MacroField, MacroStep, OwnFunction, OwnKind, OwnMacro,
@@ -165,6 +165,7 @@ function useRefreshData() {
     void queryClient.invalidateQueries({ queryKey: customKey });
     void queryClient.invalidateQueries({ queryKey: datasetsKey });
     void queryClient.invalidateQueries({ queryKey: ["pipelines"] });
+    void queryClient.invalidateQueries({ queryKey: workflowsKey });
   };
 }
 

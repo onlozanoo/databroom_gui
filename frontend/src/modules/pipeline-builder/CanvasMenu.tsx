@@ -63,8 +63,8 @@ export function CanvasMenu({ families, onPick, onClose, children }: CanvasMenuPr
               <ContextMenu.Portal>
                 <ContextMenu.SubContent className={menu.menu} collisionPadding={8}>
                   {entries(family)}
-                  {!family.entries.length && (
-                    <ContextMenu.Item className={menu.item} disabled>{t("pipeline.noDatasetsShort")}</ContextMenu.Item>
+                  {!family.entries.length && family.empty && (
+                    <ContextMenu.Item className={menu.item} disabled>{family.empty.short}</ContextMenu.Item>
                   )}
                 </ContextMenu.SubContent>
               </ContextMenu.Portal>

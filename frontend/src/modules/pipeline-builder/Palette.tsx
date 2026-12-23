@@ -2,18 +2,14 @@ import { ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { Operation } from "../../api/types";
-import type { WorkflowCatalog } from "../../api/workflows";
 import forms from "../../ui/forms.module.css";
 import { Breakable } from "./Breakable";
 import { DRAG_TYPE } from "./Canvas";
-import { nodeFamilies, type Entry, type Family, type PaletteItem } from "./families";
+import type { Entry, Family, PaletteItem } from "./families";
 import styles from "./Palette.module.css";
 
 interface PaletteProps {
-  catalog: WorkflowCatalog;
-  operations: Operation[];
-  datasets: string[];
+  families: Family[];
   onAdd: (item: PaletteItem) => void;
 }
 
@@ -21,7 +17,7 @@ interface PaletteProps {
  * The nodes to add, one menu per family at the top of the canvas: by clicking (or Enter) or by dragging them to their
  * place. Each family explains itself under the pointer or the keyboard focus; the search looks in all of them.
  */
-export function Palette({ catalog, operations, datasets, onAdd }: PaletteProps) {
+export function Palette({ families, onAdd }: PaletteProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<Family["id"] | null>(null);
   const [search, setSearch] = useState("");
@@ -29,6 +25,7 @@ export function Palette({ catalog, operations, datasets, onAdd }: PaletteProps) 
   const [dragging, setDragging] = useState(false);
   const bar = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const tipBox = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
   const triggers = useRef<Partial<Record<Family["id"], HTMLButtonElement | null>>>({});
   const quiet = useRef(false); // the focus given back to a button does not open its help
@@ -36,7 +33,6 @@ export function Palette({ catalog, operations, datasets, onAdd }: PaletteProps) 
   const wanted = search.trim().toLocaleLowerCase();
   const shown = wanted ? "results" : open;
 
-  const families = nodeFamilies(t, catalog, operations, datasets);
   const matches = (entry: Entry) => `${entry.label} ${entry.name}`.toLocaleLowerCase().includes(wanted);
   const results = families
     .map((family) => ({ ...family, entries: family.entries.filter(matches) }))
@@ -81,6 +77,14 @@ export function Palette({ catalog, operations, datasets, onAdd }: PaletteProps) 
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, [shown, wanted]);
+
+  // the help too: it hangs under its button, moved left when it would not fit
+  useLayoutEffect(() => {
+    const node = tipBox.current;
+    const family = node?.parentElement;
+    if (!node || !family || !bar.current) return;
+    node.style.left = `${Math.min(0, Math.max(-family.offsetLeft, bar.current.clientWidth - family.offsetLeft - node.offsetWidth))}px`;
+  }, [tip, shown]);
 
   useLayoutEffect(() => {
     if (open) panel.current?.querySelector("button")?.focus();
@@ -165,7 +169,7 @@ export function Palette({ catalog, operations, datasets, onAdd }: PaletteProps) 
             <ChevronDown size={12} aria-hidden="true" />
           </button>
           {tip === key && !shown && (
-            <div className={styles.tip}>
+            <div ref={tipBox} className={styles.tip}>
               <div id={`${id}-tip`} role="tooltip">
                 <strong>{title}</strong>
                 <span>{help}</span>
@@ -207,7 +211,7 @@ export function Palette({ catalog, operations, datasets, onAdd }: PaletteProps) 
           ) : family ? (
             <>
               <p className={styles.help}>{family.help}</p>
-              {!family.entries.length && family.id === "source" && <p className={forms.hint}>{t("pipeline.noDatasets")}</p>}
+              {!family.entries.length && family.empty && <p className={forms.hint}>{family.empty.long}</p>}
               {items(family.entries)}
             </>
           ) : null}

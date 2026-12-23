@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { getJson, sendJson } from "./client";
 import { useProjectMutation, workflowsKey } from "./projects";
+import type { UntrustedFunction } from "./review";
 import type { ProjectState } from "./types";
 
 /** A Core ``databroom-workflow`` document. Keys this version does not know are kept as they are. */
@@ -88,6 +89,8 @@ export interface WorkflowGraph {
   issues: GraphIssue[];
   /** Of each node whose configuration says them. */
   ports: Record<string, NodePorts>;
+  /** The users' code the nodes carry that this computer has not confirmed: it does not run. */
+  untrusted: (UntrustedFunction & { node_id: string })[];
 }
 
 export interface Workflow {
@@ -165,6 +168,21 @@ export function useNodeInputs(project: string, id: string, node: string | null, 
 /** The problems and ports of a document that is being edited, without saving it. */
 export const checkWorkflow = (document: WorkflowDocument) =>
   sendJson<WorkflowGraph>("POST", "/workflows/check", { document });
+
+/** A document with the chain of ``nodes`` as one subpipeline (``node_id``). Nothing is saved. */
+export const collapseNodes = (document: WorkflowDocument, nodes: string[], label?: string) =>
+  sendJson<{ document: WorkflowDocument; node_id: string }>("POST", "/workflows/collapse", { document, nodes, label });
+
+/** What a subpipeline made from a saved pipeline or the steps of a dataset is configured with: a copy. */
+export interface SubpipelineSource {
+  label: string;
+  pipeline: Record<string, unknown>;
+  /** Steps that only make sense on the same rows: ``edit_cells``, ``remove_rows``. */
+  warnings: { code: string; count: number }[];
+}
+
+export const readSubpipeline = (source: { pipeline: string } | { dataset: string }) =>
+  sendJson<SubpipelineSource>("POST", "/workflows/subpipelines", source);
 
 export const putWorkflow = (id: string, document: WorkflowDocument, revision: string) =>
   sendJson<WithWorkflow>("PUT", `/workflows/${encodeURIComponent(id)}`, { document, revision });

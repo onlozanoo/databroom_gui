@@ -144,9 +144,38 @@ def workflow_catalog() -> Dict[str, Any]:
     return {"port_types": workflow.port_types(), "nodes": workflow.describe_nodes()}
 
 
+def _node_steps(node: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The steps a node carries: what a custom node runs, a subpipeline's pipeline and a source's history."""
+    config = node["config"]
+    if node["kind"] == "custom":
+        steps = [{"function": config.get("operation"), "kwargs": config.get("kwargs")}]
+    else:
+        holder = config.get("pipeline" if node["kind"] == "subpipeline" else "definition")
+        steps = holder.get("steps") if isinstance(holder, dict) else None
+    return [step for step in steps if isinstance(step, dict) and isinstance(step.get("kwargs") or {}, dict)] \
+        if isinstance(steps, list) else []
+
+
+def collapse_workflow(document: Dict[str, Any], nodes: List[str], label: Optional[str]) -> Dict[str, Any]:
+    """The workflow with a chain of nodes as one subpipeline node: ``document`` and ``node_id``."""
+    def collapse(core):
+        made, node_id = core.collapse_to_subpipeline(core.parse_workflow(document), nodes, label=label)
+        return {"document": made.document, "node_id": node_id}
+
+    return _workflow(collapse)
+
+
+def locate_pipeline_datasets(pipeline: Any, base_dir: str) -> None:
+    """Name by their full path the files a pipeline kept in a node reads, relative to ``base_dir``."""
+    datasets = pipeline.get("datasets") if isinstance(pipeline, dict) else None
+    for source in (datasets or {}).values():
+        if isinstance(source, dict) and isinstance(source.get("path"), str):
+            source["path"] = str((Path(base_dir) / source["path"]).resolve())
+
+
 def inspect_workflow(document: Dict[str, Any]) -> Dict[str, Any]:
-    """What stops the graph from running (``issues``, coded like the errors) and the ports of each node that can
-    tell them (``ports``)."""
+    """What stops the graph from running (``issues``, coded like the errors), the ports of each node that can tell
+    them (``ports``) and the users' functions its nodes carry that this computer does not trust (``untrusted``)."""
     def inspect(core):
         parsed = core.parse_workflow(document)
         ports = {}
@@ -157,7 +186,9 @@ def inspect_workflow(document: Dict[str, Any]) -> Dict[str, Any]:
                 pass
         issues = [{"code": f"workflow_{problem.code}", "message": problem.message, "node_id": problem.node_id,
                    "edge_id": problem.edge_id} for problem in core.check_graph(parsed)]
-        return {"issues": issues, "ports": ports}
+        untrusted = [{"node_id": node["id"], **code} for node in parsed.nodes
+                     for code in untrusted_functions(_node_steps(node))]
+        return {"issues": issues, "ports": ports, "untrusted": untrusted}
 
     return _workflow(inspect)
 

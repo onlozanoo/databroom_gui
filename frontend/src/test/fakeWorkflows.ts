@@ -2,7 +2,7 @@
  * The workflow routes of the fake server. The graph check is a small stand-in for Core's: ports of the catalog below,
  * missing inputs, a taken input and cycles.
  */
-import type { GraphIssue, Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../api/workflows";
+import type { GraphIssue, SubpipelineSource, Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../api/workflows";
 import type { ProjectState } from "../api/types";
 import { NODE_PARAMS } from "./workflowOperations";
 
@@ -25,6 +25,9 @@ export const WORKFLOW_CATALOG: WorkflowCatalog = {
       kind: "combine",
       operations: [step("join", [port("left"), port("right")]), step("concat", [port("inputs", { variadic: true, min: 2 })])],
     },
+    { kind: "validation", operations: [step("validate"), step("reconcile", [port("left"), port("right")])] },
+    { kind: "custom", inputs: [port("input")], outputs: [port("result")] },
+    { kind: "subpipeline", inputs: [port("input")], outputs: [port("result")] },
     { kind: "output", inputs: [port("input")], outputs: [] },
   ],
 };
@@ -36,7 +39,7 @@ export function emptyWorkflow(id: string, name: string): WorkflowDocument {
   };
 }
 
-function check(document: WorkflowDocument): WorkflowGraph {
+function check(document: WorkflowDocument, untrusted: Server["untrusted"]): WorkflowGraph {
   const { nodes, edges } = document.definition;
   const issues: GraphIssue[] = [];
   const issue = (code: string, node_id: string | null, edge_id: string | null = null) =>
@@ -78,7 +81,12 @@ function check(document: WorkflowDocument): WorkflowGraph {
     from(node.id);
     if (reached.has(node.id)) issue("cycle", node.id);
   }
-  return { issues, ports: {} };
+  const code = nodes.flatMap((node) => {
+    const source = (node.config.kwargs as { source?: unknown } | undefined)?.source;
+    const found = node.kind === "custom" && typeof source === "string" ? untrusted(source) : null;
+    return found ? [{ ...found, node_id: node.id }] : [];
+  });
+  return { issues, ports: {}, untrusted: code };
 }
 
 export interface FakeWorkflows {
@@ -92,28 +100,33 @@ export interface FakeWorkflows {
   files: Record<string, WorkflowDocument>;
   /** The columns of each dataset; a step gives the columns of its first input. */
   columns: Record<string, string[]>;
+  /** What a subpipeline made from ``pipeline:<id>`` or ``dataset:<id>`` is; without it, there are no steps. */
+  subpipelines: Record<string, SubpipelineSource>;
 }
 
 export const noWorkflows = (): FakeWorkflows => ({
-  documents: {}, refuse: null, exported: [], files: {}, columns: {},
+  documents: {}, refuse: null, exported: [], files: {}, columns: {}, subpipelines: {},
 });
 
 interface Server {
   json: (body: unknown, status?: number) => Response;
   fail: (code: string, status?: number) => Response;
   project: () => ProjectState | null;
+  /** The function in ``source``, when this computer has not confirmed it. */
+  untrusted: (source: string) => Omit<WorkflowGraph["untrusted"][0], "node_id"> | null;
   /** The project with its workflows changed; marked unsaved. */
   list: (entries: NonNullable<ProjectState["manifest"]["workflows"]>) => ProjectState;
 }
 
 export function workflowRoutes(state: FakeWorkflows, server: Server) {
   let made = 0;
+  const checked = (document: WorkflowDocument) => check(document, server.untrusted);
   const revisions: Record<string, number> = {};
   const stacks: Record<"undo" | "redo", Record<string, WorkflowDocument[]>> = { undo: {}, redo: {} };
   const entry = (id: string, name: string) => ({ id, name, path: `workflows/${id}.json`, updated_at: "2026-12-22T00:00:00Z" });
   const listed = () => server.project()?.manifest.workflows ?? [];
   const described = (id: string): Workflow => ({
-    id, revision: `r${revisions[id] ?? 0}`, document: state.documents[id], graph: check(state.documents[id]),
+    id, revision: `r${revisions[id] ?? 0}`, document: state.documents[id], graph: checked(state.documents[id]),
     history: {
       undo: stacks.undo[id]?.length ?? 0,
       redo: stacks.redo[id]?.length ?? 0,
@@ -135,6 +148,38 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     const project = server.list([...listed(), entry(document.id, document.name)]);
     return server.json({ ...project, workflow: described(document.id) });
   };
+  /** ``ids``, which follow each other in the list of nodes, as one node. */
+  const collapsed = (document: WorkflowDocument, ids: string[], label?: string) => {
+    const { nodes, edges } = document.definition;
+    const last = ids.at(-1)!;
+    if (ids.some((id) => ["source", "output"].includes(nodes.find((node) => node.id === id)!.kind))) {
+      return server.fail("workflow_not_linear", 422);
+    }
+    const steps = ids.map((id) => nodes.find((node) => node.id === id)!.config)
+      .map(({ operation, kwargs }) => ({ function: operation, kwargs }));
+    const node = { id: "n_sub", kind: "subpipeline", ...(label ? { label } : {}), config: { pipeline: { version: 2, steps } } };
+    const swap = (list?: string[]) =>
+      list?.some((id) => ids.includes(id)) ? [...list.filter((id) => !ids.includes(id)), node.id] : list;
+    return server.json({
+      node_id: node.id,
+      document: {
+        ...document,
+        definition: {
+          ...document.definition,
+          nodes: [...nodes.filter((item) => !ids.includes(item.id)), node],
+          edges: edges.filter((edge) => !(ids.includes(edge.from.node) && ids.includes(edge.to.node))).map((edge) => ({
+            ...edge,
+            from: edge.from.node === last ? { node: node.id, port: "result" } : edge.from,
+            to: ids.includes(edge.to.node) ? { node: node.id, port: "input" } : edge.to,
+          })),
+        },
+        presentation: {
+          ...document.presentation,
+          groups: document.presentation?.groups?.map((group) => ({ ...group, nodes: swap(group.nodes) })),
+        },
+      },
+    });
+  };
   const columnsOf = (document: WorkflowDocument, id: string): string[] | null => {
     const node = document.definition.nodes.find((item) => item.id === id);
     if (node?.kind === "source") return state.columns[String(node.config.source)] ?? null;
@@ -151,8 +196,13 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
   });
   return (method: string, path: string, body: Record<string, any>): Response | null => { // eslint-disable-line @typescript-eslint/no-explicit-any
     if (path === "/api/workflow-catalog") return server.json(WORKFLOW_CATALOG);
-    if (path === "/api/workflows/check") return server.json(check(body.document));
+    if (path === "/api/workflows/check") return server.json(checked(body.document));
     if (path === "/api/workflows" && method === "POST") return add(emptyWorkflow(`wf_${++made}`, body.name));
+    if (path === "/api/workflows/subpipelines") {
+      const made = state.subpipelines[body.pipeline ? `pipeline:${body.pipeline}` : `dataset:${body.dataset}`];
+      return made ? server.json(made) : server.fail("no_steps", 422);
+    }
+    if (path === "/api/workflows/collapse") return collapsed(body.document, body.nodes, body.label);
     if (path === "/api/workflows/import") {
       return state.files[body.path] ? add(state.files[body.path]) : server.fail("not_found", 404);
     }

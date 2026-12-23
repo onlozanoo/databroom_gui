@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 
 import type { TaskSummary } from "../api/client";
-import { ownRoutes, type FakeOwn } from "./fakeOwn";
+import { ownRoutes, readSource, type FakeOwn } from "./fakeOwn";
 import { noWorkflows, workflowRoutes, type FakeWorkflows } from "./fakeWorkflows";
 import { OPERATIONS } from "./operations";
 import type {
@@ -258,6 +258,10 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
   const workflows = workflowRoutes(state.workflows, {
     json, fail,
     project: () => state.project,
+    untrusted: (text) => {
+      const read = readSource(text);
+      return read && !state.own.trusted.has(read.sha256) ? { name: read.name, source: text, sha256: read.sha256 } : null;
+    },
     list: (entries) => {
       state.project = { ...state.project!, dirty: true, manifest: { ...state.project!.manifest, workflows: entries } };
       return state.project;

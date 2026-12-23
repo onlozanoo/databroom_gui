@@ -47,7 +47,7 @@ const PADDING = 24;
 const HEADER = 40;
 
 export type GraphEdit =
-  | { type: "addNode"; id: string; kind: string; config: Record<string, unknown>; position: Point }
+  | { type: "addNode"; id: string; kind: string; config: Record<string, unknown>; label?: string; position: Point }
   | { type: "addAnnotation"; id: string; annotationType: "note" | "markdown"; position: Point }
   /** Around its members when it has any, else at ``position``. */
   /** ``heights``: of the nodes as they are drawn, taller than usual when a name takes several lines. */
@@ -70,6 +70,8 @@ export type GraphEdit =
   | { type: "join-here"; member: string }
   | { type: "viewport"; viewport: Viewport }
   | { type: "config"; node: string; config: Record<string, unknown> }
+  /** The name a node is shown with; an empty one gives it back its own. */
+  | { type: "rename"; node: string; label: string }
   | { type: "reorder"; edge: string; by: 1 | -1 };
 
 /** Where a node without a saved position goes: a column of this width, a row of this height. */
@@ -498,7 +500,9 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
   const { nodes, edges } = document.definition;
   switch (edit.type) {
     case "addNode": {
-      const node: WorkflowNode = { id: edit.id, kind: edit.kind, config: edit.config };
+      const node: WorkflowNode = {
+        id: edit.id, kind: edit.kind, ...(edit.label ? { label: edit.label } : {}), config: edit.config,
+      };
       return joinWhereItIs(presented(defined(document, { nodes: [...nodes, node] }), {
         positions: { ...positions(document), [edit.id]: rounded(edit.position) },
       }), edit.id);
@@ -546,6 +550,15 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
       return defined(document, {
         nodes: nodes.map((node) => (node.id === edit.node ? { ...node, config: edit.config } : node)),
       });
+    case "rename": {
+      const label = edit.label.trim();
+      const node = nodes.find((item) => item.id === edit.node);
+      if (!node || (node.label ?? "") === label) return document;
+      const { label: _, ...plain } = node;
+      return defined(document, {
+        nodes: nodes.map((item) => (item === node ? (label ? { ...node, label } : plain as WorkflowNode) : item)),
+      });
+    }
     case "reorder": {
       const moving = edges.find((edge) => edge.id === edit.edge);
       if (!moving) return document;

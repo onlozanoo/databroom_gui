@@ -56,10 +56,13 @@ class WorkflowRunsMixin:
 
     def _portable(self, document: Dict[str, Any]) -> Dict[str, Any]:
         """``document`` as it is exported: each source that is a dataset of the project says which file it reads and
-        with which history, so Core runs it without the project and gives the same data."""
+        with which history, so Core runs it without the project and gives the same data. The datasets its
+        subpipelines carry are named by their full path."""
         exported = copy.deepcopy(document)
         for node in exported["definition"]["nodes"]:
             config = node["config"]
+            if node["kind"] == "subpipeline":
+                core_adapter.locate_pipeline_datasets(config.get("pipeline"), str(self.folder / "workflows"))
             if node["kind"] != "source" or not isinstance(config.get("source"), str):
                 continue
             dataset = self._dataset_of(config["source"])

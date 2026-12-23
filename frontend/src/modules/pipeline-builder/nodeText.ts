@@ -9,11 +9,11 @@ import { errorText } from "../../i18n/errors";
 export interface NodeText {
   title: string;
   subtitle: string;
-  /** Something Core cannot see: the dataset of a source is not in the project. */
+  /** Something the graph does not say: a source without its dataset, or code nobody confirmed here. */
   warning?: string;
 }
 
-const KINDS = ["source", "operation", "combine", "validation", "subpipeline", "output"];
+const KINDS = ["source", "operation", "combine", "validation", "custom", "subpipeline", "output"];
 const PORTS = ["input", "inputs", "left", "right", "result", "dataset"];
 
 export const kindText = (t: TFunction, kind: string) => (KINDS.includes(kind) ? t(`pipeline.kind_${kind}`) : kind);
@@ -21,8 +21,16 @@ export const kindText = (t: TFunction, kind: string) => (KINDS.includes(kind) ? 
 export const portText = (t: TFunction, port: string) =>
   PORTS.includes(port) ? t(`pipeline.port_${port}`) : port.replace(/^ref:/, "");
 
+/** The name of the function or the macro of a custom node. */
+function carriedName(node: WorkflowNode): string {
+  const kwargs = (node.config.kwargs ?? {}) as { name?: unknown; definition?: { title?: string; name?: string } | null };
+  return String(kwargs.name ?? (kwargs.definition?.title || kwargs.definition?.name) ?? "");
+}
+
 export function nodeText(
   t: TFunction, node: WorkflowNode, operations: Operation[], datasets: string[],
+  /** The nodes with code this computer has not confirmed. */
+  untrusted: ReadonlySet<string> = new Set(),
 ): NodeText {
   if (node.kind === "source") {
     const name = String(node.config.source ?? "");
@@ -34,9 +42,13 @@ export function nodeText(
     };
   }
   if (node.kind === "output") return { title: String(node.config.name || t("pipeline.noName")), subtitle: kindText(t, node.kind) };
-  const id = typeof node.config.operation === "string" ? node.config.operation : "";
-  const title = operations.find((operation) => operation.name === id)?.title ?? (id || kindText(t, node.kind));
-  return { title, subtitle: kindText(t, node.kind) };
+  const id = node.kind === "custom" ? carriedName(node) : typeof node.config.operation === "string" ? node.config.operation : "";
+  const label = typeof node.label === "string" ? node.label.trim() : "";
+  const title = label || (operations.find((operation) => operation.name === id)?.title ?? (id || kindText(t, node.kind)));
+  return {
+    title, subtitle: kindText(t, node.kind),
+    warning: untrusted.has(node.id) ? t("pipeline.notReviewed") : undefined,
+  };
 }
 
 /** Core names nodes by their id: an issue is shown with the names the user sees. */
