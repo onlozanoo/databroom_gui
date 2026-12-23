@@ -819,6 +819,8 @@ const es = {
     configureTitle: "Configurar {{name}}",
     editParameter: "Editar {{name}}",
     notSet: "Sin definir",
+    insertHere: "Insertar aquí",
+    noDatasetsShort: "Todavía no hay datasets",
     connectForColumns: "Conecta una entrada para elegir sus columnas.",
     columnsUnknown: "Todavía no se conocen las columnas. {{message}}",
     showPanel: "Mostrar el panel de la selección",

@@ -21,7 +21,8 @@ import {
 import { NodePanel } from "./NodePanel";
 import { applyChange, nodeOperation, parametersOf, quickParams, type ConfigChange } from "./nodeForm";
 import { issueText, nodeText } from "./nodeText";
-import { Palette, type PaletteItem } from "./Palette";
+import { nodeFamilies, type PaletteItem } from "./families";
+import { Palette } from "./Palette";
 import { QuickParameters, type NodeForm } from "./Parameters";
 import styles from "./PipelineBuilder.module.css";
 import { openWorkflow, useWorkflowEditor, useWorkflowStore } from "./store";
@@ -454,7 +455,8 @@ function Builder({ project }: { project: ProjectState }) {
               onSelection={setSelection}
               onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
               onConnect={(connection) => void connect(connection)}
-              onDropItem={(data, position) => add(JSON.parse(data) as PaletteItem, position)}
+              families={nodeFamilies(t, catalog.data, operations.data ?? [], datasets)}
+              onAddItem={add}
             />
           </div>
           <NodePanel

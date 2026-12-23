@@ -11,6 +11,7 @@ import {
 import { Focus, Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import {
   forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -20,6 +21,8 @@ import styles from "./Canvas.module.css";
 import {
   Actions, GroupView, NoteView, Quick, StepView, type AnyNode, type NodeActions, type QuickFields,
 } from "./CanvasNodes";
+import { CanvasMenu, insertsAt } from "./CanvasMenu";
+import type { Family, PaletteItem } from "./families";
 import { toFlow, type Box, type GraphEdit, type Point } from "./graphAdapter";
 import type { NodeText } from "./nodeText";
 
@@ -56,8 +59,10 @@ interface CanvasProps {
   onSelection: (change: (selection: Selection) => Selection) => void;
   onEdit: (edit: GraphEdit) => void;
   onConnect: (connection: CanvasConnection) => void;
-  /** A palette item (what it carries) dropped at a place. */
-  onDropItem: (data: string, position: Point) => void;
+  /** What the context menu offers to insert. */
+  families: Family[];
+  /** An item dropped at a place, or picked in the context menu opened there. */
+  onAddItem: (item: PaletteItem, position: Point) => void;
 }
 
 // React Flow keeps what it is given in its store and compares by reference: these never change
@@ -75,7 +80,7 @@ function useStable<A extends unknown[]>(handler: (...args: A) => void): (...args
 }
 
 const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
-  { document, graph, catalog, describe, selection, quick, onSelection, onEdit, onConnect, onDropItem }, ref,
+  { document, graph, catalog, describe, selection, quick, families, onSelection, onEdit, onConnect, onAddItem }, ref,
 ) {
   const { t } = useTranslation();
   const flow = useReactFlow<AnyNode, Edge>();
@@ -209,11 +214,20 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
   };
+  const at = (event: { clientX: number; clientY: number }) =>
+    flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
   const onDrop = (event: DragEvent) => {
     const data = event.dataTransfer.getData(DRAG_TYPE);
     if (!data) return;
     event.preventDefault();
-    onDropItem(data, flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+    onAddItem(JSON.parse(data) as PaletteItem, at(event));
+  };
+  /** Where the context menu was opened. */
+  const asked = useRef<Point>({ x: 0, y: 0 });
+  /** Stopped before the menu sees it, what it does not open on keeps the browser's own. */
+  const onAsk = (event: ReactMouseEvent) => {
+    if (insertsAt(event.target as Element)) asked.current = at(event);
+    else event.stopPropagation();
   };
 
   const tool = (label: string, Icon: typeof ZoomIn, onClick: () => void, disabled = false) => (
@@ -223,48 +237,66 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
   );
 
   return (
-    <div ref={box} tabIndex={-1} className={styles.canvas} onKeyDown={onKeyDown} onDragOver={onDragOver} onDrop={onDrop}>
-      <Actions.Provider value={actions}>
-        <Quick.Provider value={quick}>
-          <ReactFlow<AnyNode, Edge>
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={NODE_TYPES}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={connected}
-            isValidConnection={notToItself}
-            onMoveEnd={moveEnded}
-            deleteKeyCode={null}
-            defaultViewport={initial}
-            fitView={!initial}
-            fitViewOptions={FIT}
-            minZoom={0.2}
-            maxZoom={2}
-            ariaLabelConfig={labels}
-          >
-            <Panel position="top-right" className={styles.tools}>
-              {tool(t("pipeline.zoomIn"), ZoomIn, view(() => flow.zoomIn()))}
-              {tool(t("pipeline.zoomOut"), ZoomOut, view(() => flow.zoomOut()))}
-              {tool(t("pipeline.fit"), Maximize, view(() => flow.fitView({ maxZoom: 1 })))}
-              {tool(
-                t("pipeline.center"), Focus,
-                view(() => flow.fitView({ nodes: selection.nodes.map((id) => ({ id })), maxZoom: 1 })),
-                !selection.nodes.length,
-              )}
-            </Panel>
-            <MiniMap
-              pannable
-              zoomable
-              ariaLabel={t("pipeline.minimap")}
-              className={styles.minimap}
-              style={MINIMAP}
-              nodeColor={miniColor}
-            />
-          </ReactFlow>
-        </Quick.Provider>
-      </Actions.Provider>
-    </div>
+    <CanvasMenu
+      families={families}
+      onPick={(item) => onAddItem(item, asked.current)}
+      onClose={() => box.current?.focus({ preventScroll: true })}
+    >
+      <div
+        ref={box}
+        tabIndex={-1}
+        className={styles.canvas}
+        onKeyDown={onKeyDown}
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+        onContextMenu={onAsk}
+      // a long press opens the menu too
+      onPointerDown={(event) => {
+        if (event.pointerType !== "mouse") onAsk(event);
+      }}
+      >
+        <Actions.Provider value={actions}>
+          <Quick.Provider value={quick}>
+            <ReactFlow<AnyNode, Edge>
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={NODE_TYPES}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={connected}
+              isValidConnection={notToItself}
+              onMoveEnd={moveEnded}
+              deleteKeyCode={null}
+              defaultViewport={initial}
+              fitView={!initial}
+              fitViewOptions={FIT}
+              minZoom={0.2}
+              maxZoom={2}
+              ariaLabelConfig={labels}
+            >
+              <Panel position="top-right" className={styles.tools}>
+                {tool(t("pipeline.zoomIn"), ZoomIn, view(() => flow.zoomIn()))}
+                {tool(t("pipeline.zoomOut"), ZoomOut, view(() => flow.zoomOut()))}
+                {tool(t("pipeline.fit"), Maximize, view(() => flow.fitView({ maxZoom: 1 })))}
+                {tool(
+                  t("pipeline.center"), Focus,
+                  view(() => flow.fitView({ nodes: selection.nodes.map((id) => ({ id })), maxZoom: 1 })),
+                  !selection.nodes.length,
+                )}
+              </Panel>
+              <MiniMap
+                pannable
+                zoomable
+                ariaLabel={t("pipeline.minimap")}
+                className={styles.minimap}
+                style={MINIMAP}
+                nodeColor={miniColor}
+              />
+            </ReactFlow>
+          </Quick.Provider>
+        </Actions.Provider>
+      </div>
+    </CanvasMenu>
   );
 });
 
