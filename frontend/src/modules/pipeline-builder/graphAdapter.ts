@@ -50,7 +50,8 @@ export type GraphEdit =
   | { type: "addNode"; id: string; kind: string; config: Record<string, unknown>; position: Point }
   | { type: "addAnnotation"; id: string; annotationType: "note" | "markdown"; position: Point }
   /** Around its members when it has any, else at ``position``. */
-  | { type: "addGroup"; id: string; label: string; members: string[]; position?: Point }
+  /** ``heights``: of the nodes as they are drawn, taller than usual when a name takes several lines. */
+  | { type: "addGroup"; id: string; label: string; members: string[]; position?: Point; heights?: Record<string, number> }
   | {
       type: "connect"; id: string; source: string; sourcePort: string; target: string; targetPort: string;
       /** The input is variadic: the connection takes the next order. */
@@ -401,6 +402,9 @@ function addGroup(
   document: WorkflowDocument, edit: Extract<GraphEdit, { type: "addGroup" }>,
 ): WorkflowDocument {
   const items = itemBoxes(document);
+  for (const [id, height] of Object.entries(edit.heights ?? {})) {
+    if (items[id]) items[id] = { ...items[id], height };
+  }
   const chosen = edit.members.filter((id) => items[id]);
   const inside = (kind: "nodes" | "annotations") => chosen.filter((id) => kindOf(document, id) === kind);
   const box = chosen.length ? around(chosen.map((id) => items[id])) : { ...(edit.position ?? { x: 0, y: 0 }), ...SIZE.group };

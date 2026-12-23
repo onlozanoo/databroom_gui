@@ -6,6 +6,7 @@ import type { Operation } from "../../api/types";
 import type { WorkflowCatalog } from "../../api/workflows";
 import { isOffered } from "../../operations/form";
 import forms from "../../ui/forms.module.css";
+import { Breakable } from "./Breakable";
 import { DRAG_TYPE } from "./Canvas";
 import styles from "./Palette.module.css";
 
@@ -160,7 +161,7 @@ export function Palette({ catalog, operations, datasets, onAdd }: PaletteProps) 
               onAdd({ kind: entry.kind, name: entry.name });
             }}
           >
-            {entry.label}
+            <Breakable text={entry.label} />
           </button>
         </li>
       ))}

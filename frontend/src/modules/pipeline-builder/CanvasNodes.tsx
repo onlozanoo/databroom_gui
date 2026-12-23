@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, type CSSProperties } from "reac
 import { useTranslation } from "react-i18next";
 
 import { Markdown } from "../../ui/Markdown";
+import { Breakable } from "./Breakable";
 import styles from "./Canvas.module.css";
 import { GROUP_IN, GROUP_OUT, SIZE, type Box, type GroupFlowNode, type NoteFlowNode, type StepFlowNode } from "./graphAdapter";
 import { portText, type NodeText } from "./nodeText";
@@ -53,7 +54,7 @@ export function StepView({ data }: NodeProps<StepNode>) {
         </div>
       )}
       <div className={styles.title}>
-        <span className={styles.name}>{text.title}</span>
+        <span className={styles.name}><Breakable text={text.title} /></span>
         {problem && <TriangleAlert size={14} aria-hidden="true" className={styles.warn} />}
         {comment && <span className={styles.comment} title={comment}><MessageSquare size={14} aria-hidden="true" /></span>}
       </div>
@@ -105,7 +106,7 @@ export function GroupView({ id, data, selected }: NodeProps<GroupFlowNode>) {
           >
             <Chevron size={14} aria-hidden="true" />
           </button>
-          <span className={styles.name}>{name}</span>
+          <span className={styles.groupName} title={name}>{name}</span>
           {collapsed && <span className={styles.count}>{t("pipeline.items", { count: members })}</span>}
         </div>
         {collapsed && <Handle id={GROUP_OUT} type="source" position={Position.Bottom} className={styles.handle} isConnectable={false} />}

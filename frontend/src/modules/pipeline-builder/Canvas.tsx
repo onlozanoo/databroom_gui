@@ -37,6 +37,8 @@ export interface CanvasConnection {
 }
 
 export interface CanvasHandle {
+  /** By node id, how tall the nodes are drawn. */
+  heights(): Record<string, number>;
   /** The middle of what the canvas shows, in the coordinates of the document. */
   center(): Point;
 }
@@ -117,6 +119,11 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
   }, [derived, selection]);
 
   useImperativeHandle(ref, () => ({
+    heights() {
+      return Object.fromEntries(flow.getNodes().flatMap(
+        (node) => (node.type === "step" && node.measured?.height ? [[node.id, node.measured.height]] : []),
+      ));
+    },
     center() {
       const area = box.current?.getBoundingClientRect();
       if (!area) return { x: 0, y: 0 };

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode } from "../../api/workflows";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
+import { Breakable } from "./Breakable";
 import type { CanvasConnection, Selection } from "./Canvas";
 import { annotationsOf, commentOf, groupsOf, notesOf, portsOf, siblings, type GraphEdit } from "./graphAdapter";
 import { Comment, GroupChoice, GroupSettings, NoteSettings } from "./ItemPanel";
@@ -69,7 +70,7 @@ export function NodePanel(props: NodePanelProps) {
 
   return (
     <section className={styles.panel} aria-label={t("pipeline.panel")}>
-      <h2 className={styles.panelTitle}>{heading}</h2>
+      <h2 className={styles.panelTitle}><Breakable text={heading} /></h2>
       {total === 1 && chosen.length === 1 && <Node {...props} node={chosen[0]} titleOf={titleOf} />}
       {total === 1 && notes.length === 1 && <NoteSettings document={document} note={notes[0]} onEdit={onEdit} />}
       {total === 1 && groups.length === 1 && (

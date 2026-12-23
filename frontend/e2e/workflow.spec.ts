@@ -1,6 +1,11 @@
+import { copyFileSync } from "node:fs";
+import { join } from "node:path";
+
+import type { Locator } from "@playwright/test";
+
 import { expectAccessible } from "./a11y";
 import { expect, newProject, test } from "./fixtures";
-import { importFile, openModule, save } from "./steps";
+import { dataFile, importFile, openModule, save } from "./steps";
 
 interface Document {
   definition: { nodes: { kind: string }[]; edges: unknown[] };
@@ -192,4 +197,78 @@ test("the menus of nodes hang under their buttons and fit a narrow window", asyn
   await expect(tip).toBeInViewport({ ratio: 1 });
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${test.info().project.name}-narrow.png` });
   await expectAccessible(page, "menus of nodes in a narrow window");
+});
+
+/** Whether every part of ``box`` is drawn within its sides. */
+const contained = (box: Locator) =>
+  box.evaluate((element) => {
+    const { left, right } = element.getBoundingClientRect();
+    return [...element.querySelectorAll("span, div")].every((part) => {
+      const drawn = part.getBoundingClientRect();
+      return drawn.left >= left - 1 && drawn.right <= right + 1;
+    }) && element.scrollWidth <= element.clientWidth + 1;
+  });
+
+/** The text of ``element`` as it is drawn, line by line. */
+const lines = (element: Locator) =>
+  element.evaluate((root) => {
+    const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const rows: string[] = [];
+    let top = -Infinity;
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      for (let index = 0; index < text.textContent!.length; index++) {
+        const letter = document.createRange();
+        letter.setStart(text, index);
+        letter.setEnd(text, index + 1);
+        const drawn = letter.getBoundingClientRect();
+        if (drawn.top > top + drawn.height / 2) {
+          rows.push("");
+          top = drawn.top;
+        }
+        rows[rows.length - 1] += text.textContent![index];
+      }
+    }
+    return rows;
+  });
+
+test("a long name without spaces stays inside its boxes", async ({ page, t, api, server }) => {
+  const long = "reporte_mensual_de_ventas_por_region_y_sucursal_consolidado_2026";
+  await newProject(page, api, server, `Nombres ${test.info().project.name}`);
+  const file = join(server.dir, `${long}.csv`);
+  copyFileSync(dataFile("ventas.csv"), file);
+  await api("POST", "/datasets/import", { path: file });
+  await openModule(page, t, "pipelineBuilder");
+  await page.getByRole("button", { name: t("pipeline.new"), exact: true }).click();
+  const create = page.getByRole("dialog", { name: t("pipeline.newTitle") });
+  await create.getByRole("textbox", { name: t("pipeline.name") }).fill("Largo");
+  await create.getByRole("button", { name: t("pipeline.create") }).click();
+
+  const palette = page.getByRole("region", { name: t("pipeline.palette") });
+  await palette.getByRole("button", { name: t("pipeline.groupSources"), exact: true }).click();
+  const item = palette.getByRole("button", { name: long, exact: true });
+  expect(await contained(item), "in the menu of sources").toBe(true);
+  await item.click();
+
+  // on the canvas the whole name is read, in as many lines as it takes
+  const source = page.locator(".react-flow__node-step").filter({ hasText: long });
+  await expect(source).toHaveCount(1);
+  expect(await contained(source.locator("[data-kind=source]")), "in the box of the source").toBe(true);
+  const rows = await lines(source.getByText(long, { exact: true }));
+  expect(rows.length).toBeGreaterThan(1);
+  expect(rows.slice(0, -1).filter((row) => !row.endsWith("_")), "lines broken inside a word").toEqual([]);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${test.info().project.name}-long.png` });
+
+  // the label of a group is one line: cut short, with the whole of it under the pointer
+  await source.click();
+  await page.keyboard.press("Control+g");
+  const panel = page.getByRole("region", { name: t("pipeline.panel") });
+  await panel.getByRole("textbox", { name: t("pipeline.label") }).fill(long);
+  await page.keyboard.press("Enter");
+  const frame = page.locator(".react-flow__node-group");
+  await expect(frame.getByTitle(long)).toBeVisible();
+  expect(await contained(frame.locator("[data-collapsed]")), "in the frame of the group").toBe(true);
+  // the frame goes round the node as tall as it is drawn
+  const [outer, inner] = [(await frame.boundingBox())!, (await source.boundingBox())!];
+  expect(inner.y + inner.height, "the node below its frame").toBeLessThan(outer.y + outer.height);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${test.info().project.name}-group.png` });
 });
