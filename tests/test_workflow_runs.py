@@ -307,7 +307,7 @@ def test_the_columns_that_reach_a_node_are_told_for_its_forms(api, totals):
     assert joined["problem"] is None
     assert names(ok(inputs(api, totals, "by_segment"))) == [
         ("input", "joined", ["loan_id", "client_id", "balance", "segment"])]
-    assert ok(inputs(api, totals, "s_loans")) == {"inputs": [], "problem": None}
+    assert ok(inputs(api, totals, "s_loans")) == {"inputs": [], "problem": None, "engine": None}
     assert runs(api, totals) == []  # asking runs nothing that is kept
     assert failed(inputs(api, totals, "gone")) == (404, "not_found")
 

@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
@@ -36,6 +36,7 @@ class SaveAsBody(BaseModel):
 
 class PatchBody(BaseModel):
     name: Optional[str] = None
+    engine: Optional[Literal["inherit", "auto", "pandas", "polars"]] = None
 
 
 class PathBody(BaseModel):
@@ -81,7 +82,9 @@ def quick_session(body: DiscardBody, request: Request) -> Dict[str, Any]:
 def patch(body: PatchBody, request: Request) -> Dict[str, Any]:
     session = _session(request)
     if body.name is not None:
-        return session.rename(body.name)
+        session.rename(body.name)
+    if body.engine is not None:
+        session.set_engine(body.engine)
     return session.state()
 
 

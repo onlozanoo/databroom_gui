@@ -86,12 +86,23 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   does, only when this computer has confirmed that exact code: otherwise the node fails with `untrusted_code`, also when
   an earlier run left results. What a function returns is not kept to be used again.
 - **What reaches a node:** `GET /api/workflows/{id}/nodes/{node}/inputs` gives, for each connection into the node,
-  `{port, node, columns}`, for its forms. What is before it is run on the first 1,000 rows and nothing is kept as a run;
-  `columns` is null when that cannot run, and `problem` (`code`, `message`, `node_id`) says why.
-- **Workflow runs:** `POST /api/workflows/{id}/run` `{revision, scope, targets, mode, sample_rows}` (a task with
+  `{port, node, columns, engine}`, for its forms, and the `engine` the node works in. What is before it is run on the
+  first 1,000 rows and nothing is kept as a run; `columns` and `engine` are null when that cannot run, and `problem`
+  (`code`, `message`, `node_id`) says why.
+- **Engine of a workflow:** each node works in the engine set closest to it: its own (`config.engine`), the one of the
+  dataset it reads, the workflow's (`execution.engine`), the project's (`settings.engine`, `PATCH /api/project`
+  `{engine}`) and the general one of Settings, which the interface sends as `engine` with a run and with what reaches a
+  node. `inherit`, or nothing, means the next one. The rules, and what *Automatic* does with inputs in different
+  engines, are Core's (its `docs/workflows.md`, *Engines*). `engines` in a workflow says the engine set for each node
+  and its `level` (`node`, `dataset`, `workflow`, `project`, `general`); each node of a run, the `engine` it worked in
+  and its `conversions`. In the interface, the **Engine** button of the toolbar sets the workflow's and the project's,
+  and the selection panel each node's, with a notice when an input is converted. Changing the project's engine reads its
+  datasets again, except those with an engine of their own. A run is `stale` when any of these engines changed inside
+  the project.
+- **Workflow runs:** `POST /api/workflows/{id}/run` `{revision, scope, targets, mode, sample_rows, engine}` (a task with
   `X-Databroom-Task: 1`; cancel it as any task). A source naming a dataset of the project (id or name) reads its source
   file with its current history (`config.state: "original"`: without it), on every row in `full` and on the first
-  `sample_rows` in `preview`; the engine is the workflow's. `GET .../runs` gives the last full run and the last preview,
+  `sample_rows` in `preview`. `GET .../runs` gives the last full run and the last preview,
   each with `stale` (the graph, a dataset or a file changed since), `GET .../runs/{run_id}/rows?node=&offset=&limit=`
   the rows of a node, and `POST .../runs/{run_id}/publish` `{targets: {output: {folder, name, format}}, overwrite}`
   writes outputs of a current, successful full run, never over a source, snapshot, workflow or manifest of the project.

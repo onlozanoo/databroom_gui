@@ -500,6 +500,25 @@ def plan_workflow(document: Dict[str, Any], scope: str, targets) -> List[str]:
     return _workflow(lambda core: list(core.plan_nodes(core.parse_workflow(document), scope=scope, targets=targets)))
 
 
+INHERIT = "inherit"  # an engine left to the next level
+
+
+def workflow_engines(document: Dict[str, Any], default: Optional[str],
+                     dataset_engines: Dict[str, Optional[str]]) -> Dict[str, Dict[str, Optional[str]]]:
+    """The engine set for each node and where (``level``: node, dataset, workflow, default or ``None``)."""
+    return _workflow(lambda core: {
+        node_id: {"engine": choice.engine, "level": choice.level}
+        for node_id, choice in core.resolve_engines(core.parse_workflow(document), default_engine=default,
+                                                    dataset_engines=dataset_engines).items()})
+
+
+def working_engine(engine: str, inputs: List[str]) -> str:
+    """The engine a node works in, from the one set for it and those of its inputs, in order."""
+    from databroom import workflow
+
+    return workflow.working_engine(engine, inputs)
+
+
 def workflow_digest(document: Dict[str, Any]) -> str:
     """Identity of what a workflow computes (positions, notes and names are not part of it)."""
     return _workflow(lambda core: core.semantic_digest(core.parse_workflow(document)))

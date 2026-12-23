@@ -47,9 +47,12 @@ class WorkflowRunsMixin:
                 or next((item for item in datasets if item.get("name") == name), None))
 
     @staticmethod
-    def _definition(full: Dict[str, Any]) -> Dict[str, Any]:
-        """A source as Core reads it, from :meth:`_full_inputs`: the file, its history and what the history reads."""
-        return {"path": full["path"], "file_type": full["file_type"], "read_options": full["read_options"],
+    def _definition(full: Dict[str, Any], dataset: Dict[str, Any]) -> Dict[str, Any]:
+        """A source as Core reads it, from :meth:`_full_inputs`: the file, its history, what the history reads and the
+        dataset's own engine (without one, the workflow's or the project's applies)."""
+        own = {"engine": dataset["engine"]} if dataset.get("engine") else {}
+        return {**own,
+                "path": full["path"], "file_type": full["file_type"], "read_options": full["read_options"],
                 "steps": [{key: step[key] for key in ("function", "args", "kwargs", "enabled", "comment")
                            if key in step} for step in full["steps"]],
                 "datasets": full["sources"]}
@@ -68,7 +71,7 @@ class WorkflowRunsMixin:
             dataset = self._dataset_of(config["source"])
             if dataset is not None:
                 steps = [] if config.get("state") == "original" else dataset["steps"]
-                config["definition"] = self._definition(self._full_inputs(dataset, steps))
+                config["definition"] = self._definition(self._full_inputs(dataset, steps), dataset)
         return exported
 
     def _workflow_inputs(self, document: Dict[str, Any], planned: Sequence[str]):
@@ -85,13 +88,35 @@ class WorkflowRunsMixin:
                 continue
             steps = [] if config.get("state") == "original" else dataset["steps"]
             full = self._full_inputs(dataset, steps)
-            inputs[node["id"]] = self._definition(full)
+            inputs[node["id"]] = self._definition(full, dataset)
             states[node["id"]] = self._full_key(full)
         return inputs, states
 
+    def _project_engine(self) -> Optional[str]:
+        """The engine the project sets, if it does."""
+        return self._require().get("settings", {}).get("engine")
+
+    def workflow_engines(self, document: Dict[str, Any]) -> Dict[str, Dict[str, Optional[str]]]:
+        """The engine set for each node and its ``level``: ``node``, ``dataset``, ``workflow``, ``project`` or
+        ``general`` (the project sets none: the one of the interface's settings)."""
+        own = {}
+        for node in document["definition"]["nodes"]:
+            source = node["config"].get("source")
+            dataset = self._dataset_of(source) if node["kind"] == "source" and isinstance(source, str) else None
+            if dataset is not None:
+                own[node["id"]] = dataset.get("engine")
+        try:
+            found = core_adapter.workflow_engines(document, self._project_engine(), own)
+        except CoreOperationError:  # a wrong one is a problem of its node
+            return {}
+        levels = {"default": "project", None: "general"}
+        return {node_id: {"engine": item["engine"], "level": levels.get(item["level"], item["level"])}
+                for node_id, item in found.items()}
+
     def run_workflow(self, workflow_id: str, base: str, scope: str = "all", targets: Sequence[str] = (),
-                     mode: str = "full", sample_rows: int = 1000) -> Dict[str, Any]:
-        """Run a workflow as it is (``base``: the revision the interface shows)."""
+                     mode: str = "full", sample_rows: int = 1000, engine: Optional[str] = None) -> Dict[str, Any]:
+        """Run a workflow as it is (``base``: the revision the interface shows). ``engine``: the general one, used
+        when neither the workflow nor the project sets one."""
         with self._lock:
             document = self._workflow_document(self._workflow_entry(workflow_id))
             if base != revision(document):
@@ -104,16 +129,18 @@ class WorkflowRunsMixin:
             if self._workflow_cache is None:
                 self._workflow_cache = core_adapter.workflow_cache()
             cache, session, folder = self._workflow_cache, self._session_id, self.folder
+            project_engine = self._project_engine()
         try:
             result = core_adapter.run_workflow(
                 document, inputs=inputs, scope=scope, targets=list(targets), mode=mode, sample_rows=sample_rows,
-                cache=cache, cancel=function_runner.cancelled, base_dir=str(folder / "workflows"))
+                default_engine=project_engine or engine, cache=cache, cancel=function_runner.cancelled,
+                base_dir=str(folder / "workflows"))
         except CoreOperationError as exc:
             raise _error(exc) from exc
         # a cancelled run changes nothing (a function killed by the cancellation shows as a failed node)
         if core_adapter.run_status(result) == "cancelled" or function_runner.cancelled():
             raise ProjectError(core_adapter.CANCELLED, "The task was cancelled", status_code=409)
-        run = {"result": result, "revision": base, "states": states,
+        run = {"result": result, "revision": base, "states": states, "project_engine": project_engine,
                "digest": core_adapter.workflow_digest(document),
                "files": {path: _stamp(path) for path in core_adapter.run_files(result)}}
         with self._lock:
@@ -122,9 +149,10 @@ class WorkflowRunsMixin:
             self._runs.setdefault(workflow_id, {})[mode] = run
             return self._described_run(workflow_id, run)
 
-    def workflow_node_inputs(self, workflow_id: str, node_id: str) -> Dict[str, Any]:
-        """The columns that reach a node, for its forms: what is before it is run on the first rows and nothing of it
-        is kept as a run. A connection whose columns cannot be told has ``None``, and ``problem`` says why."""
+    def workflow_node_inputs(self, workflow_id: str, node_id: str, engine: Optional[str] = None) -> Dict[str, Any]:
+        """The columns and the engine that reach a node, for its forms: what is before it is run on the first rows and
+        nothing of it is kept as a run. A connection that cannot be told has ``None``, and ``problem`` says why.
+        ``engine``: the one the node works in, so an input in the other one is converted (``None``: not known)."""
         with self._lock:
             document = self._workflow_document(self._workflow_entry(workflow_id))
             if not any(node["id"] == node_id for node in document["definition"]["nodes"]):
@@ -132,12 +160,15 @@ class WorkflowRunsMixin:
             edges = sorted((edge for edge in document["definition"]["edges"] if edge["to"]["node"] == node_id),
                            key=lambda edge: (edge["to"]["port"], edge.get("order", 0), edge["id"]))
             if not edges:
-                return {"inputs": [], "problem": None}
+                return {"inputs": [], "problem": None, "engine": None}
             if self._workflow_cache is None:
                 self._workflow_cache = core_adapter.workflow_cache()
             cache, folder = self._workflow_cache, self.folder
+            default = self._project_engine() or engine
+            chosen = self.workflow_engines(document).get(node_id)
         origins = list(dict.fromkeys(edge["from"]["node"] for edge in edges))
         columns: Dict[str, Any] = {}
+        engines: Dict[str, Any] = {}
         problem = None
         try:
             with self._lock:
@@ -145,7 +176,7 @@ class WorkflowRunsMixin:
                 sources, _ = self._workflow_inputs(document, planned)
             result = core_adapter.run_workflow(
                 document, inputs=sources, scope="until", targets=origins, mode="preview",
-                sample_rows=INPUT_SAMPLE_ROWS, cache=cache, base_dir=str(folder / "workflows"))
+                sample_rows=INPUT_SAMPLE_ROWS, default_engine=default, cache=cache, base_dir=str(folder / "workflows"))
         except CoreOperationError as exc:
             problem = _problem(exc.code, exc.message, (exc.details or {}).get("node_id"))
         except ProjectError as exc:
@@ -153,14 +184,23 @@ class WorkflowRunsMixin:
         else:
             for node in core_adapter.run_data(result)["nodes"]:
                 columns[node["node_id"]] = node["columns"]
+                engines[node["node_id"]] = node["engine"]
                 if node["code"] is not None and problem is None:
                     problem = _problem(node["code"], node["message"], node["node_id"])
+        reached = [engines.get(edge["from"]["node"]) for edge in edges]
+        works = None
+        if chosen is not None and all(reached):
+            own = default or "auto" if chosen["level"] == "general" else chosen["engine"]
+            works = core_adapter.working_engine(own, reached)
         return {"inputs": [{"port": edge["to"]["port"], "node": edge["from"]["node"],
-                            "columns": columns.get(edge["from"]["node"])} for edge in edges],
-                "problem": problem}
+                            "columns": columns.get(edge["from"]["node"]), "engine": came}
+                           for edge, came in zip(edges, reached)],
+                "problem": problem, "engine": works}
 
     def _stale(self, workflow_id: str, run: Dict[str, Any]) -> bool:
         try:
+            if self._project_engine() != run["project_engine"]:
+                return True
             document = self._workflow_document(self._workflow_entry(workflow_id))
             if core_adapter.workflow_digest(document) != run["digest"]:
                 return True

@@ -58,7 +58,7 @@ same thing, and the tests check every project against it.
   "created_at": "2026-12-21T19:37:32Z",
   "updated_at": "2026-12-21T19:40:02Z",
   "written_by": {"databroom_gui": "1.0.0", "databroom": "1.0.0"},
-  "settings": {"engine": "auto"},
+  "settings": {"engine": "polars"},
   "sources": {},
   "datasets": [],
   "pipelines": [],
@@ -76,7 +76,7 @@ same thing, and the tests check every project against it.
 | `id`, `name` | a UUID; the project's name, not empty |
 | `created_at`, `updated_at` | UTC times, ISO 8601 |
 | `written_by` | the versions of Databroom GUI and Databroom Core of the last save |
-| `settings.engine` | the project's engine: `auto`, `pandas` or `polars` |
+| `settings.engine` | the project's engine: `auto`, `pandas` or `polars`; without it (new projects since 1.0.2) the project sets none: its files open with `auto` and its workflows use the engine of the app's settings |
 | `ui` | `active_dataset` (an id or `null`), `active_module`, `active_view`: where the app was |
 
 Times are text, such as `"2026-12-21T19:37:32Z"`. Every list item has an `id` made of a prefix and 12 hexadecimal
