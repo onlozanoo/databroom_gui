@@ -42,7 +42,7 @@ test("the engine of a step, of its workflow and of the project", async ({ page, 
   await field.selectOption("polars");
   await expect(panel.getByText(t("pipeline.engineConverts", { from: name("pandas"), to: name("polars"), names: "ventas" })))
     .toBeVisible();
-  await expectAccessible(page);
+  await expectAccessible(page, "the engine of a step");
 
   // the whole project in Polars: nothing is converted any more
   await page.getByRole("button", { name: t("pipeline.engineButton", { engine: name("auto") }) }).click();
@@ -50,7 +50,7 @@ test("the engine of a step, of its workflow and of the project", async ({ page, 
   await dialog.getByRole("combobox", { name: t("pipeline.engineOfProject") }).selectOption("polars");
   await expect(dialog.getByRole("combobox", { name: t("pipeline.engineOfWorkflow") }).locator("option:checked"))
     .toHaveText(t("pipeline.engineFrom_project", { engine: name("polars") }));
-  await expectAccessible(page);
+  await expectAccessible(page, "the engine of the workflow and of the project");
   await dialog.getByRole("button", { name: t("common.close") }).last().click();
   await expect(panel.getByText(t("pipeline.engineWorks", { engine: name("polars") }))).toBeVisible();
   await expect(panel.getByText(t("pipeline.engineConverts", { from: name("pandas"), to: name("polars"), names: "ventas" })))

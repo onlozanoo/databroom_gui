@@ -117,7 +117,7 @@ describe("the engine of a dataset", () => {
     const user = userEvent.setup();
     useWorkspaceDialogs.setState({ dialog: null });
     const { unmount } = renderAt("/settings");
-    const group = await screen.findByRole("group", { name: "Motor al importar" });
+    const group = await screen.findByRole("group", { name: "Motor" });
     expect(within(group).getByRole("radio", { name: "Automático" })).toBeChecked();
     await user.click(within(group).getByRole("radio", { name: "Polars" }));
     expect(localStorage.getItem(ENGINE_KEY)).toBe("polars");
