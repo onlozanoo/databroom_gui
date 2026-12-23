@@ -11,6 +11,10 @@
   min-width: 1024px;
 }
 
+.shell[data-collapsed] {
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+}
+
 .main {
   grid-area: main;
   container: main / inline-size; /* the Code module folds its columns by this width */

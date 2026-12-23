@@ -52,6 +52,12 @@ const select = (id: string) => fireEvent.click(node(id));
 const nodes = () => [...document.querySelectorAll<HTMLElement>(".react-flow__node")];
 const panel = () => screen.getByRole("region", { name: "Selection" });
 const palette = () => screen.getByRole("region", { name: "Nodes to add" });
+
+/** A node from one of the menus at the top of the canvas. */
+async function add(user: ReturnType<typeof userEvent.setup>, family: string, item: string) {
+  await user.click(within(palette()).getByRole("button", { name: family }));
+  await user.click(within(within(palette()).getByRole("group", { name: family })).getByRole("button", { name: item }));
+}
 const saved = (api: ReturnType<typeof installFakeApi>, id = "wf_a") => api.workflows.documents[id];
 const changes = (api: ReturnType<typeof installFakeApi>) =>
   api.calls.filter((call) => call.method === "PUT" && call.url.startsWith("/api/workflows/"));
@@ -81,11 +87,12 @@ describe("Pipeline Builder", () => {
 
   it("adds nodes with the keyboard and with a drop, and sends each change on the one before", async () => {
     const { api, user } = open(emptyWorkflow("wf_a", "Monthly"));
-    const source = await within(await screen.findByRole("region", { name: "Nodes to add" })).findByRole("button", { name: "ventas" });
-    source.focus();
+    const list = await screen.findByRole("region", { name: "Nodes to add" });
+    within(list).getByRole("button", { name: "Sources" }).focus();
+    await user.keyboard("{Enter}"); // opens the menu, on its first node
     await user.keyboard("{Enter}");
     await ready(1);
-    await user.click(within(palette()).getByRole("button", { name: "Output" }));
+    await add(user, "Output", "Output");
     await ready(2);
     const data = { types: [DRAG_TYPE], getData: () => JSON.stringify({ kind: "operation", name: "filter_rows" }) };
     const canvas = document.querySelector(".react-flow")!.parentElement!;
@@ -107,7 +114,8 @@ describe("Pipeline Builder", () => {
     const { user } = open(emptyWorkflow("wf_a", "Monthly"));
     const list = await screen.findByRole("region", { name: "Nodes to add" });
     await user.type(within(list).getByRole("searchbox"), "cruzar");
-    expect(within(list).getAllByRole("button").map((button) => button.textContent)).toEqual(["Cruzar conjuntos de datos"]);
+    const found = within(list).getByRole("group", { name: "Results" });
+    expect(within(found).getAllByRole("button").map((button) => button.textContent)).toEqual(["Cruzar conjuntos de datos"]);
     await user.type(within(list).getByRole("searchbox"), "zz");
     expect(list).toHaveTextContent("No node matches.");
   });
@@ -202,7 +210,7 @@ describe("Pipeline Builder", () => {
     const { api, user } = open(chain());
     await ready(3);
     api.workflows.refuse = "revision_conflict";
-    await user.click(within(palette()).getByRole("button", { name: "Output" }));
+    await add(user, "Output", "Output");
     expect(await screen.findByRole("alert")).toHaveTextContent("The last change is not in the project");
     expect(nodes()).toHaveLength(4);
     api.workflows.refuse = null;
@@ -211,7 +219,7 @@ describe("Pipeline Builder", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     api.workflows.refuse = "revision_conflict";
-    await user.click(within(palette()).getByRole("button", { name: "Output" }));
+    await add(user, "Output", "Output");
     await user.click(await screen.findByRole("button", { name: "Discard" }));
     await ready(4);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

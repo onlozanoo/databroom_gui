@@ -57,6 +57,12 @@ const nodes = () => [...document.querySelectorAll<HTMLElement>(".react-flow__nod
 const select = (id: string) => fireEvent.click(node(id));
 const panel = () => screen.getByRole("region", { name: "Selection" });
 const palette = () => screen.getByRole("region", { name: "Nodes to add" });
+
+/** A node from one of the menus at the top of the canvas. */
+async function add(user: ReturnType<typeof userEvent.setup>, family: string, item: string) {
+  await user.click(within(palette()).getByRole("button", { name: family }));
+  await user.click(within(within(palette()).getByRole("group", { name: family })).getByRole("button", { name: item }));
+}
 const saved = (api: ReturnType<typeof installFakeApi>) => api.workflows.documents.wf_a;
 const groups = (api: ReturnType<typeof installFakeApi>) => saved(api).presentation!.groups ?? [];
 const notes = (api: ReturnType<typeof installFakeApi>) => saved(api).presentation!.annotations ?? [];
@@ -73,7 +79,7 @@ describe("notes and comments", () => {
   it("adds a sticky note and a Markdown text and writes them in the panel", async () => {
     const { api, user } = open(chain());
     await ready(3);
-    await user.click(within(palette()).getByRole("button", { name: "Sticky note" }));
+    await add(user, "Document", "Sticky note");
     await ready(4);
     await user.type(await within(panel()).findByLabelText("Text of the note"), "Monthly file");
     expect(notes(api)[0].text).toBe(""); // written when the field is left: one change, not one a letter
@@ -82,7 +88,7 @@ describe("notes and comments", () => {
     await waitFor(() => expect(notes(api)[0]).toMatchObject({ type: "note", text: "Monthly file", color: "green" }));
     expect(writes(api).length - before).toBe(2);
 
-    await user.click(within(palette()).getByRole("button", { name: "Markdown text" }));
+    await add(user, "Document", "Markdown text");
     await ready(5);
     await user.type(await within(panel()).findByLabelText("Text (Markdown)"), "# Sources");
     expect(within(panel()).getByRole("heading", { level: 2 })).toHaveTextContent("Markdown text");
@@ -218,7 +224,7 @@ describe("undo and redo", () => {
     const redo = screen.getByRole("button", { name: "Redo" });
     expect(undo).toBeDisabled();
     expect(redo).toBeDisabled();
-    await user.click(within(palette()).getByRole("button", { name: "Sticky note" }));
+    await add(user, "Document", "Sticky note");
     await ready(4);
     await waitFor(() => expect(undo).toBeEnabled());
     expect(undo).toHaveAttribute("title", "Undo (changes only how it is drawn)");
@@ -238,8 +244,8 @@ describe("undo and redo", () => {
   it("takes every press of the keys, also before the one before is answered", async () => {
     const { user } = open(chain());
     await ready(3);
-    await user.click(within(palette()).getByRole("button", { name: "Sticky note" }));
-    await user.click(within(palette()).getByRole("button", { name: "Output" }));
+    await add(user, "Document", "Sticky note");
+    await add(user, "Output", "Output");
     await ready(5);
     // a server that takes its time to answer
     const answer = globalThis.fetch;
@@ -256,7 +262,7 @@ describe("undo and redo", () => {
   it("says why a step back was refused", async () => {
     const { api, user } = open(chain());
     await ready(3);
-    await user.click(within(palette()).getByRole("button", { name: "Output" }));
+    await add(user, "Output", "Output");
     await ready(4);
     await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
     api.workflows.refuse = "revision_conflict";
@@ -267,9 +273,10 @@ describe("undo and redo", () => {
 
   it("speaks Spanish", async () => {
     await i18n.changeLanguage("es");
-    open(grouped());
+    const { user } = open(grouped());
     expect(await screen.findByRole("button", { name: "Colapsar Load" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Deshacer" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Documentación" }));
     expect(screen.getByRole("button", { name: "Nota adhesiva" })).toBeInTheDocument();
   });
 });

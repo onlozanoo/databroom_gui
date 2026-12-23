@@ -29,14 +29,18 @@ test("a documented workflow: notes, a comment, a group, copies, undo, and all of
   const canvas = page.locator(".react-flow");
   const undo = page.getByRole("button", { name: t("pipeline.undo"), exact: true });
   const redo = page.getByRole("button", { name: t("pipeline.redo"), exact: true });
-  const add = (label: string) => palette.getByRole("button", { name: label, exact: true }).click();
+  /** A node in the menu of its family, opened. */
+  const offered = async (family: string, label: string) => {
+    await palette.getByRole("button", { name: family, exact: true }).click();
+    return palette.getByRole("group", { name: family }).getByRole("button", { name: label, exact: true });
+  };
+  const add = async (family: string, label: string) => (await offered(family, label)).click();
 
-  await add("ventas");
+  await add(t("pipeline.groupSources"), "ventas");
   await palette.getByRole("searchbox").fill(unique);
-  await add(unique);
-  await palette.getByRole("searchbox").fill("");
+  await palette.getByRole("button", { name: unique, exact: true }).click();
   await expect(nodes).toHaveCount(2);
-  await add(t("pipeline.outputNode"));
+  await add(t("pipeline.groupOutput"), t("pipeline.outputNode"));
   await expect(nodes).toHaveCount(3);
   const edges = page.locator(".react-flow__edge");
   const connect = async (into: string, from: string) => {
@@ -68,10 +72,10 @@ test("a documented workflow: notes, a comment, a group, copies, undo, and all of
   await node(unique).click();
   await panel.getByRole("textbox", { name: t("pipeline.comment") }).fill("Revisar las claves");
   const free = (await canvas.boundingBox())!;
-  await palette.getByRole("button", { name: t("pipeline.note"), exact: true })
+  await (await offered(t("pipeline.groupDocument"), t("pipeline.note")))
     .dragTo(canvas, { targetPosition: { x: 40, y: free.height - 250 } });
   await panel.getByRole("textbox", { name: t("pipeline.noteText") }).fill("Archivo mensual");
-  await palette.getByRole("button", { name: t("pipeline.markdown"), exact: true })
+  await (await offered(t("pipeline.groupDocument"), t("pipeline.markdown")))
     .dragTo(canvas, { targetPosition: { x: free.width - 300, y: 80 } });
   await panel.getByRole("textbox", { name: t("pipeline.markdownText") }).fill("## Origen\n\n- ventas.csv");
   await page.getByRole("button", { name: t("pipeline.fit") }).click();
@@ -111,9 +115,9 @@ test("a documented workflow: notes, a comment, a group, copies, undo, and all of
   const definition = (await read()).definition;
   const positions = (await read()).presentation.positions;
   const box = (await frame.boundingBox())!;
-  await page.mouse.move(box.x + box.width - 20, box.y + 12);
+  await page.mouse.move(box.x + box.width / 2, box.y + 12);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width + 40, box.y + 42, { steps: 10 });
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + 42, { steps: 10 });
   await page.mouse.up();
   await expect.poll(async () => Object.values((await read()).presentation.positions)[0].x)
     .toBeGreaterThan(Object.values(positions)[0].x + 20);

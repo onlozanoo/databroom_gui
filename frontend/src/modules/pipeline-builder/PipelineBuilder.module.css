@@ -76,55 +76,19 @@
   min-height: 0;
 }
 
-.body > :nth-child(2) {
-  flex: 1;
-  min-width: 0;
-}
-
-.palette {
+/* The menus of nodes over the canvas; their panels and names follow the width of this column */
+.stage {
   display: flex;
-  flex: none;
+  flex: 1;
   flex-direction: column;
-  gap: var(--space-2);
-  width: 208px;
+  min-width: 0;
   min-height: 0;
-  padding: var(--space-2);
-  border-right: 1px solid var(--line);
-  background: var(--surface);
+  container-type: inline-size;
 }
 
-.paletteList {
+.stage > :last-child {
   flex: 1;
   min-height: 0;
-  overflow: auto;
-}
-
-.group {
-  margin: var(--space-2) 0 var(--space-1);
-  color: var(--muted);
-  font: var(--text-label);
-}
-
-.items {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.item {
-  width: 100%;
-  margin-bottom: 2px;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-cell);
-  background: var(--surface);
-  color: var(--ink);
-  text-align: left;
-  cursor: grab;
-}
-
-.item:hover {
-  background: var(--surface-alt);
 }
 
 .panel {
