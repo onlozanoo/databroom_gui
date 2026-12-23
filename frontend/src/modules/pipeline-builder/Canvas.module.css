@@ -104,3 +104,103 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-cell);
 }
+
+.comment {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent);
+}
+
+/* The colors of groups and notes: names in the document, drawn with the tokens of each theme */
+.group,
+.note {
+  --tint: var(--muted);
+}
+
+[data-color="blue"] { --tint: var(--accent); }
+[data-color="green"] { --tint: var(--brand); }
+[data-color="amber"] { --tint: var(--warn); }
+[data-color="red"] { --tint: var(--error); }
+[data-color="violet"] { --tint: var(--code-number); }
+
+.group {
+  width: 100%;
+  height: 100%;
+  border: 1px dashed var(--tint);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--tint) 8%, transparent);
+  color: var(--ink);
+}
+
+.group[data-collapsed="true"] {
+  border-style: solid;
+  background: color-mix(in srgb, var(--tint) 16%, var(--surface));
+}
+
+.groupLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  font: var(--text-body-strong);
+}
+
+.toggle {
+  display: inline-flex;
+  padding: 2px;
+  border: none;
+  border-radius: var(--radius-cell);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.note {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--tint) 60%, var(--line));
+  border-left: 4px solid var(--tint);
+  border-radius: var(--radius-cell);
+  background: color-mix(in srgb, var(--tint) 12%, var(--surface));
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.note[data-type="markdown"] {
+  background: var(--surface);
+}
+
+.note p {
+  margin: 0 0 var(--space-1);
+  white-space: pre-wrap;
+}
+
+.emptyNote {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.canvas :global(.react-flow__node.selected) .group,
+.canvas :global(.react-flow__node.selected) .note {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.canvas :global(.react-flow__resize-control.handle) {
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--surface);
+  background: var(--accent);
+}
+
+.canvas :global(.react-flow__resize-control.line) {
+  border-color: var(--accent);
+}

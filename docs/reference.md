@@ -66,6 +66,10 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   `POST /api/workflows/{id}/export`. A `PUT` sends the `revision` the change was made on (409 `revision_conflict` when
   it is not the current one) and Core checks the document (422 `workflow_<code>`). Like steps, changes are unsaved
   until the project is saved and are part of the recovery copy. Nothing in a workflow is run by these requests.
+- **Workflow undo (1.0.2):** `POST /api/workflows/{id}/undo` and `/redo` `{revision}`. Each `PUT` that changes more than
+  the viewport can be undone (100 kept per workflow, the last 50 in the recovery copy), while the project is open.
+  Undoing leaves the viewport where it is. Each workflow comes with `history`: `undo`, `redo` (how many) and
+  `undo_changes_results`, `redo_changes_results` (whether the next one changes what is computed, or only the drawing).
 - **Workflow graphs:** `GET /api/workflow-catalog` gives the node kinds and port types (an operation's parameters and
   texts stay in `/api/operations`). Each workflow comes with `graph`: `issues` (`workflow_<code>`, `node_id`,
   `edge_id`) and the `ports` of its nodes; `POST /api/workflows/check` gives the same for a document that is not saved.
@@ -456,15 +460,26 @@ when the project is saved. Nothing is run from here yet, and the parameters of a
 - **Connecting:** drag from the point under a node to one over another, or choose in the panel of the selected node,
   which also disconnects and sets the order of the tables that go into a concatenation. A connection Core finds wrong
   (a taken input, a type, a cycle) is not made, and the reason is shown.
-- **Selection:** click; Ctrl+click or Shift+drag for several; arrows move the selected nodes; Delete or Backspace,
-  with the focus on the canvas, remove them.
+- **Selection:** click; Ctrl+click or Shift+drag for several; arrows move what is selected; Delete or Backspace,
+  with the focus on the canvas, remove it.
+- **Documenting:** from **Document** in the list, sticky notes, Markdown texts and groups; each node can carry a
+  comment. Texts are written in the panel and kept when the field is left. A group has a label, a color and a size, can
+  be collapsed, and moves what is in it: drag a node or a note onto a group to put it in, out of it to take it out, or
+  choose in its panel. Removing a group keeps what was in it. None of this changes what is computed.
+- **Copying:** Ctrl+C, Ctrl+V and Ctrl+D (duplicate), or the buttons of the panel. Copies get new ids, outputs a free
+  name, and only the connections among what is copied go with it.
+- **Undo and redo:** the buttons of the toolbar, or Ctrl+Z and Ctrl+Y / Ctrl+Shift+Z. One gesture is one step back.
+- **Keys:** Ctrl (Cmd on macOS) with A selects all, G groups the selection and Shift+G ungroups. None of them act while a
+  text is being written or a dialog is open.
 - **View:** drag the background to pan, the wheel to zoom, the buttons to zoom, fit everything or center on the
   selection, and a map of the graph. Where nodes are and the view are part of the workflow file.
 - **Problems:** the toolbar says how many the graph has; each one of the list selects its node.
 - A change the project refuses (it changed meanwhile, no answer) stays on screen with **Try again** and **Discard**.
 
 The canvas is [React Flow](https://reactflow.dev) (MIT), loaded the first time the module is opened. Only
-`Canvas.tsx` and `graphAdapter.ts` know it: the document holds nothing of the library.
+`Canvas.tsx`, `CanvasNodes.tsx` and `graphAdapter.ts` know it: the document holds nothing of the library. Groups and
+notes are written as Core's [workflow format](https://github.com/onlozanoo/databroom_core/blob/main/docs/workflows.md)
+says.
 
 ## Window
 

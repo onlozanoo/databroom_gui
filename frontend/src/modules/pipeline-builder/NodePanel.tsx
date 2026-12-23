@@ -1,13 +1,15 @@
-import { ArrowDown, ArrowUp, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, CopyPlus, Group, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode } from "../../api/workflows";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import type { CanvasConnection, Selection } from "./Canvas";
-import { portsOf, siblings, type GraphEdit } from "./graphAdapter";
+import { annotationsOf, commentOf, groupsOf, notesOf, portsOf, siblings, type GraphEdit } from "./graphAdapter";
+import { Comment, GroupChoice, GroupSettings, NoteSettings } from "./ItemPanel";
 import { issueText, kindText, portText, type NodeText } from "./nodeText";
 import styles from "./PipelineBuilder.module.css";
+import { TextField } from "./TextField";
 
 interface NodePanelProps {
   document: WorkflowDocument;
@@ -20,36 +22,68 @@ interface NodePanelProps {
   /** ``replaces``: the connection the new one takes the place of. */
   onConnect: (connection: CanvasConnection, replaces?: string) => void;
   onRemove: () => void;
+  onGroup: () => void;
+  onCopy: () => void;
+  onDuplicate: () => void;
 }
 
-/** What is selected: its settings and connections, also the way to connect nodes without a pointer. */
+/** What is selected: its settings and connections, also the way to connect and arrange without a pointer. */
 export function NodePanel(props: NodePanelProps) {
   const { t } = useTranslation();
-  const { document, selection, describe, onRemove } = props;
+  const { document, selection, describe, onEdit, onRemove, onGroup, onCopy, onDuplicate } = props;
   const { nodes, edges } = document.definition;
   const chosen = nodes.filter((node) => selection.nodes.includes(node.id));
+  const notes = notesOf(document).filter((note) => selection.nodes.includes(note.id));
+  const groups = groupsOf(document).filter((group) => selection.nodes.includes(group.id));
   const links = edges.filter((edge) => selection.edges.includes(edge.id));
-  const total = chosen.length + links.length;
+  const things = chosen.length + notes.length + groups.length;
+  const total = things + links.length;
   if (!total) return null;
 
   const titleOf = (id: string) => {
     const node = nodes.find((item) => item.id === id);
     return node ? describe(node).title : id;
   };
+  const itemName = (id: string) => {
+    const note = annotationsOf(document).find((item) => item.id === id);
+    if (!note) return titleOf(id);
+    const first = note.text?.split("\n")[0] ?? "";
+    const words = note.type === "markdown" ? first.replace(/^[\s#>*+-]+/, "") : first;
+    return words || t(note.type === "markdown" ? "pipeline.markdown" : "pipeline.note");
+  };
   const heading = total > 1
     ? t("pipeline.selected", { count: total })
     : chosen.length
       ? describe(chosen[0]).title
-      : t("pipeline.connectionOf", { from: titleOf(links[0].from.node), to: titleOf(links[0].to.node) });
+      : groups.length
+        ? groups[0].label || t("pipeline.group")
+        : notes.length
+          ? itemName(notes[0].id)
+          : t("pipeline.connectionOf", { from: titleOf(links[0].from.node), to: titleOf(links[0].to.node) });
+  const button = (label: string, Icon: typeof Copy, onClick: () => void) => (
+    <button type="button" className={buttons.button} onClick={onClick}>
+      <Icon size={14} aria-hidden="true" />
+      {label}
+    </button>
+  );
 
   return (
     <section className={styles.panel} aria-label={t("pipeline.panel")}>
       <h2 className={styles.panelTitle}>{heading}</h2>
       {total === 1 && chosen.length === 1 && <Node {...props} node={chosen[0]} titleOf={titleOf} />}
-      <button type="button" className={buttons.danger} onClick={onRemove}>
-        <Trash2 size={14} aria-hidden="true" />
-        {t("pipeline.remove")}
-      </button>
+      {total === 1 && notes.length === 1 && <NoteSettings document={document} note={notes[0]} onEdit={onEdit} />}
+      {total === 1 && groups.length === 1 && (
+        <GroupSettings document={document} group={groups[0]} onEdit={onEdit} describe={itemName} />
+      )}
+      <div className={styles.actions}>
+        {things > 0 && !groups.length && button(t("pipeline.groupSelection"), Group, onGroup)}
+        {things > 0 && button(t("pipeline.duplicate"), CopyPlus, onDuplicate)}
+        {things > 0 && button(t("pipeline.copy"), Copy, onCopy)}
+        <button type="button" className={buttons.danger} onClick={onRemove}>
+          <Trash2 size={14} aria-hidden="true" />
+          {groups.length === total ? t("pipeline.ungroup") : t("pipeline.remove")}
+        </button>
+      </div>
     </section>
   );
 }
@@ -95,14 +129,12 @@ function Node({
         </label>
       )}
       {node.kind === "output" && (
-        <label className={forms.field}>
-          <span className={forms.label}>{t("pipeline.outputName")}</span>
-          <input
-            className={forms.input}
-            value={String(node.config.name ?? "")}
-            onChange={(event) => onEdit({ type: "config", node: node.id, config: { ...node.config, name: event.target.value } })}
-          />
-        </label>
+        <TextField
+          key={node.id}
+          label={t("pipeline.outputName")}
+          value={String(node.config.name ?? "")}
+          onCommit={(name) => onEdit({ type: "config", node: node.id, config: { ...node.config, name } })}
+        />
       )}
       {ports.inputs.map((port) => {
         const connected = siblings(document, { node: node.id, port: port.name });
@@ -190,6 +222,8 @@ function Node({
           {issues.map((issue) => <li key={issue.code + issue.message}>{issueText(t, issue, document, describe)}</li>)}
         </ul>
       )}
+      <Comment document={document} node={node.id} text={commentOf(document, node.id)} onEdit={onEdit} />
+      <GroupChoice document={document} id={node.id} onEdit={onEdit} />
     </>
   );
 }

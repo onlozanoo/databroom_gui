@@ -1,7 +1,7 @@
 /**
- * The workflow being edited. A change shows at once as a draft and is sent to the project, one request at a time:
- * each is made on the revision the one before answered. A change that cannot be sent stays as a draft, to try again
- * or discard.
+ * The workflow being edited. A change shows at once and is sent to the project, one request at a time and in order:
+ * each is made on the revision the one before answered, and each is one entry of what can be undone. A change that
+ * cannot be sent stays on screen, to try again or discard.
  */
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
@@ -10,28 +10,34 @@ import { create } from "zustand";
 import { projectKey } from "../../api/projects";
 import type { ProjectState } from "../../api/types";
 import {
-  fetchWorkflow, putWorkflow, useWorkflow, workflowKey, type Workflow, type WorkflowDocument,
+  fetchWorkflow, putWorkflow, stepWorkflow, useWorkflow, workflowKey, type Workflow, type WorkflowDocument,
 } from "../../api/workflows";
+import type { Clip } from "./clipboard";
 
 interface Draft {
-  document: WorkflowDocument;
-  /** Why it could not be saved in the project. */
+  /** The documents not yet in the project, oldest first; the last one is on screen. */
+  pending: WorkflowDocument[];
+  /** Why the first one could not be saved in the project. */
   error: unknown;
-  sending: boolean;
 }
 
 interface WorkflowStore {
   /** The workflow open in each project (by its folder). */
   open: Record<string, string>;
   drafts: Record<string, Draft>;
+  /** The workflows with an undo or redo under way: nothing can be changed until it answers. */
+  stepping: Record<string, boolean>;
+  /** What was copied, and how many times it has been pasted. */
+  clip: { content: Clip; pastes: number } | null;
 }
 
-export const useWorkflowStore = create<WorkflowStore>(() => ({ open: {}, drafts: {} }));
+export const useWorkflowStore = create<WorkflowStore>(() => ({ open: {}, drafts: {}, stepping: {}, clip: null }));
 
 export const openWorkflow = (project: string, id: string) =>
   useWorkflowStore.setState((state) => ({ open: { ...state.open, [project]: id } }));
 
 const draftKey = (project: string, id: string) => `${project}|${id}`;
+const draftOf = (key: string): Draft | undefined => useWorkflowStore.getState().drafts[key];
 
 function setDraft(key: string, draft: Draft | null) {
   useWorkflowStore.setState((state) => {
@@ -42,38 +48,76 @@ function setDraft(key: string, draft: Draft | null) {
   });
 }
 
-/** Send the draft until the project has what is on screen. */
-async function send(client: QueryClient, project: string, id: string) {
+const otherProject = (client: QueryClient, project: string) =>
+  client.getQueryData<ProjectState>(projectKey)?.path !== project;
+
+/** The sending under way of each workflow. */
+const sending = new Map<string, Promise<void>>();
+
+async function deliver(client: QueryClient, project: string, id: string) {
   const key = draftKey(project, id);
-  const current = () => useWorkflowStore.getState().drafts[key];
-  while (current() && !current().sending && !current().error) {
-    const sent = current().document;
+  for (let draft = draftOf(key); draft && !draft.error; draft = draftOf(key)) {
+    const sent = draft.pending[0];
     const saved = client.getQueryData<Workflow>(workflowKey(project, id));
     if (!saved) return;
-    setDraft(key, { document: sent, error: null, sending: true });
     try {
       const { workflow, ...state } = await putWorkflow(id, sent, saved.revision);
       // another project may have been opened while the request was on its way
-      if (client.getQueryData<ProjectState>(projectKey)?.path !== project) return setDraft(key, null);
+      if (otherProject(client, project)) return setDraft(key, null);
       client.setQueryData(workflowKey(project, id), workflow);
       client.setQueryData(projectKey, state);
     } catch (error) {
-      if (current()) setDraft(key, { document: current().document, error, sending: false });
+      const now = draftOf(key);
+      if (now) setDraft(key, { ...now, error });
       return;
     }
-    const draft = current();
-    if (!draft) return; // discarded meanwhile
-    if (draft.document === sent) setDraft(key, null);
-    else setDraft(key, { ...draft, sending: false });
+    // unless it was discarded or replaced meanwhile
+    const now = draftOf(key);
+    if (now?.pending[0] === sent) {
+      setDraft(key, now.pending.length > 1 ? { ...now, pending: now.pending.slice(1) } : null);
+    }
   }
 }
 
-/** The open workflow, with the changes not yet in the project, and how to make and retry them. */
+/** Send what is pending until the project has what is on screen; resolves when it does or cannot. */
+function send(client: QueryClient, project: string, id: string): Promise<void> {
+  const key = draftKey(project, id);
+  let under = sending.get(key);
+  if (!under) {
+    under = deliver(client, project, id).finally(() => sending.delete(key));
+    sending.set(key, under);
+  }
+  return under;
+}
+
+/** The undos and redos asked of each workflow, one after another. */
+const stepping = new Map<string, Promise<void>>();
+
+/** Undo or redo, after what is pending; throws why it could not. */
+async function takeStep(client: QueryClient, project: string, id: string, way: "undo" | "redo") {
+  const key = draftKey(project, id);
+  if (draftOf(key)) await send(client, project, id);
+  const current = client.getQueryData<Workflow>(workflowKey(project, id));
+  // a change that did not get there is dealt with first
+  if (draftOf(key) || !current?.history[way]) return;
+  try {
+    const { workflow, ...state } = await stepWorkflow(id, way, current.revision);
+    if (otherProject(client, project)) return;
+    client.setQueryData(workflowKey(project, id), workflow);
+    client.setQueryData(projectKey, state);
+  } catch (error) {
+    void client.invalidateQueries({ queryKey: workflowKey(project, id) });
+    throw error;
+  }
+}
+
+/** The open workflow, with the changes not yet in the project, and how to make, undo and retry them. */
 export function useWorkflowEditor(project: string, id: string | null) {
   const client = useQueryClient();
   const saved = useWorkflow(project, id);
   const key = draftKey(project, id ?? "");
   const draft = useWorkflowStore((state) => state.drafts[key]);
+  const busy = useWorkflowStore((state) => Boolean(state.stepping[key]));
   const failed = Boolean(draft?.error);
 
   // a change that could not be saved is lost by closing the window
@@ -86,35 +130,35 @@ export function useWorkflowEditor(project: string, id: string | null) {
 
   /** The document on screen, read at the moment of the call (two changes can come before the next render). */
   const read = useCallback(
-    () => useWorkflowStore.getState().drafts[key]?.document
-      ?? client.getQueryData<Workflow>(workflowKey(project, id ?? ""))?.document,
+    () => draftOf(key)?.pending.at(-1) ?? client.getQueryData<Workflow>(workflowKey(project, id ?? ""))?.document,
     [client, key, project, id],
   );
 
   const edit = useCallback(
     (change: (document: WorkflowDocument) => WorkflowDocument) => {
       const before = read();
-      if (!before || id === null) return;
+      if (!before || id === null || useWorkflowStore.getState().stepping[key]) return;
       const next = change(before);
       if (next === before) return;
-      const draft = useWorkflowStore.getState().drafts[key];
-      // a new change tries again what had failed
-      setDraft(key, { document: next, error: null, sending: draft?.sending ?? false });
+      const now = draftOf(key);
+      // a new change tries again what had failed: it holds it all
+      setDraft(key, { pending: !now || now.error ? [next] : [...now.pending, next], error: null });
       void send(client, project, id);
     },
     [client, key, project, id, read],
   );
 
   const retry = useCallback(async () => {
-    const draft = useWorkflowStore.getState().drafts[key];
-    if (!draft || id === null) return;
+    const now = draftOf(key);
+    if (!now || id === null) return;
+    const pending = now.pending.slice(-1);
     // the project may hold another revision now: the draft goes on top of it
     try {
       await client.fetchQuery({ queryKey: workflowKey(project, id), queryFn: () => fetchWorkflow(id), staleTime: 0 });
     } catch (error) {
-      return setDraft(key, { ...draft, error, sending: false });
+      return setDraft(key, { pending, error });
     }
-    setDraft(key, { ...draft, error: null, sending: false });
+    setDraft(key, { pending, error: null });
     await send(client, project, id);
   }, [client, key, project, id]);
 
@@ -123,15 +167,46 @@ export function useWorkflowEditor(project: string, id: string | null) {
     void client.invalidateQueries({ queryKey: workflowKey(project, id ?? "") });
   }, [client, key, project, id]);
 
+  /** Undo or redo: each one asked for is taken, after the ones before. */
+  const step = useCallback(
+    (way: "undo" | "redo"): Promise<void> => {
+      if (id === null) return Promise.resolve();
+      const mark = (value: boolean) =>
+        useWorkflowStore.setState((state) => ({ stepping: { ...state.stepping, [key]: value } }));
+      const next = (stepping.get(key) ?? Promise.resolve())
+        .catch(() => undefined) // why one failed is said by its own call
+        .then(() => takeStep(client, project, id, way));
+      stepping.set(key, next);
+      mark(true);
+      return next.finally(() => {
+        if (stepping.get(key) !== next) return;
+        stepping.delete(key);
+        mark(false);
+      });
+    },
+    [client, key, project, id],
+  );
+
+  const history = saved.data?.history;
   return {
     loading: saved.isLoading,
     loadError: saved.data ? null : saved.error,
-    document: draft?.document ?? saved.data?.document ?? null,
+    document: draft?.pending.at(-1) ?? saved.data?.document ?? null,
     graph: saved.data?.graph ?? null,
     read,
     edit,
     saveError: draft?.error ?? null,
     retry,
     discard,
+    /** What can be undone and redone now; ``results``: the next one changes what is computed. */
+    undo: {
+      can: !busy && !failed && (Boolean(draft) || Boolean(history?.undo)),
+      results: Boolean(history?.undo_changes_results),
+    },
+    redo: {
+      can: !busy && !draft && Boolean(history?.redo),
+      results: Boolean(history?.redo_changes_results),
+    },
+    step,
   };
 }

@@ -94,6 +94,9 @@ The first stable version, with Databroom Core 1.0.
 - **Your own operations**: write a Python function in the Code module (its parameters make the form), try it
   on up to 1,000 rows and use it in Data Cleaning like any operation; its code goes into the Python scripts. Or save
   several steps as one **macro**, without code. Keep them in the project and in your personal library.
+- **Pipeline Builder** (a module of its own): draw workflows that combine several datasets on a canvas, with sticky
+  notes, Markdown texts, comments, groups, copy and paste, and undo. They are Core workflow files. Running them from
+  the interface and editing the parameters of their steps are not there yet.
 - **Recovery**: changes not yet saved go to a recovery copy, and after an unexpected close Home offers to
   recover or discard them; also the text not yet saved in the Code module's tabs, and what you could undo and
   redo. **Continue** opens the last project where you left it.

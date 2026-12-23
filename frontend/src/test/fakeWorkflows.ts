@@ -88,11 +88,27 @@ interface Server {
 export function workflowRoutes(state: FakeWorkflows, server: Server) {
   let made = 0;
   const revisions: Record<string, number> = {};
+  const stacks: Record<"undo" | "redo", Record<string, WorkflowDocument[]>> = { undo: {}, redo: {} };
   const entry = (id: string, name: string) => ({ id, name, path: `workflows/${id}.json`, updated_at: "2026-12-22T00:00:00Z" });
   const listed = () => server.project()?.manifest.workflows ?? [];
   const described = (id: string): Workflow => ({
     id, revision: `r${revisions[id] ?? 0}`, document: state.documents[id], graph: check(state.documents[id]),
+    history: {
+      undo: stacks.undo[id]?.length ?? 0,
+      redo: stacks.redo[id]?.length ?? 0,
+      undo_changes_results: changes(stacks.undo[id]?.at(-1), state.documents[id]),
+      redo_changes_results: changes(stacks.redo[id]?.at(-1), state.documents[id]),
+    },
   });
+  const changes = (one: WorkflowDocument | undefined, other: WorkflowDocument) =>
+    Boolean(one) && JSON.stringify(one!.definition) !== JSON.stringify(other.definition);
+  const drawn = (document: WorkflowDocument) =>
+    JSON.stringify({ ...document, presentation: { ...document.presentation, viewport: undefined } });
+  const set = (id: string, document: WorkflowDocument) => {
+    state.documents[id] = document;
+    revisions[id] = (revisions[id] ?? 0) + 1;
+    return server.json({ ...server.list(listed()), workflow: described(id) });
+  };
   const add = (document: WorkflowDocument) => {
     state.documents[document.id] = document;
     const project = server.list([...listed(), entry(document.id, document.name)]);
@@ -105,10 +121,19 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     if (path === "/api/workflows/import") {
       return state.files[body.path] ? add(state.files[body.path]) : server.fail("not_found", 404);
     }
-    const route = path.match(/^\/api\/workflows\/([^/]+)(\/export)?$/);
+    const route = path.match(/^\/api\/workflows\/([^/]+)(?:\/(export|undo|redo))?$/);
     if (!route) return null;
     const id = route[1];
     if (!state.documents[id]) return server.fail("workflow_not_found", 404);
+    if (route[2] === "undo" || route[2] === "redo") {
+      const way = route[2];
+      if (state.refuse) return server.fail(state.refuse, 409);
+      if (body.revision !== described(id).revision) return server.fail("revision_conflict", 409);
+      const document = stacks[way][id]?.pop();
+      if (!document) return server.fail(`nothing_to_${way}`, 409);
+      (stacks[way === "undo" ? "redo" : "undo"][id] ??= []).push(state.documents[id]);
+      return set(id, document);
+    }
     if (route[2]) {
       const target = `${body.folder}\\${body.name}.json`;
       if (state.exported.includes(target) && !body.overwrite) return server.fail("file_exists", 409);
@@ -122,9 +147,11 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     if (method === "PUT") {
       if (state.refuse) return server.fail(state.refuse, 409);
       if (body.revision !== described(id).revision) return server.fail("revision_conflict", 409);
-      state.documents[id] = body.document;
-      revisions[id] = (revisions[id] ?? 0) + 1;
-      return server.json({ ...server.list(listed()), workflow: described(id) });
+      if (drawn(body.document) !== drawn(state.documents[id])) {
+        (stacks.undo[id] ??= []).push(state.documents[id]);
+        stacks.redo[id] = [];
+      }
+      return set(id, body.document);
     }
     return server.json(described(id));
   };

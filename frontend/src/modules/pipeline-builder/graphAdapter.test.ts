@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../../api/workflows";
-import { applyGraphEdit, newId, positions, toFlow } from "./graphAdapter";
+import { applyGraphEdit, newId, positions, toFlow, type StepFlowNode } from "./graphAdapter";
 
 const PORT = { type: "dataset", required: true, variadic: false, min: 1 };
 const CATALOG: WorkflowCatalog = {
@@ -50,7 +50,7 @@ describe("toFlow", () => {
     expect(flow.nodes.map((node) => [node.id, node.position.x, node.position.y])).toEqual([
       ["a", 0, 0], ["b", 260, 0], ["c", 100, 140], ["d", 100, 280],
     ]);
-    expect(flow.nodes[2].data.ports.inputs.map((port) => port.name)).toEqual(["inputs"]);
+    expect((flow.nodes[2] as StepFlowNode).data.ports.inputs.map((port) => port.name)).toEqual(["inputs"]);
     expect(flow.edges.map((edge) => [edge.id, edge.source, edge.sourceHandle, edge.target, edge.targetHandle, edge.label]))
       .toEqual([
         ["ac", "a", "dataset", "c", "inputs", "1"],
@@ -68,8 +68,8 @@ describe("toFlow", () => {
     const changed = document();
     changed.definition.edges.push({ id: "bd", from: { node: "b", port: "dataset" }, to: { node: "d", port: "ref:other" } });
     const flow = toFlow(changed, graph, CATALOG);
-    expect(flow.nodes[3].data.ports.inputs.map((port) => port.name)).toEqual(["input", "ref:other"]);
-    expect(flow.nodes[2].data.issues).toHaveLength(1);
+    expect((flow.nodes[3] as StepFlowNode).data.ports.inputs.map((port) => port.name)).toEqual(["input", "ref:other"]);
+    expect((flow.nodes[2] as StepFlowNode).data.issues).toHaveLength(1);
   });
 
   it("lays out a document without positions from top to bottom, in the order the data flows", () => {

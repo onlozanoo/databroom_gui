@@ -5,20 +5,21 @@
 import "@xyflow/react/dist/base.css";
 
 import {
-  Handle, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow,
-  type Connection, type Edge, type EdgeChangeset, type NodeChangeset, type NodeProps,
+  MiniMap, Panel, ReactFlow, ReactFlowProvider, useReactFlow,
+  type Connection, type Edge, type EdgeChangeset, type NodeChangeset,
 } from "@xyflow/react";
-import { Focus, Maximize, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
+import { Focus, Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import {
-  forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent,
+  forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type KeyboardEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../../api/workflows";
+import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode } from "../../api/workflows";
 import buttons from "../../ui/buttons.module.css";
 import styles from "./Canvas.module.css";
-import { toFlow, type FlowNode, type FlowNodeData, type GraphEdit, type Point } from "./graphAdapter";
-import { portText, type NodeText } from "./nodeText";
+import { Actions, GroupView, NoteView, StepView, type AnyNode, type NodeActions } from "./CanvasNodes";
+import { toFlow, type Box, type GraphEdit, type Point } from "./graphAdapter";
+import type { NodeText } from "./nodeText";
 
 /** What a palette item carries while it is dragged. */
 export const DRAG_TYPE = "application/x-databroom-node";
@@ -44,7 +45,7 @@ interface CanvasProps {
   document: WorkflowDocument;
   graph: WorkflowGraph;
   catalog: WorkflowCatalog;
-  describe: (node: FlowNodeData["node"]) => NodeText;
+  describe: (node: WorkflowNode) => NodeText;
   selection: Selection;
   onSelection: (change: (selection: Selection) => Selection) => void;
   onEdit: (edit: GraphEdit) => void;
@@ -53,57 +54,11 @@ interface CanvasProps {
   onDropItem: (data: string, position: Point) => void;
 }
 
-type StepNode = FlowNode & { data: FlowNodeData & { text: NodeText } };
-
-function StepView({ data }: NodeProps<StepNode>) {
-  const { t } = useTranslation();
-  const { ports, text, issues } = data;
-  const problem = issues.length > 0 || Boolean(text.warning);
-  const place = (index: number, count: number): CSSProperties => ({ left: `${((index + 1) / (count + 1)) * 100}%` });
-  return (
-    <div className={problem ? `${styles.node} ${styles.problem}` : styles.node} data-kind={data.node.kind}>
-      {ports.inputs.map((port, index) => (
-        <Handle
-          key={port.name}
-          id={port.name}
-          type="target"
-          position={Position.Top}
-          style={place(index, ports.inputs.length)}
-          className={styles.handle}
-          role="img"
-          aria-label={t("pipeline.inputHandle", { port: portText(t, port.name), node: text.title })}
-        />
-      ))}
-      {ports.inputs.length > 1 && (
-        <div className={styles.ports} aria-hidden="true">
-          {ports.inputs.map((port) => <span key={port.name}>{portText(t, port.name)}</span>)}
-        </div>
-      )}
-      <div className={styles.title}>
-        <span className={styles.name}>{text.title}</span>
-        {problem && <TriangleAlert size={14} aria-hidden="true" className={styles.warn} />}
-      </div>
-      <div className={styles.subtitle}>{text.subtitle}</div>
-      {ports.outputs.map((port, index) => (
-        <Handle
-          key={port.name}
-          id={port.name}
-          type="source"
-          position={Position.Bottom}
-          style={place(index, ports.outputs.length)}
-          className={styles.handle}
-          role="img"
-          aria-label={t("pipeline.outputHandle", { node: text.title })}
-        />
-      ))}
-    </div>
-  );
-}
-
 // React Flow keeps what it is given in its store and compares by reference: these never change
-const NODE_TYPES = { step: StepView };
+const NODE_TYPES = { step: StepView, group: GroupView, note: NoteView };
 const FIT = { maxZoom: 1 };
 const MINIMAP = { width: 140, height: 96 };
+const miniColor = (node: AnyNode) => (node.type === "group" ? "var(--line)" : "var(--muted)");
 const notToItself = (connection: Connection | Edge) => connection.source !== connection.target;
 
 /** ``handler`` as one function for as long as the component lives, calling the last one given. */
@@ -117,23 +72,29 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
   { document, graph, catalog, describe, selection, onSelection, onEdit, onConnect, onDropItem }, ref,
 ) {
   const { t } = useTranslation();
-  const flow = useReactFlow<StepNode, Edge>();
+  const flow = useReactFlow<AnyNode, Edge>();
   const box = useRef<HTMLDivElement>(null);
   const derived = useMemo(() => {
     const { nodes, edges, viewport } = toFlow(document, graph, catalog);
-    const described: StepNode[] = nodes.map((node) => {
+    const described = nodes.map((node): AnyNode => {
+      if (node.type === "group") {
+        return { ...node, ariaLabel: t("pipeline.groupNamed", { name: node.data.group.label || t("pipeline.group") }) };
+      }
+      if (node.type === "note") {
+        const { type, text } = node.data.annotation;
+        const kind = t(type === "markdown" ? "pipeline.markdown" : "pipeline.note");
+        return { ...node, ariaLabel: text ? `${kind}: ${text.slice(0, 80)}` : kind };
+      }
       const text = describe(node.data.node);
       const problems = node.data.issues.length > 0 || Boolean(text.warning);
-      return {
-        ...node,
-        ariaLabel: problems ? t("pipeline.nodeWithProblems", { name: text.title }) : text.title,
-        data: { ...node.data, text },
-      };
+      let label = problems ? t("pipeline.nodeWithProblems", { name: text.title }) : text.title;
+      if (node.data.comment) label = t("pipeline.nodeWithComment", { name: label });
+      return { ...node, ariaLabel: label, data: { ...node.data, text } };
     });
     return { nodes: described, edges, viewport };
   }, [document, graph, catalog, describe, t]);
   const [initial] = useState(() => derived.viewport);
-  const [nodes, setNodes] = useState<StepNode[]>([]);
+  const [nodes, setNodes] = useState<AnyNode[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
 
   useEffect(() => {
@@ -145,9 +106,11 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
           ...old,
           ...node,
           selected: selection.nodes.includes(node.id),
+          parentId: node.parentId,
+          hidden: node.hidden,
           // a node being dragged stays under the pointer
           position: old?.dragging ? old.position : node.position,
-        };
+        } as AnyNode;
       });
     });
     setEdges(derived.edges.map((edge) => ({ ...edge, selected: selection.edges.includes(edge.id) })));
@@ -174,13 +137,25 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
     });
   };
 
-  const onNodesChange = useStable((changes: NodeChangeset<StepNode>) => {
+  /** ``point`` of a node as the canvas draws it (inside its group) in the coordinates of the document. */
+  const absolute = (id: string, point: Point): Point => {
+    const parent = nodes.find((item) => item.id === nodes.find((node) => node.id === id)?.parentId);
+    return parent ? { x: parent.position.x + point.x, y: parent.position.y + point.y } : point;
+  };
+  const resize = useStable((id: string, box: Box) =>
+    onEdit({ type: "resize", id, box: { ...box, ...absolute(id, box) } }));
+  const collapse = useStable((id: string, collapsed: boolean) =>
+    onEdit({ type: "update", id, change: { collapsed } }));
+  const actions = useMemo<NodeActions>(() => ({ resize, collapse }), [resize, collapse]);
+
+  const onNodesChange = useStable((changes: NodeChangeset<AnyNode>) => {
     setNodes((current) => changes.applyTo(current));
     selected(changes.getByType("select"), "nodes");
     // the end of a drag, or a move with the arrow keys
     const moved = changes.getByType("position").filter((change) => change.dragging === false && change.position);
     if (moved.length) {
-      onEdit({ type: "move", positions: Object.fromEntries(moved.map((change) => [change.id, change.position!])) });
+      const positions = moved.map((change) => [change.id, absolute(change.id, change.position!)]);
+      onEdit({ type: "move", positions: Object.fromEntries(positions) });
     }
   });
   const onEdgesChange = useStable((changes: EdgeChangeset<Edge>) => {
@@ -238,35 +213,44 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
 
   return (
     <div ref={box} tabIndex={-1} className={styles.canvas} onKeyDown={onKeyDown} onDragOver={onDragOver} onDrop={onDrop}>
-      <ReactFlow<StepNode, Edge>
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={NODE_TYPES}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onConnect={connected}
-        isValidConnection={notToItself}
-        onMoveEnd={moveEnded}
-        deleteKeyCode={null}
-        defaultViewport={initial}
-        fitView={!initial}
-        fitViewOptions={FIT}
-        minZoom={0.2}
-        maxZoom={2}
-        ariaLabelConfig={labels}
-      >
-        <Panel position="top-right" className={styles.tools}>
-          {tool(t("pipeline.zoomIn"), ZoomIn, view(() => flow.zoomIn()))}
-          {tool(t("pipeline.zoomOut"), ZoomOut, view(() => flow.zoomOut()))}
-          {tool(t("pipeline.fit"), Maximize, view(() => flow.fitView({ maxZoom: 1 })))}
-          {tool(
-            t("pipeline.center"), Focus,
-            view(() => flow.fitView({ nodes: selection.nodes.map((id) => ({ id })), maxZoom: 1 })),
-            !selection.nodes.length,
-          )}
-        </Panel>
-        <MiniMap pannable zoomable ariaLabel={t("pipeline.minimap")} className={styles.minimap} style={MINIMAP} />
-      </ReactFlow>
+      <Actions.Provider value={actions}>
+        <ReactFlow<AnyNode, Edge>
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={NODE_TYPES}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={connected}
+          isValidConnection={notToItself}
+          onMoveEnd={moveEnded}
+          deleteKeyCode={null}
+          defaultViewport={initial}
+          fitView={!initial}
+          fitViewOptions={FIT}
+          minZoom={0.2}
+          maxZoom={2}
+          ariaLabelConfig={labels}
+        >
+          <Panel position="top-right" className={styles.tools}>
+            {tool(t("pipeline.zoomIn"), ZoomIn, view(() => flow.zoomIn()))}
+            {tool(t("pipeline.zoomOut"), ZoomOut, view(() => flow.zoomOut()))}
+            {tool(t("pipeline.fit"), Maximize, view(() => flow.fitView({ maxZoom: 1 })))}
+            {tool(
+              t("pipeline.center"), Focus,
+              view(() => flow.fitView({ nodes: selection.nodes.map((id) => ({ id })), maxZoom: 1 })),
+              !selection.nodes.length,
+            )}
+          </Panel>
+          <MiniMap
+            pannable
+            zoomable
+            ariaLabel={t("pipeline.minimap")}
+            className={styles.minimap}
+            style={MINIMAP}
+            nodeColor={miniColor}
+          />
+        </ReactFlow>
+      </Actions.Provider>
     </div>
   );
 });
