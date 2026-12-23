@@ -74,6 +74,9 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   texts stay in `/api/operations`). Each workflow comes with `graph`: `issues` (`workflow_<code>`, `node_id`,
   `edge_id`) and the `ports` of its nodes; `POST /api/workflows/check` gives the same for a document that is not saved.
   A graph with problems is saved as it is: Core decides what can run.
+- **What reaches a node:** `GET /api/workflows/{id}/nodes/{node}/inputs` gives, for each connection into the node,
+  `{port, node, columns}`, for its forms. What is before it is run on the first 1,000 rows and nothing is kept as a run;
+  `columns` is null when that cannot run, and `problem` (`code`, `message`, `node_id`) says why.
 - **Workflow runs:** `POST /api/workflows/{id}/run` `{revision, scope, targets, mode, sample_rows}` (a task with
   `X-Databroom-Task: 1`; cancel it as any task). A source naming a dataset of the project (id or name) reads its source
   file with its current history (`config.state: "original"`: without it), on every row in `full` and on the first
@@ -452,7 +455,7 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
 
 The module `/m/pipeline-builder` (1.0.2) draws one of the project's workflows as a graph that flows from top to bottom.
 Each change is an edit of the workflow's document, sent at once with `PUT /api/workflows/{id}` and written to its file
-when the project is saved. Nothing is run from here yet, and the parameters of a step are shown but not edited.
+when the project is saved. Nothing is run from here yet.
 
 - **Workflows:** pick one in the toolbar; **New**, **Import…** (a workflow file), **Export…**, **Delete**.
 - **Adding nodes:** from the menus at the top of the canvas: **Sources** (the project's datasets), **Transform** and
@@ -465,6 +468,16 @@ when the project is saved. Nothing is run from here yet, and the parameters of a
 - **Connecting:** drag from the point under a node to one over another, or choose in the panel of the selected node,
   which also disconnects and sets the order of the tables that go into a concatenation. A connection Core finds wrong
   (a taken input, a type, a cycle) is not made, and the reason is shown.
+- **Parameters:** those of the operation, with the same fields and help as in Data Cleaning, and the columns that
+  reach the node. In three places, which keep the same values:
+  - in the **selected node**, up to two quick ones (the required ones first);
+  - in the **panel** on the right, all of them except mappings and lists, which show what they hold;
+  - in **Configure…**, the whole form, which asks for what is required and keeps nothing until **Save**.
+  In the node and the panel a value is kept when its field is left (or with Enter), a box or a choice at once. A value
+  that is not valid (not a number, an expression Core cannot read) is not saved: the field says why and keeps what was
+  typed. Datasets are chosen by connecting them, and the result of a step is its node's output.
+- **Room for the selection panel:** drag its left edge, or focus it and use the arrows, Home and End; the button at its
+  top collapses it. Both are remembered on this computer (`databroom.inspector`).
 - **Selection:** click; Ctrl+click or Shift+drag for several; arrows move what is selected; Delete or Backspace,
   with the focus on the canvas, remove it.
 - **Documenting:** from **Document**, sticky notes, Markdown texts and groups; each node can carry a

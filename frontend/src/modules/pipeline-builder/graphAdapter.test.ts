@@ -8,10 +8,10 @@ const CATALOG: WorkflowCatalog = {
   port_types: [{ name: "dataset", accepts: ["dataset"] }],
   nodes: [
     { kind: "source", inputs: [], outputs: [{ ...PORT, name: "dataset" }] },
-    { kind: "operation", operations: [{ name: "filter_rows", inputs: [{ ...PORT, name: "input" }], outputs: [{ ...PORT, name: "result" }] }] },
+    { kind: "operation", operations: [{ name: "filter_rows", params: ["where", "keep"], inputs: [{ ...PORT, name: "input" }], outputs: [{ ...PORT, name: "result" }] }] },
     {
       kind: "combine",
-      operations: [{ name: "concat", inputs: [{ ...PORT, name: "inputs", variadic: true, min: 2 }], outputs: [{ ...PORT, name: "result" }] }],
+      operations: [{ name: "concat", params: ["how"], inputs: [{ ...PORT, name: "inputs", variadic: true, min: 2 }], outputs: [{ ...PORT, name: "result" }] }],
     },
     { kind: "output", inputs: [{ ...PORT, name: "input" }], outputs: [] },
   ],

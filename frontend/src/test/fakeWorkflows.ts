@@ -4,16 +4,23 @@
  */
 import type { GraphIssue, Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../api/workflows";
 import type { ProjectState } from "../api/types";
+import { NODE_PARAMS } from "./workflowOperations";
 
 const port = (name: string, extra: Partial<{ variadic: boolean; min: number }> = {}) =>
   ({ name, type: "dataset", required: true, variadic: false, min: 1, ...extra });
-const step = (name: string, inputs = [port("input")]) => ({ name, inputs, outputs: [port("result")] });
+const step = (name: string, inputs = [port("input")]) =>
+  ({ name, inputs, outputs: [port("result")], params: NODE_PARAMS[name] ?? [] });
 
 export const WORKFLOW_CATALOG: WorkflowCatalog = {
   port_types: [{ name: "dataset", accepts: ["dataset"] }],
   nodes: [
     { kind: "source", inputs: [], outputs: [port("dataset")] },
-    { kind: "operation", operations: [step("filter_rows"), step("sort_rows")] },
+    {
+      kind: "operation",
+      operations: [
+        step("filter_rows"), step("sort_rows"), step("drop_columns"), step("handle_missing"), step("rename_columns"),
+      ],
+    },
     {
       kind: "combine",
       operations: [step("join", [port("left"), port("right")]), step("concat", [port("inputs", { variadic: true, min: 2 })])],
@@ -46,6 +53,16 @@ function check(document: WorkflowDocument): WorkflowGraph {
     }
   }
   for (const node of nodes) {
+    // the one value Core is made to find wrong: an expression that ends in ">"
+    const where = (node.config.kwargs as { where?: unknown } | undefined)?.where;
+    if (typeof where === "string" && where.trim().endsWith(">")) {
+      issues.push({
+        code: "workflow_invalid_config",
+        message: `Node '${node.id}': Invalid parameter 'where' for filter_rows: Syntax error in expression '${where}'`,
+        node_id: node.id,
+        edge_id: null,
+      });
+    }
     for (const item of inputs(node.id)) {
       if (edges.filter((edge) => edge.to.node === node.id && edge.to.port === item.name).length < item.min) {
         issue("missing_input", node.id);
@@ -73,9 +90,13 @@ export interface FakeWorkflows {
   exported: string[];
   /** Files that can be imported: path -> document. */
   files: Record<string, WorkflowDocument>;
+  /** The columns of each dataset; a step gives the columns of its first input. */
+  columns: Record<string, string[]>;
 }
 
-export const noWorkflows = (): FakeWorkflows => ({ documents: {}, refuse: null, exported: [], files: {} });
+export const noWorkflows = (): FakeWorkflows => ({
+  documents: {}, refuse: null, exported: [], files: {}, columns: {},
+});
 
 interface Server {
   json: (body: unknown, status?: number) => Response;
@@ -114,6 +135,20 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     const project = server.list([...listed(), entry(document.id, document.name)]);
     return server.json({ ...project, workflow: described(document.id) });
   };
+  const columnsOf = (document: WorkflowDocument, id: string): string[] | null => {
+    const node = document.definition.nodes.find((item) => item.id === id);
+    if (node?.kind === "source") return state.columns[String(node.config.source)] ?? null;
+    const edge = document.definition.edges.find((item) => item.to.node === id);
+    return edge ? columnsOf(document, edge.from.node) : null;
+  };
+  const nodeInputs = (document: WorkflowDocument, id: string) => ({
+    inputs: document.definition.edges.filter((edge) => edge.to.node === id).map((edge) => ({
+      port: edge.to.port,
+      node: edge.from.node,
+      columns: columnsOf(document, edge.from.node)?.map((name) => ({ name, dtype: "object" })) ?? null,
+    })),
+    problem: null,
+  });
   return (method: string, path: string, body: Record<string, any>): Response | null => { // eslint-disable-line @typescript-eslint/no-explicit-any
     if (path === "/api/workflow-catalog") return server.json(WORKFLOW_CATALOG);
     if (path === "/api/workflows/check") return server.json(check(body.document));
@@ -121,6 +156,8 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     if (path === "/api/workflows/import") {
       return state.files[body.path] ? add(state.files[body.path]) : server.fail("not_found", 404);
     }
+    const asked = path.match(/^\/api\/workflows\/([^/]+)\/nodes\/([^/]+)\/inputs$/);
+    if (asked) return server.json(nodeInputs(state.documents[asked[1]], asked[2]));
     const route = path.match(/^\/api\/workflows\/([^/]+)(?:\/(export|undo|redo))?$/);
     if (!route) return null;
     const id = route[1];

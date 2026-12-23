@@ -7,6 +7,7 @@ import { OPERATIONS } from "./operations";
 import type {
   CodeLanguage, CodeLanguageId, EditorBackup, RunInfo,
   DatasetPreview, DatasetProfile, FolderListing, FullRun, ProjectState, RecentProject, RecoverableProject, RowCount, SnapshotStatus, StepIssue,
+  Operation,
 } from "../api/types";
 
 type Steps = ProjectState["manifest"]["datasets"][0]["steps"];
@@ -137,11 +138,14 @@ interface FakeState {
   processing: Promise<void> | null;
   /** The user's own operations. */
   own: FakeOwn;
+  /** The catalog of operations. */
+  operations: Operation[];
 }
 
 /** In-memory stand-in for the FastAPI backend, installed as global fetch. */
 export function installFakeApi(initial: Partial<FakeState> = {}) {
   const state: FakeState = {
+    operations: OPERATIONS,
     project: null,
     previews: {},
     recent: [],
@@ -796,7 +800,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         case "GET /api/health":
           return json(HEALTH);
         case "GET /api/operations":
-          return json(OPERATIONS);
+          return json(state.operations);
         case "GET /api/project":
           // like the backend: failing steps of the datasets already built
           if (!state.project) return json(null);
