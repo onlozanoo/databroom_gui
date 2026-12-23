@@ -155,19 +155,25 @@ class WorkflowRunsMixin:
         finally:
             if self._progress.get((workflow_id, mode)) is progress:  # not that of a newer run
                 self._progress.pop((workflow_id, mode), None)
+        about = {"revision": base, "started_at": started, "automatic": automatic}
         # a cancelled run changes nothing (a function killed by the cancellation shows as a failed node)
         if core_adapter.run_status(result) == "cancelled" or function_runner.cancelled():
+            with self._lock:
+                if mode == "full" and self.manifest is not None and self._session_id == session:
+                    self._record_run(workflow_id, core_adapter.run_data(result), **about, status="cancelled")
             raise ProjectError(core_adapter.CANCELLED, "The task was cancelled", status_code=409)
         known = {path for source in inputs.values()  # their changes are in ``states``
                  for path in (source["path"], *(item["path"] for item in source["datasets"].values()))}
         run = {"result": result, "revision": base, "started_at": started, "document": document, "states": states,
-               "asked": {"sample_rows": sample_rows, "engine": engine},
+               "asked": {"sample_rows": sample_rows, "engine": engine}, "about": about,
                "engines": engines, "digests": core_adapter.workflow_node_digests(document),
                "files": {path: _stamp(path) for path in core_adapter.run_files(result) if path not in known}}
         with self._lock:
             if self.manifest is None or self._session_id != session:
                 raise ProjectError("no_project", "The project was closed", status_code=409)
             self._runs.setdefault(workflow_id, {})[mode] = run
+            if mode == "full":
+                self._record_run(workflow_id, core_adapter.run_data(result), **about)
             return self._described_run(workflow_id, run)
 
     def workflow_node_inputs(self, workflow_id: str, node_id: str, engine: Optional[str] = None) -> Dict[str, Any]:
@@ -178,7 +184,10 @@ class WorkflowRunsMixin:
             document = self._workflow_document(self._workflow_entry(workflow_id))
             if not any(node["id"] == node_id for node in document["definition"]["nodes"]):
                 raise ProjectError("not_found", f"There is no node '{node_id}'", status_code=404)
-            edges = sorted((edge for edge in document["definition"]["edges"] if edge["to"]["node"] == node_id),
+            # its alternative is not something it works on, and nobody waits here for a file to be free
+            document = core_adapter.without_retries(document)
+            edges = sorted((edge for edge in document["definition"]["edges"]
+                            if edge["to"]["node"] == node_id and edge["to"]["port"] != "fallback"),
                            key=lambda edge: (edge["to"]["port"], edge.get("order", 0), edge["id"]))
             if not edges:
                 return {"inputs": [], "problem": None, "engine": None}
@@ -297,19 +306,26 @@ class WorkflowRunsMixin:
             raise _error(exc) from exc
 
     def publish_workflow_run(self, workflow_id: str, run_id: str, targets: Dict[str, Dict[str, str]],
-                             overwrite: bool = False) -> Dict[str, Any]:
-        """Write outputs of a run to files: ``targets`` is output -> ``{folder, name, format}``."""
+                             overwrite: bool = False, allow_partial: bool = False) -> Dict[str, Any]:
+        """Write outputs of a run to files: ``targets`` is output -> ``{folder, name, format}``. ``allow_partial``:
+        also when other branches of the run failed."""
         with self._lock:
-            run = self._run(workflow_id, run_id)
+            run, session = self._run(workflow_id, run_id), self._session_id
+            if core_adapter.run_status(run["result"]) == "partial" and not allow_partial:
+                raise ProjectError("run_partial", "Some steps of the run failed", status_code=409)
             if set(targets) & set(self._stale_nodes(workflow_id, run)):
                 raise ProjectError("run_stale", "The results are old: run the workflow again", status_code=409)
             paths = {key: self._output_path(target) for key, target in targets.items()}
             protected = [str(path) for path in self._protected_files()]
         try:
             written = core_adapter.publish_run(run["result"], paths, overwrite, protected,
-                                               function_runner.cancelled)
+                                               function_runner.cancelled, allow_partial)
         except CoreOperationError as exc:
             raise _error(exc) from exc
+        finally:  # what was written before a failure is there too
+            with self._lock:
+                if self.manifest is not None and self._session_id == session:
+                    self._record_run(workflow_id, core_adapter.run_data(run["result"]), **run["about"])
         return {"written": written}
 
     @staticmethod

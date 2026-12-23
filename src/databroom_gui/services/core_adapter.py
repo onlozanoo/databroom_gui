@@ -584,10 +584,19 @@ def read_whole(file_type: Optional[str]) -> bool:
     return file_type in ("excel", "json", "pickle")
 
 
-def publish_run(result, targets: Dict[str, str], overwrite: bool, protected: List[str], cancel) -> Dict[str, str]:
+def without_retries(document: Dict[str, Any]) -> Dict[str, Any]:
+    """The workflow with nothing tried again, for what cannot wait."""
+    nodes = [dict(node, on_error={**node["on_error"], "retries": 0}) if node.get("on_error") else node
+             for node in document["definition"]["nodes"]]
+    return {**document, "definition": {**document["definition"], "nodes": nodes}}
+
+
+def publish_run(result, targets: Dict[str, str], overwrite: bool, protected: List[str], cancel,
+                allow_partial: bool = False) -> Dict[str, str]:
     """Core ``publish_outputs``: only a complete run, never over ``protected`` files or the ones it read."""
     return _workflow(lambda core: core.publish_outputs(result, targets, overwrite=overwrite,
-                                                       protected_paths=protected, cancel=cancel))
+                                                       protected_paths=protected, cancel=cancel,
+                                                       allow_partial=allow_partial))
 
 
 def first_rows(frame, limit: int) -> Tuple[Any, int]:
