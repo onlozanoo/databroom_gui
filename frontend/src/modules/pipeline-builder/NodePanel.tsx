@@ -1,7 +1,9 @@
-import { ArrowDown, ArrowUp, Copy, CopyPlus, Group, PanelRightClose, PanelRightOpen, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, CopyPlus, Group, ListOrdered, PanelRightClose, PanelRightOpen, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import type { Operation } from "../../api/types";
 import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode } from "../../api/workflows";
+import { ReviewButton } from "../../code/ReviewDialog";
 import { rem } from "../../theme/scale";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
@@ -15,6 +17,7 @@ import { parametersOf } from "./nodeForm";
 import { issueText, kindText, portText, type NodeText } from "./nodeText";
 import { PanelParameters, type NodeForm } from "./Parameters";
 import styles from "./PipelineBuilder.module.css";
+import { StepList } from "./StepList";
 import { TextField } from "./TextField";
 
 interface NodePanelProps {
@@ -23,6 +26,7 @@ interface NodePanelProps {
   document: WorkflowDocument;
   graph: WorkflowGraph;
   catalog: WorkflowCatalog;
+  operations: Operation[];
   selection: Selection;
   datasets: string[];
   describe: (node: WorkflowNode) => NodeText;
@@ -31,6 +35,8 @@ interface NodePanelProps {
   onConnect: (connection: CanvasConnection, replaces?: string) => void;
   onRemove: () => void;
   onGroup: () => void;
+  /** Put the selected steps, or those of the selected group, in one node. */
+  onCollapse: () => void;
   onCopy: () => void;
   onDuplicate: () => void;
 }
@@ -39,7 +45,7 @@ interface NodePanelProps {
 export function NodePanel(props: NodePanelProps) {
   const { t } = useTranslation();
   const { width, collapsed, set } = useInspector();
-  const { document, selection, describe, onEdit, onRemove, onGroup, onCopy, onDuplicate } = props;
+  const { document, selection, describe, onEdit, onRemove, onGroup, onCollapse, onCopy, onDuplicate } = props;
   const { nodes, edges } = document.definition;
   const chosen = nodes.filter((node) => selection.nodes.includes(node.id));
   const notes = notesOf(document).filter((note) => selection.nodes.includes(note.id));
@@ -69,6 +75,8 @@ export function NodePanel(props: NodePanelProps) {
         : notes.length
           ? itemName(notes[0].id)
           : t("pipeline.connectionOf", { from: titleOf(links[0].from.node), to: titleOf(links[0].to.node) });
+  const inside = new Set([...selection.nodes, ...groups.flatMap((group) => group.nodes ?? [])]);
+  const steps = nodes.filter((node) => inside.has(node.id) && node.kind !== "source" && node.kind !== "output");
   const button = (label: string, Icon: typeof Copy, onClick: () => void) => (
     <button type="button" className={buttons.button} onClick={onClick}>
       <Icon size={14} aria-hidden="true" />
@@ -105,6 +113,8 @@ export function NodePanel(props: NodePanelProps) {
         )}
         <div className={styles.actions}>
           {things > 0 && !groups.length && button(t("pipeline.groupSelection"), Group, onGroup)}
+          {steps.length > 0 && (steps.length > 1 || groups.length > 0)
+            && button(t("pipeline.toSubpipeline"), ListOrdered, onCollapse)}
           {things > 0 && button(t("pipeline.duplicate"), CopyPlus, onDuplicate)}
           {things > 0 && button(t("pipeline.copy"), Copy, onCopy)}
           <button type="button" className={buttons.danger} onClick={onRemove}>
@@ -118,13 +128,14 @@ export function NodePanel(props: NodePanelProps) {
 }
 
 function Node({
-  node, titleOf, form, document, graph, catalog, datasets, describe, onEdit, onConnect,
+  node, titleOf, form, document, graph, catalog, operations, datasets, describe, onEdit, onConnect,
 }: NodePanelProps & { node: WorkflowNode; titleOf: (id: string) => string }) {
   const { t } = useTranslation();
   const text = describe(node);
   const ports = portsOf(document, node, graph, catalog);
   const issues = graph.issues.filter((issue) => issue.node_id === node.id);
   const parameters = parametersOf(node);
+  const untrusted = graph.untrusted.filter((item) => item.node_id === node.id);
   // every other node that gives something
   const givers = document.definition.nodes
     .filter((item) => item.id !== node.id)
@@ -142,6 +153,15 @@ function Node({
     <>
       <p className={forms.hint}>{kindText(t, node.kind)}</p>
       {text.warning && <p className={styles.warning}>{text.warning}</p>}
+      {untrusted.length > 0 && <ReviewButton error={{ code: "untrusted_code", details: { functions: untrusted } }} />}
+      {node.kind !== "source" && node.kind !== "output" && (
+        <TextField
+          key={`label ${node.id}`}
+          label={t("pipeline.label")}
+          value={String(node.label ?? "")}
+          onCommit={(label) => onEdit({ type: "rename", node: node.id, label })}
+        />
+      )}
       {node.kind === "source" && (
         <label className={forms.field}>
           <span className={forms.label}>{t("pipeline.dataset")}</span>
@@ -247,6 +267,7 @@ function Node({
           </dl>
         </div>
       )}
+      {node.kind === "subpipeline" && <StepList node={node} operations={operations} />}
       {issues.length > 0 && (
         <ul className={styles.issues}>
           {issues.map((issue) => <li key={issue.code + issue.message}>{issueText(t, issue, document, describe)}</li>)}

@@ -6,7 +6,7 @@ import type { WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import i18n from "../../i18n";
 import { installFakeApi, makeProjectWithDataset } from "../../test/fakeApi";
 import { emptyWorkflow } from "../../test/fakeWorkflows";
-import "../../test/flow";
+import "./canvasTests";
 import { renderAt } from "../../test/render";
 import { NODE_OPERATIONS } from "../../test/workflowOperations";
 import { INSPECTOR_STORAGE_KEY, useInspector } from "./inspectorSize";

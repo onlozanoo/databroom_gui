@@ -30,10 +30,14 @@ const OFFERED_KINDS = new Set(["transform", "integration"]);
 /** Operations made by other means than their form: cells are edited and rows removed in the table itself. */
 export const TABLE_ONLY = new Set(["edit_cells", "remove_rows"]);
 
-/** Operations offered in the toolbar menus: data transformations whose parameters all have a field. */
+/** Operations offered in the toolbar menus: data transformations that a form can ask for. */
 export function isOffered(operation: Operation): boolean {
+  return OFFERED_KINDS.has(operation.kind) && hasForm(operation);
+}
+
+/** Current operations whose parameters all have a field. */
+export function hasForm(operation: Operation): boolean {
   return (
-    OFFERED_KINDS.has(operation.kind) &&
     !TABLE_ONLY.has(operation.name) &&
     !operation.deprecated_by &&
     operation.params.every((param) => SUPPORTED_KINDS.has(param.kind))

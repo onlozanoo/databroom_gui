@@ -2,11 +2,13 @@
  * The parameters of a node as the fields of its operation: which they are, which columns they offer and what a change
  * in them means for the node. Pure functions; the rules of a field are those of ``operations/form``.
  */
-import type { Operation, OperationParam } from "../../api/types";
+import { MACRO, OWN_FUNCTION } from "../../api/custom";
+import type { MacroDefinition, Operation, OperationParam } from "../../api/types";
 import type { NodeInputs, WorkflowCatalog, WorkflowNode } from "../../api/workflows";
 import {
   buildKwargs, SUPPORTED_KINDS, valuesFromKwargs, type FieldError, type FormValues,
 } from "../../operations/form";
+import { macroHelp, stepCall, type OwnDefinition } from "../../operations/own";
 
 export type Parameters = Record<string, unknown>;
 
@@ -20,7 +22,46 @@ export interface ConfigChange {
 const QUICK = new Set(["str", "condition", "expression", "new_column", "int", "float", "bool", "choice", "column"]);
 const QUICK_FIELDS = 2;
 
-export const parametersOf = (node: WorkflowNode): Parameters => (node.config.kwargs ?? {}) as Parameters;
+const kwargsOf = (node: WorkflowNode): Parameters => (node.config.kwargs ?? {}) as Parameters;
+
+/** The values of the fields of a node: a custom one carries its definition beside them. */
+export const parametersOf = (node: WorkflowNode): Parameters =>
+  (node.kind === "custom" ? kwargsOf(node).params ?? {} : kwargsOf(node)) as Parameters;
+
+/** The configuration of a node with other values in its fields. */
+export const withParameters = (node: WorkflowNode, parameters: Parameters): Record<string, unknown> => ({
+  ...node.config, kwargs: node.kind === "custom" ? { ...kwargsOf(node), params: parameters } : parameters,
+});
+
+/** The code or the macro a custom node carries. */
+export function carriedBy(node: WorkflowNode | undefined): { source: string | null; macro: MacroDefinition | null } {
+  const kwargs = node?.kind === "custom" ? kwargsOf(node) : {};
+  return {
+    source: node?.config.operation === OWN_FUNCTION && typeof kwargs.source === "string" ? kwargs.source : null,
+    macro: node?.config.operation === MACRO && kwargs.definition ? kwargs.definition as MacroDefinition : null,
+  };
+}
+
+/** The configuration of a new node that runs an operation of the user: a copy of it, without values yet. */
+export function customConfig(own: OwnDefinition): Record<string, unknown> {
+  const { function: operation, kwargs } = stepCall(own.name, { definition: own, pinned: true }, {});
+  return { operation, kwargs };
+}
+
+export interface PipelineStep {
+  function: string;
+  kwargs?: Record<string, unknown>;
+  comment?: string;
+}
+
+/** The steps of a subpipeline and the names of the datasets it carries. */
+export function pipelineOf(node: WorkflowNode): { steps: PipelineStep[]; kept: string[] } {
+  const pipeline = (node.config.pipeline ?? {}) as { steps?: unknown; datasets?: Record<string, { sha256?: string } | null> };
+  return {
+    steps: Array.isArray(pipeline.steps) ? pipeline.steps as PipelineStep[] : [],
+    kept: Object.entries(pipeline.datasets ?? {}).filter(([, source]) => source?.sha256).map(([name]) => name),
+  };
+}
 
 /**
  * The operation of a node with only the parameters its node is configured with (datasets come from connections and the
@@ -34,6 +75,14 @@ export function nodeOperation(node: WorkflowNode, catalog: WorkflowCatalog, oper
   if (!entry || !operation || (Array.isArray(node.config.args) && node.config.args.length > 0)) return null;
   const params = operation.params.filter((param) => entry.params.includes(param.name));
   return params.every((param) => SUPPORTED_KINDS.has(param.kind)) ? { ...operation, params } : null;
+}
+
+/** The operation a custom node carries, with the help of the parameters a macro gives values to. */
+export function carriedOperation(own: OwnDefinition | null | undefined, operations: Operation[]): Operation | null {
+  if (!own) return null;
+  const helps = "definition" in own ? macroHelp(own, operations) : {};
+  const params = own.params.map((param) => ({ ...param, help: param.help || helps[param.name] || "" }));
+  return params.every((param) => SUPPORTED_KINDS.has(param.kind)) ? { ...own, params } : null;
 }
 
 export const quickParams = (operation: Operation): OperationParam[] => operation.params

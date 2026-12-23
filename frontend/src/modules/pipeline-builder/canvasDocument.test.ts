@@ -4,7 +4,7 @@ import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../../api
 import { copyItems, pasteItems } from "./clipboard";
 import { applyGraphEdit, commentOf, groupBox, groupOf, itemBoxes, positions, SIZE, toFlow } from "./graphAdapter";
 
-const NO_GRAPH: WorkflowGraph = { issues: [], ports: {} };
+const NO_GRAPH: WorkflowGraph = { issues: [], ports: {}, untrusted: [] };
 const CATALOG: WorkflowCatalog = { port_types: [], nodes: [] };
 
 /** loans -> filter -> output, the first two in a group, with a note outside. */

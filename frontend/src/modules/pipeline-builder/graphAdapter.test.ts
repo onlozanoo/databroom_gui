@@ -16,7 +16,7 @@ const CATALOG: WorkflowCatalog = {
     { kind: "output", inputs: [{ ...PORT, name: "input" }], outputs: [] },
   ],
 };
-const NO_GRAPH: WorkflowGraph = { issues: [], ports: {} };
+const NO_GRAPH: WorkflowGraph = { issues: [], ports: {}, untrusted: [] };
 
 /** Two sources into a concat, then an output; with keys this version does not know. */
 function document(): WorkflowDocument {
@@ -64,6 +64,7 @@ describe("toFlow", () => {
     const graph: WorkflowGraph = {
       issues: [{ code: "workflow_invalid_config", message: "x", node_id: "c", edge_id: null }],
       ports: { a: { inputs: [], outputs: [{ ...PORT, name: "dataset" }] } },
+      untrusted: [],
     };
     const changed = document();
     changed.definition.edges.push({ id: "bd", from: { node: "b", port: "dataset" }, to: { node: "d", port: "ref:other" } });

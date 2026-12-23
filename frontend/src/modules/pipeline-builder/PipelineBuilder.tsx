@@ -3,13 +3,17 @@ import { FilePlus2, FolderInput, FolderOutput, Redo2, Trash2, TriangleAlert, Und
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ApiError } from "../../api/client";
+import { useOwnOperations, useReadFunction, useReadMacro } from "../../api/custom";
 import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import type { ProjectState } from "../../api/types";
 import {
-  checkWorkflow, useNodeInputs, useWorkflowCatalog, workflowKey, type Workflow, type WorkflowDocument, type WorkflowNode,
+  checkWorkflow, collapseNodes, readSubpipeline, useNodeInputs, useWorkflowCatalog, workflowKey, type Workflow,
+  type WorkflowDocument, type WorkflowNode,
 } from "../../api/workflows";
 import { errorText } from "../../i18n/errors";
+import { definitionOf } from "../../operations/own";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import { Canvas, type CanvasConnection, type CanvasHandle, type Selection } from "./Canvas";
@@ -19,9 +23,12 @@ import {
   applyGraphEdit, groupOf, groupsOf, itemBoxes, newId, notesOf, portsOf, type Point,
 } from "./graphAdapter";
 import { NodePanel } from "./NodePanel";
-import { applyChange, nodeOperation, parametersOf, quickParams, type ConfigChange } from "./nodeForm";
+import {
+  applyChange, carriedBy, carriedOperation, customConfig, nodeOperation, parametersOf, quickParams, withParameters,
+  type ConfigChange,
+} from "./nodeForm";
 import { issueText, nodeText } from "./nodeText";
-import { nodeFamilies, type PaletteItem } from "./families";
+import { nodeFamilies, ownItem, type PaletteItem } from "./families";
 import { Palette } from "./Palette";
 import { QuickParameters, type NodeForm } from "./Parameters";
 import styles from "./PipelineBuilder.module.css";
@@ -58,6 +65,7 @@ function Builder({ project }: { project: ProjectState }) {
   const editor = useWorkflowEditor(project.path, current?.id ?? null);
   const catalog = useWorkflowCatalog();
   const operations = useOperations(i18n.resolvedLanguage ?? "en");
+  const own = useOwnOperations().data;
   const canvas = useRef<CanvasHandle>(null);
   const [selection, setSelection] = useState<Selection>(NOTHING);
   const [dialog, setDialog] = useState<DialogKind>(null);
@@ -66,11 +74,14 @@ function Builder({ project }: { project: ProjectState }) {
 
   const datasets = project.manifest.datasets.map((dataset) => dataset.name);
   const names = datasets.join("\n");
-  const describe = useCallback(
-    (node: WorkflowNode) => nodeText(t, node, operations.data ?? [], names ? names.split("\n") : []),
-    [t, operations.data, names],
-  );
   const { document, graph, edit, read } = editor;
+  const untrusted = graph?.untrusted;
+  const describe = useCallback(
+    (node: WorkflowNode) => nodeText(
+      t, node, operations.data ?? [], names ? names.split("\n") : [], new Set(untrusted?.map((item) => item.node_id)),
+    ),
+    [t, operations.data, names, untrusted],
+  );
 
   const select = (id: string | null) => {
     setSelection(NOTHING);
@@ -129,13 +140,73 @@ function Builder({ project }: { project: ProjectState }) {
       edit((doc) => applyGraphEdit(doc, { type: "addAnnotation", id, annotationType: item.kind as "note" | "markdown", position: at }));
       return chosen(id);
     }
-    const id = newId("n");
-    const config = item.kind === "source" ? { source: item.name }
-      : item.kind === "output" ? { name: outputName(base.definition.nodes) }
-      : { operation: item.name, kwargs: {} };
     const at = position ?? spot();
-    edit((doc) => applyGraphEdit(doc, { type: "addNode", id, kind: item.kind, config, position: at }));
-    chosen(id);
+    const place = (config: Record<string, unknown>, label?: string) => {
+      const id = newId("n");
+      edit((doc) => applyGraphEdit(doc, { type: "addNode", id, kind: item.kind, config, label, position: at }));
+      chosen(id);
+    };
+    if (item.kind === "source") return place({ source: item.name });
+    if (item.kind === "output") return place({ name: outputName(base.definition.nodes) });
+    if (item.kind === "custom") {
+      const found = ownItem(own, item.name);
+      const definition = found && definitionOf(found);
+      return definition ? place(customConfig(definition), definition.title) : undefined;
+    }
+    if (item.kind === "subpipeline") return void copyPipeline(item.name, place);
+    place({ operation: item.name, kwargs: {} });
+  };
+
+  /** The workflow on screen: what was asked of one is not put in another. */
+  const shown = useRef("");
+  shown.current = current?.id ?? "";
+
+  /** A subpipeline has its own copy of the steps, made by the server with the data they need. */
+  const copyPipeline = async (name: string, place: (config: Record<string, unknown>, label?: string) => void) => {
+    const workflow = shown.current;
+    const [from, ...rest] = name.split(":");
+    const id = rest.join(":");
+    try {
+      const { label, pipeline, warnings } = await readSubpipeline(from === "pipeline" ? { pipeline: id } : { dataset: id });
+      if (shown.current !== workflow) return;
+      place({ pipeline }, label);
+      if (warnings.length) {
+        setNotice(warnings.map(({ code, count }) => t(`pipeline.fixedRows_${code}`, { count })).join(" "));
+      }
+    } catch (error) {
+      if (shown.current === workflow) setNotice(errorText(t, error));
+    }
+  };
+
+  /** The selected steps, or those of the selected groups, as one node; the frame left with only that node goes. */
+  const collapse = async () => {
+    const workflow = shown.current;
+    const chosenIds = selection.nodes;
+    await configuring.current; // what was being typed
+    try {
+      for (;;) {
+        const base = read();
+        if (!base || shown.current !== workflow) return;
+        const frames = groupsOf(base).filter((item) => chosenIds.includes(item.id));
+        const inside = new Set([...chosenIds, ...frames.flatMap((item) => item.nodes ?? [])]);
+        const nodes = base.definition.nodes.filter((node) => inside.has(node.id)).map((node) => node.id);
+        const made = await collapseNodes(base, nodes, frames.length === 1 ? frames[0].label || undefined : undefined);
+        if (shown.current !== workflow) return;
+        if (read() !== base) continue; // it changed meanwhile: from what it is now
+        const empty = groupsOf(made.document).filter((item) => frames.some((frame) => frame.id === item.id)
+          && !item.annotations?.length && (item.nodes ?? []).every((id) => id === made.node_id));
+        edit(() => (empty.length
+          ? applyGraphEdit(made.document, { type: "remove", nodes: empty.map((item) => item.id), edges: [] })
+          : made.document));
+        return chosen(made.node_id);
+      }
+    } catch (error) {
+      if (shown.current !== workflow) return;
+      const base = read();
+      setNotice(error instanceof ApiError && base
+        ? issueText(t, { code: error.code, message: error.message, node_id: null, edge_id: null }, base, describe)
+        : errorText(t, error));
+    }
   };
 
   /** Put ``content`` in the workflow, ``times`` offsets away from where it was copied, and select it. */
@@ -196,7 +267,7 @@ function Builder({ project }: { project: ProjectState }) {
       if (!node) return doc;
       const kwargs = applyChange(parametersOf(node), change);
       if (JSON.stringify(kwargs) === JSON.stringify(parametersOf(node))) return doc;
-      return applyGraphEdit(doc, { type: "config", node: nodeId, config: { ...node.config, kwargs } });
+      return applyGraphEdit(doc, { type: "config", node: nodeId, config: withParameters(node, kwargs) });
     };
     const next = configuring.current.then(async () => {
       const base = read();
@@ -220,7 +291,15 @@ function Builder({ project }: { project: ProjectState }) {
   const selected = selection.nodes.length === 1 && !selection.edges.length
     ? document?.definition.nodes.find((node) => node.id === selection.nodes[0])
     : undefined;
-  const operation = selected && catalog.data ? nodeOperation(selected, catalog.data, operations.data ?? []) : null;
+  // the fields of a custom node are those of the code or the macro it carries, which is only read
+  const carried = carriedBy(selected);
+  const readFunction = useReadFunction(carried.source);
+  const readMacro = useReadMacro(carried.macro);
+  const ownDefinition = carried.source !== null && !readFunction.settling ? readFunction.data?.operation
+    : carried.macro ? readMacro.data?.operation : null;
+  const operation = !selected || !catalog.data ? null
+    : selected.kind === "custom" ? carriedOperation(ownDefinition, operations.data ?? [])
+    : nodeOperation(selected, catalog.data, operations.data ?? []);
   const known = operation && editor.saved?.document.definition.nodes.some((node) => node.id === selected!.id);
   const reaching = useNodeInputs(project.path, current?.id ?? "", known ? selected!.id : null, editor.saved?.revision ?? "");
 
@@ -351,6 +430,8 @@ function Builder({ project }: { project: ProjectState }) {
     );
   }
 
+  const families = catalog.data
+    ? nodeFamilies(t, { catalog: catalog.data, operations: operations.data ?? [], manifest: project.manifest, own }) : [];
   const issues = graph?.issues ?? [];
   const loading = editor.loading || catalog.isPending || operations.isPending;
   const failure = editor.loadError ?? catalog.error ?? operations.error;
@@ -440,7 +521,7 @@ function Builder({ project }: { project: ProjectState }) {
       ) : (
         <div className={styles.body}>
           <div className={styles.stage}>
-            <Palette catalog={catalog.data} operations={operations.data ?? []} datasets={datasets} onAdd={(item) => add(item)} />
+            <Palette families={families} onAdd={(item) => add(item)} />
             <Canvas
               key={current.id}
               ref={canvas}
@@ -455,7 +536,7 @@ function Builder({ project }: { project: ProjectState }) {
               onSelection={setSelection}
               onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
               onConnect={(connection) => void connect(connection)}
-              families={nodeFamilies(t, catalog.data, operations.data ?? [], datasets)}
+              families={families}
               onAddItem={add}
             />
           </div>
@@ -464,6 +545,7 @@ function Builder({ project }: { project: ProjectState }) {
             document={document}
             graph={graph}
             catalog={catalog.data}
+            operations={operations.data ?? []}
             selection={selection}
             datasets={datasets}
             describe={describe}
@@ -471,6 +553,7 @@ function Builder({ project }: { project: ProjectState }) {
             onConnect={(connection, replaces) => void connect(connection, replaces)}
             onRemove={remove}
             onGroup={() => group()}
+            onCollapse={() => void collapse()}
             onCopy={() => void copy()}
             onDuplicate={duplicate}
           />

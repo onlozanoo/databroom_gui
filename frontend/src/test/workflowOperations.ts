@@ -30,6 +30,20 @@ export const NODE_PARAMS: Record<string, string[]> = {
     "suffix",
     "max_rows",
     "indicator"
+  ],
+  "validate": [
+    "checks",
+    "mode",
+    "group_by",
+    "prefix"
+  ],
+  "reconcile": [
+    "keys",
+    "right_keys",
+    "compare",
+    "tolerance",
+    "relative",
+    "mode"
   ]
 };
 
@@ -421,6 +435,258 @@ export const NODE_OPERATIONS = [
     "category_label": "Integration",
     "title": "Join datasets",
     "description": "Joins the current dataset with another one by keys: left, inner, right, outer, semi, anti or Cartesian product.",
+    "deprecated_by": null
+  },
+  {
+    "name": "validate",
+    "category": "validation",
+    "kind": "validation",
+    "summary": "Evaluate data-quality and consistency rules (uniqueness, completeness, domains, formats, ...).",
+    "preset": false,
+    "legacy": false,
+    "order_sensitive": false,
+    "row_local": false,
+    "params": [
+      {
+        "name": "checks",
+        "kind": "list",
+        "required": true,
+        "default": null,
+        "choices": [],
+        "nullable": false,
+        "help": "List of rules {'type': ..., ...}; types: not_null, completeness, unique, in_set, range, regex, dtype, rule, temporal_order, monotonic, compare, referential",
+        "min": null,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      },
+      {
+        "name": "mode",
+        "kind": "choice",
+        "required": false,
+        "default": "flag",
+        "choices": [
+          "flag",
+          "failures",
+          "summary"
+        ],
+        "nullable": false,
+        "help": "flag: one indicator per row; failures: rows that fail; summary: statistics per rule",
+        "min": null,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      },
+      {
+        "name": "group_by",
+        "kind": "columns",
+        "required": false,
+        "default": null,
+        "choices": [],
+        "nullable": true,
+        "help": "Break the summary down by these variables",
+        "min": null,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      },
+      {
+        "name": "prefix",
+        "kind": "str",
+        "required": false,
+        "default": "chk_",
+        "choices": [],
+        "nullable": false,
+        "help": "Prefix of the indicator columns",
+        "min": null,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      },
+      {
+        "name": "output",
+        "kind": "str",
+        "required": false,
+        "default": null,
+        "choices": [],
+        "nullable": true,
+        "help": "Store the result as a dataset with this name and leave the data unchanged",
+        "min": null,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      }
+    ],
+    "example": {
+      "checks": [
+        {
+          "type": "unique",
+          "columns": [
+            "loan_id"
+          ]
+        },
+        {
+          "type": "not_null",
+          "columns": [
+            "balance",
+            "rate"
+          ]
+        },
+        {
+          "type": "range",
+          "column": "rate",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "type": "compare",
+          "a": "pd_model",
+          "b": "pd_recalc",
+          "tolerance": 1e-06
+        }
+      ],
+      "mode": "summary",
+      "output": "validation_report"
+    },
+    "category_label": "Validation",
+    "title": "Validate quality rules",
+    "description": "Evaluates rules without changing the data: uniqueness, completeness, missing values, domains, ranges, formats, types, business rules, temporal order, monotonicity, calculation comparison and referential integrity.",
+    "deprecated_by": null
+  },
+  {
+    "name": "reconcile",
+    "category": "validation",
+    "kind": "validation",
+    "summary": "Reconcile records with another source by keys: presence on each side and value differences.",
+    "preset": false,
+    "legacy": false,
+    "order_sensitive": false,
+    "row_local": false,
+    "params": [
+      {
+        "name": "other",
+        "kind": "dataset",
+        "required": true,
+        "default": null,
+        "choices": [],
+        "nullable": false,
+        "help": "Dataset to reconcile with",
+        "min": null,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      },
+      {
+        "name": "keys",
+        "kind": "columns",
+        "required": true,
+        "default": null,
+        "choices": [],
+        "nullable": false,
+        "help": "Keys (same names in both, unless right_keys)",
+        "min": null,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      },
+      {
+        "name": "right_keys",
+        "kind": "columns",
+        "required": false,
+        "default": null,
+        "choices": [],
+        "nullable": true,
+        "help": "Keys of the other dataset if they differ",
+        "min": null,
+        "max": null,
+        "must_exist": false,
+        "ui": {}
+      },
+      {
+        "name": "compare",
+        "kind": "columns",
+        "required": false,
+        "default": null,
+        "choices": [],
+        "nullable": true,
+        "help": "Columns to compare (the common ones by default)",
+        "min": null,
+        "max": null,
+        "must_exist": false,
+        "ui": {}
+      },
+      {
+        "name": "tolerance",
+        "kind": "float",
+        "required": false,
+        "default": 0.0,
+        "choices": [],
+        "nullable": false,
+        "help": "Tolerated absolute difference (numeric)",
+        "min": 0,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      },
+      {
+        "name": "relative",
+        "kind": "bool",
+        "required": false,
+        "default": false,
+        "choices": [],
+        "nullable": false,
+        "help": "Tolerance relative to the other dataset's value",
+        "min": null,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      },
+      {
+        "name": "mode",
+        "kind": "choice",
+        "required": false,
+        "default": "detail",
+        "choices": [
+          "detail",
+          "mismatches",
+          "summary"
+        ],
+        "nullable": false,
+        "help": "Shape of the result",
+        "min": null,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      },
+      {
+        "name": "output",
+        "kind": "str",
+        "required": false,
+        "default": null,
+        "choices": [],
+        "nullable": true,
+        "help": "Store the result as a dataset with this name and leave the data unchanged",
+        "min": null,
+        "max": null,
+        "must_exist": true,
+        "ui": {}
+      }
+    ],
+    "example": {
+      "other": "system_b",
+      "keys": [
+        "account"
+      ],
+      "compare": [
+        "balance"
+      ],
+      "tolerance": 0.01,
+      "mode": "summary",
+      "output": "reconciliation"
+    },
+    "category_label": "Validation",
+    "title": "Reconcile with another source",
+    "description": "Compares record by record with another source by keys: whether it is in both and whether the values match (with a tolerance).",
     "deprecated_by": null
   }
 ] as unknown as Operation[];
