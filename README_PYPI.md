@@ -96,7 +96,8 @@ The first stable version, with Databroom Core 1.0.
   several steps as one **macro**, without code. Keep them in the project and in your personal library.
 - **Pipeline Builder** (a module of its own): draw workflows that combine several datasets on a canvas, with sticky
   notes, Markdown texts, comments, groups, copy and paste, and undo. Set the parameters of each step in the node, in
-  the side panel or in a dialog, with the columns that reach it. They are Core workflow files. Running them from the
+  the side panel or in a dialog, with the columns that reach it. Add quality checks and your own operations, and reuse
+  a saved pipeline, the steps of a dataset or a group of steps as one node. They are Core workflow files. Running them from the
   interface is not there yet.
 - **Recovery**: changes not yet saved go to a recovery copy, and after an unexpected close Home offers to
   recover or discard them; also the text not yet saved in the Code module's tabs, and what you could undo and

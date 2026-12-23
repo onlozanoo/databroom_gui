@@ -288,7 +288,9 @@ pide en Core un nombre público en vez de usarlo.
 
 `tests/test_workflows.py` cubre los workflows del proyecto: cambios sin guardar y recuperación, revisiones, archivos
 de una versión más nueva o perdidos (nunca se reescriben), importación y exportación, rutas fuera de `workflows/`,
-el catálogo de nodos y los problemas de un grafo, y deshacer y rehacer (también tras recuperar). `tests/test_workflow_runs.py`: ejecución con los datasets del
+el catálogo de nodos y los problemas de un grafo, y deshacer y rehacer (también tras recuperar).
+`tests/test_subpipelines.py`: subpipelines desde pipelines e historiales con sus snapshots, una cadena de nodos como
+uno, y el código de un workflow, que solo se ejecuta tras confirmarlo. `tests/test_workflow_runs.py`: ejecución con los datasets del
 proyecto como fuentes, preview frente a completa, filas por nodo, resultados antiguos, publicación protegida,
 funciones no confiables y cancelación como tarea, y las columnas que llegan a un nodo (sin guardar ninguna
 ejecución, ni correr código no confiable).
@@ -322,6 +324,10 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
 - **Menú contextual del canvas** (`canvas-menu.spec.ts`): insertar donde se abre, con ratón y teclado, dentro de un
   grupo, y el menú del navegador sobre un nodo y sus campos; también en una ventana de 1024 px. En Vitest,
   `CanvasMenu.test.tsx`.
+- **Reutilizar pasos** (`subpipelines.spec.ts`): un grupo convertido en subpipeline que da las mismas filas y se
+  deshace de una vez, una selección que no puede serlo, copias de un pipeline guardado y de los pasos de un dataset que
+  no cambian con el original, una validación, y un workflow importado cuyo código no se ejecuta hasta revisarlo. En
+  Vitest, `Reuse.test.tsx`. Las pruebas que abren el módulo importan `canvasTests.ts`, que lo carga antes de empezar.
 - **Configurar un paso** (`node-config.spec.ts`): los mismos parámetros desde el nodo, el panel y el diálogo (este
   solo con teclado), un valor que Core rechaza sin guardar ni ejecutar, las columnas que llegan al nodo, y el ancho y
   colapso del panel. En Vitest, `Configuration.test.tsx`.

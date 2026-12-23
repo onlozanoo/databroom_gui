@@ -72,8 +72,19 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   `undo_changes_results`, `redo_changes_results` (whether the next one changes what is computed, or only the drawing).
 - **Workflow graphs:** `GET /api/workflow-catalog` gives the node kinds and port types, and for each operation the
   names of the `params` its node is configured with (their types and texts stay in `/api/operations`). Each workflow comes with `graph`: `issues` (`workflow_<code>`, `node_id`,
-  `edge_id`) and the `ports` of its nodes; `POST /api/workflows/check` gives the same for a document that is not saved.
+  `edge_id`), the `ports` of its nodes and `untrusted`, the users' code it carries that this computer has not confirmed
+  (`node_id`, `name`, `source`, `sha256`; confirm it with `POST /api/custom/trust`); `POST /api/workflows/check` gives the same for a document that is not saved.
   A graph with problems is saved as it is: Core decides what can run.
+- **Subpipelines:** `POST /api/workflows/subpipelines` `{pipeline}` (one saved in the project) or `{dataset}` (its
+  enabled steps) gives what a `subpipeline` node is configured with, `{label, pipeline, warnings}`: a copy, so later
+  changes of the original do not reach it. The snapshots its steps read are copied to `workflows/snapshots/`, named by
+  their SHA-256, and stay there if the node is removed or undone. A `warnings` entry (`edit_cells`, `remove_rows`, with
+  `count`) says that some steps only make sense on the same rows. `POST /api/workflows/collapse` `{document, nodes,
+  label}` gives `document` with a chain of nodes as one subpipeline (`node_id`), or 422 `workflow_not_linear` /
+  `workflow_conflicting_datasets`; it saves nothing.
+- **Code in a workflow:** importing, drawing or checking a workflow never runs the functions it carries. Running it
+  does, only when this computer has confirmed that exact code: otherwise the node fails with `untrusted_code`, also when
+  an earlier run left results. What a function returns is not kept to be used again.
 - **What reaches a node:** `GET /api/workflows/{id}/nodes/{node}/inputs` gives, for each connection into the node,
   `{port, node, columns}`, for its forms. What is before it is run on the first 1,000 rows and nothing is kept as a run;
   `columns` is null when that cannot run, and `problem` (`code`, `message`, `node_id`) says why.
@@ -459,7 +470,8 @@ when the project is saved. Nothing is run from here yet.
 
 - **Workflows:** pick one in the toolbar; **New**, **Import…** (a workflow file), **Export…**, **Delete**.
 - **Adding nodes:** from the menus at the top of the canvas: **Sources** (the project's datasets), **Transform** and
-  **Combine** (the operations Data Cleaning offers), **Output** and **Document**. Click or press Enter on one and it goes
+  **Combine** (the operations Data Cleaning offers), **Validate** (quality rules, reconciliation), **My operations**
+  (your functions and macros, of the project and the library), **Subpipelines**, **Output** and **Document**. Click or press Enter on one and it goes
   under the selected node if there is one, or drag it to a place. Each menu explains itself under the pointer or the
   keyboard focus, and in its panel. Escape, a click outside or adding a node closes it. **Search nodes** looks in all of
   them. When the canvas is narrow the buttons keep only their icon.
@@ -479,6 +491,14 @@ when the project is saved. Nothing is run from here yet.
   In the node and the panel a value is kept when its field is left (or with Enter), a box or a choice at once. A value
   that is not valid (not a number, an expression Core cannot read) is not saved: the field says why and keeps what was
   typed. Datasets are chosen by connecting them, and the result of a step is its node's output.
+- **My operations:** the node keeps a copy of the function or the macro, with the fields it asks for; changing the
+  original does not change it. When the code has not been reviewed on this computer (an imported workflow, for example)
+  the node says so and does not run; **Review code** in the panel shows it and lets you allow it.
+- **Subpipelines:** several steps in one node. From **Subpipelines**, a pipeline saved in the project or the steps of a
+  dataset; or from what is drawn: select a group, or several steps in a row, and **Turn into a subpipeline**. It is one
+  change to undo, and what the steps read from other nodes stays connected. Each step must feed only the next one:
+  otherwise the reason is shown and nothing changes. The panel lists its steps and the data it carries.
+- **Labels:** every step can have a name of its own, in the panel. It changes nothing that is computed.
 - **Room for the selection panel:** drag its left edge, or focus it and use the arrows, Home and End; the button at its
   top collapses it. Both are remembered on this computer (`databroom.inspector`).
 - **Selection:** click; Ctrl+click or Shift+drag for several; arrows move what is selected; Delete or Backspace,

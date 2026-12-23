@@ -153,7 +153,11 @@ function Node({
     <>
       <p className={forms.hint}>{kindText(t, node.kind)}</p>
       {text.warning && <p className={styles.warning}>{text.warning}</p>}
-      {untrusted.length > 0 && <ReviewButton error={{ code: "untrusted_code", details: { functions: untrusted } }} />}
+      {untrusted.length > 0 && (
+        <div className={styles.review}>
+          <ReviewButton error={{ code: "untrusted_code", details: { functions: untrusted } }} />
+        </div>
+      )}
       {node.kind !== "source" && node.kind !== "output" && (
         <TextField
           key={`label ${node.id}`}
