@@ -4,7 +4,7 @@
  * cannot be sent stays on screen, to try again or discard.
  */
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { create } from "zustand";
 
 import { projectKey } from "../../api/projects";
@@ -111,8 +111,9 @@ async function takeStep(client: QueryClient, project: string, id: string, way: "
   }
 }
 
-/** The open workflow, with the changes not yet in the project, and how to make, undo and retry them. */
-export function useWorkflowEditor(project: string, id: string | null) {
+/** The open workflow, with the changes not yet in the project, and how to make, undo and retry them. ``around``: what
+ *  its nodes take from the project; when it changes, what is known of the workflow is asked again. */
+export function useWorkflowEditor(project: string, id: string | null, around: string) {
   const client = useQueryClient();
   const saved = useWorkflow(project, id);
   const key = draftKey(project, id ?? "");
@@ -127,6 +128,15 @@ export function useWorkflowEditor(project: string, id: string | null) {
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [failed]);
+
+  const known = useRef(around);
+  useEffect(() => {
+    if (known.current === around || id === null) return;
+    known.current = around;
+    // after what is on its way: an older answer must not take the place of a newer one
+    void (sending.get(key) ?? Promise.resolve())
+      .then(() => client.invalidateQueries({ queryKey: workflowKey(project, id) }));
+  }, [around, client, key, project, id]);
 
   /** The document on screen, read at the moment of the call (two changes can come before the next render). */
   const read = useCallback(
@@ -193,6 +203,7 @@ export function useWorkflowEditor(project: string, id: string | null) {
     loadError: saved.data ? null : saved.error,
     document: draft?.pending.at(-1) ?? saved.data?.document ?? null,
     graph: saved.data?.graph ?? null,
+    engines: saved.data?.engines ?? {},
     /** What the project holds, without the changes on their way. */
     saved: saved.data ?? null,
     read,

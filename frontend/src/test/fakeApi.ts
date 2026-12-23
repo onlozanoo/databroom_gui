@@ -1006,7 +1006,13 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           state.project = makeProject("Quick session", { temporary: true, path: "C:\\Temp\\databroom-session-1" });
           return json(state.project);
         case "PATCH /api/project":
-          state.project = { ...state.project!, dirty: true, summary: { ...state.project!.summary, name: body.name } };
+          state.project = { ...state.project!, dirty: true };
+          if (body.name) state.project.summary = { ...state.project.summary, name: body.name };
+          if (body.engine) {
+            state.project.manifest = {
+              ...state.project.manifest, settings: body.engine === "inherit" ? {} : { engine: body.engine },
+            };
+          }
           return json(state.project);
         case "PUT /api/project/editor": {
           // like the backend: text sent for an earlier opening of a project is ignored

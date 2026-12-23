@@ -424,6 +424,27 @@ class ProjectSession(OperationsMixin, SubpipelinesMixin, WorkflowRunsMixin, Work
                 self.dirty = True
             return self.state()
 
+    def set_engine(self, engine: str) -> Dict[str, Any]:
+        """The engine of the project: ``auto``, ``pandas``, ``polars`` or ``inherit`` (none of its own: workflows use
+        the general one and files open with ``auto``). The datasets without an engine of their own are read again."""
+        with self._lock:
+            settings = self._require().setdefault("settings", {})
+            before = self._engine()
+            if settings.get("engine", core_adapter.INHERIT) == engine:
+                return self.state()
+            if engine == core_adapter.INHERIT:
+                settings.pop("engine", None)
+            else:
+                settings["engine"] = engine
+            self.dirty = True
+            if self._engine() != before:
+                for dataset in self.manifest["datasets"]:
+                    if not dataset.get("engine"):
+                        for kept in (self._frames, self._full_runs):
+                            kept.pop(dataset["id"], None)
+                self._view = self._pipeline_view = None
+            return self.state()
+
     def save(self) -> Dict[str, Any]:
         with self._lock:
             manifest = self._require()

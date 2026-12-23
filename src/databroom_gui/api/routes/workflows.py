@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
@@ -10,6 +10,8 @@ from databroom_gui.projects.workflows import collapsed, inspect
 from databroom_gui.services import core_adapter
 
 router = APIRouter()
+
+Engine = Literal["auto", "pandas", "polars"]
 
 
 def _session(request: Request) -> ProjectSession:
@@ -35,6 +37,7 @@ class RunBody(BaseModel):
     targets: List[str] = []
     mode: str = "full"
     sample_rows: int = Field(1000, ge=1, le=100_000)
+    engine: Optional[Engine] = None  # the general one: for a workflow and a project that set none
 
 
 class OutputTarget(BaseModel):
@@ -160,13 +163,14 @@ def run(workflow_id: str, body: RunBody, request: Request):
     session = _session(request)
     return as_task(request, "workflow", _name(request, workflow_id), None,
                    lambda: session.run_workflow(workflow_id, body.revision, body.scope, body.targets, body.mode,
-                                                body.sample_rows))
+                                                body.sample_rows, body.engine))
 
 
 @router.get("/workflows/{workflow_id}/nodes/{node_id}/inputs")
-def node_inputs(workflow_id: str, node_id: str, request: Request) -> Dict[str, Any]:
-    """The columns that reach a node (on the first rows), for its forms: ``inputs`` and ``problem``."""
-    return _session(request).workflow_node_inputs(workflow_id, node_id)
+def node_inputs(workflow_id: str, node_id: str, request: Request, engine: Optional[Engine] = None) -> Dict[str, Any]:
+    """The columns and engine that reach a node (on the first rows), for its forms: ``inputs``, the ``engine`` the
+    node works in and ``problem``. ``engine``: the general one, as in a run."""
+    return _session(request).workflow_node_inputs(workflow_id, node_id, engine)
 
 
 @router.get("/workflows/{workflow_id}/runs")

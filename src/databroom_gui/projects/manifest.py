@@ -84,7 +84,7 @@ def new_manifest(name: str, written_by: Dict[str, str]) -> Dict[str, Any]:
         "created_at": stamp,
         "updated_at": stamp,
         "written_by": dict(written_by),
-        "settings": {"engine": "auto"},
+        "settings": {},
         "sources": {},
         "datasets": [],
         "pipelines": [],

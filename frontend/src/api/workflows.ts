@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getJson, sendJson } from "./client";
 import { useProjectMutation, workflowsKey } from "./projects";
 import type { UntrustedFunction } from "./review";
-import type { ProjectState } from "./types";
+import type { Engine, EngineChoice, ProjectState } from "./types";
 
 /** A Core ``databroom-workflow`` document. Keys this version does not know are kept as they are. */
 export interface WorkflowDocument {
@@ -12,6 +12,7 @@ export interface WorkflowDocument {
   id: string;
   name: string;
   definition: { nodes: WorkflowNode[]; edges: WorkflowEdge[]; [key: string]: unknown };
+  execution?: { engine?: string; [key: string]: unknown };
   presentation?: {
     positions?: Record<string, { x: number; y: number }>;
     groups?: CanvasGroup[];
@@ -99,7 +100,15 @@ export interface Workflow {
   revision: string;
   document: WorkflowDocument;
   graph: WorkflowGraph;
+  /** The engine set for each node (outputs have none); empty when one of them is wrong. */
+  engines: Record<string, NodeEngine>;
   history: WorkflowHistory;
+}
+
+/** ``level``: where it is set; ``general``: nowhere in the project, so the one in the app's settings applies. */
+export interface NodeEngine {
+  engine: EngineChoice;
+  level: "node" | "dataset" | "workflow" | "project" | "general";
 }
 
 /** The changes that can be undone and redone while the project is open. */
@@ -147,21 +156,23 @@ export function useWorkflowCatalog() {
   });
 }
 
-/** What reaches a node: the columns of each connection, or why they cannot be told. */
+/** What reaches a node: the columns and engine of each connection, or why they cannot be told, and the engine it works
+ *  in. */
 export interface NodeInputs {
-  inputs: { port: string; node: string; columns: { name: string; dtype: string }[] | null }[];
+  inputs: { port: string; node: string; columns: { name: string; dtype: string }[] | null; engine: Engine | null }[];
+  engine: Engine | null;
   problem: { code: string; message: string; node_id: string | null } | null;
 }
 
-/** Asked again when the workflow changes (``revision``); ``node`` null: nothing to ask. */
-export function useNodeInputs(project: string, id: string, node: string | null, revision: string) {
+/** Asked again when the workflow (``revision``) or the general ``engine`` changes; ``node`` null: nothing to ask. */
+export function useNodeInputs(project: string, id: string, node: string | null, revision: string, engine: EngineChoice) {
   return useQuery({
-    queryKey: [...workflowKey(project, id), "inputs", node, revision],
-    queryFn: () => getJson<NodeInputs>(`/workflows/${encodeURIComponent(id)}/nodes/${encodeURIComponent(node!)}/inputs`),
+    queryKey: [...workflowKey(project, id), "inputs", node, engine, revision],
+    queryFn: () => getJson<NodeInputs>(`/workflows/${encodeURIComponent(id)}/nodes/${encodeURIComponent(node!)}/inputs?engine=${engine}`),
     enabled: node !== null,
     retry: false,
     // while it is asked again, what was known of the same node
-    placeholderData: (previous: NodeInputs | undefined, query) => (query?.queryKey.at(-2) === node ? previous : undefined),
+    placeholderData: (previous: NodeInputs | undefined, query) => (query?.queryKey.at(-3) === node ? previous : undefined),
   });
 }
 

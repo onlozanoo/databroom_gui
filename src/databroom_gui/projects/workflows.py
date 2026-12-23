@@ -116,14 +116,14 @@ class WorkflowsMixin:
 
     def _described(self, workflow_id: str, document: Dict[str, Any]) -> Dict[str, Any]:
         """A workflow as the interface gets it. ``history``: the changes that can be undone and redone, and whether
-        the next one of each changes what is computed."""
+        the next one of each changes what is computed. ``engines``: the engine set for each node and where."""
         history = {}
         for way, stacks in (("undo", self._workflow_undo), ("redo", self._workflow_redo)):
             stack = stacks.get(workflow_id) or []
             history[way] = len(stack)
             history[f"{way}_changes_results"] = bool(stack) and _computes_otherwise(stack[-1], document)
         return {"id": workflow_id, "revision": revision(document), "document": document, "graph": inspect(document),
-                "history": history}
+                "engines": self.workflow_engines(document), "history": history}
 
     def _workflow_entry(self, workflow_id: str) -> Dict[str, Any]:
         entry = next((item for item in self._require()["workflows"] if item["id"] == workflow_id), None)
