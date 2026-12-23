@@ -1,7 +1,7 @@
 /** What the canvas draws for each thing of a workflow: a step, a group and a note. */
 import { Handle, NodeResizer, Position, type NodeProps, type ResizeParams } from "@xyflow/react";
 import { ChevronDown, ChevronRight, MessageSquare, TriangleAlert } from "lucide-react";
-import { createContext, useCallback, useContext, type CSSProperties } from "react";
+import { createContext, useCallback, useContext, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Markdown } from "../../ui/Markdown";
@@ -21,6 +21,14 @@ export interface NodeActions {
 
 export const Actions = createContext<NodeActions>({ resize: () => {}, collapse: () => {} });
 
+/** What is drawn inside one node, such as its quick fields. */
+export interface QuickFields {
+  node: string;
+  content: ReactNode;
+}
+
+export const Quick = createContext<QuickFields | null>(null);
+
 function useResize(id: string) {
   const { resize } = useContext(Actions);
   return useCallback(
@@ -32,6 +40,7 @@ function useResize(id: string) {
 export function StepView({ data }: NodeProps<StepNode>) {
   const { t } = useTranslation();
   const { ports, text, issues, comment } = data;
+  const quick = useContext(Quick);
   const problem = issues.length > 0 || Boolean(text.warning);
   const place = (index: number, count: number): CSSProperties => ({ left: `${((index + 1) / (count + 1)) * 100}%` });
   return (
@@ -59,6 +68,7 @@ export function StepView({ data }: NodeProps<StepNode>) {
         {comment && <span className={styles.comment} title={comment}><MessageSquare size={14} aria-hidden="true" /></span>}
       </div>
       <div className={styles.subtitle}>{text.subtitle}</div>
+      {quick?.node === data.node.id && <div className={`${styles.quick} nodrag nopan nowheel`}>{quick.content}</div>}
       {ports.outputs.map((port, index) => (
         <Handle
           key={port.name}

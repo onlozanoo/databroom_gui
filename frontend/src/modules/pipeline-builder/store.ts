@@ -193,6 +193,8 @@ export function useWorkflowEditor(project: string, id: string | null) {
     loadError: saved.data ? null : saved.error,
     document: draft?.pending.at(-1) ?? saved.data?.document ?? null,
     graph: saved.data?.graph ?? null,
+    /** What the project holds, without the changes on their way. */
+    saved: saved.data ?? null,
     read,
     edit,
     saveError: draft?.error ?? null,

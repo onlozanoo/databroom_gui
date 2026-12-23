@@ -80,6 +80,19 @@
   line-height: 16px;
 }
 
+/* The quick fields of the selected node */
+.quick {
+  margin-top: var(--space-2);
+  text-align: left;
+  cursor: default;
+}
+
+.quick input:not([type="checkbox"]),
+.quick select,
+.quick textarea {
+  width: 100%;
+}
+
 .ports {
   display: flex;
   justify-content: space-around;

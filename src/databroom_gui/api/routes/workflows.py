@@ -140,6 +140,12 @@ def run(workflow_id: str, body: RunBody, request: Request):
                                                 body.sample_rows))
 
 
+@router.get("/workflows/{workflow_id}/nodes/{node_id}/inputs")
+def node_inputs(workflow_id: str, node_id: str, request: Request) -> Dict[str, Any]:
+    """The columns that reach a node (on the first rows), for its forms: ``inputs`` and ``problem``."""
+    return _session(request).workflow_node_inputs(workflow_id, node_id)
+
+
 @router.get("/workflows/{workflow_id}/runs")
 def runs(workflow_id: str, request: Request) -> List[Dict[str, Any]]:
     """The last full run and the last preview."""

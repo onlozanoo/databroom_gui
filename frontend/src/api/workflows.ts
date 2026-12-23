@@ -113,7 +113,8 @@ export interface WorkflowCatalog {
   /** Node kinds: those that run an operation list their ``operations``; the others give their ports. */
   nodes: {
     kind: string;
-    operations?: ({ name: string } & NodePorts)[];
+    /** ``params``: the parameters a node of the operation is configured with. */
+    operations?: ({ name: string; params: string[] } & NodePorts)[];
     inputs?: PortSpec[];
     outputs?: PortSpec[];
   }[];
@@ -140,6 +141,24 @@ export function useWorkflowCatalog() {
     queryKey: ["workflow-catalog"],
     queryFn: () => getJson<WorkflowCatalog>("/workflow-catalog"),
     staleTime: Infinity,
+  });
+}
+
+/** What reaches a node: the columns of each connection, or why they cannot be told. */
+export interface NodeInputs {
+  inputs: { port: string; node: string; columns: { name: string; dtype: string }[] | null }[];
+  problem: { code: string; message: string; node_id: string | null } | null;
+}
+
+/** Asked again when the workflow changes (``revision``); ``node`` null: nothing to ask. */
+export function useNodeInputs(project: string, id: string, node: string | null, revision: string) {
+  return useQuery({
+    queryKey: [...workflowKey(project, id), "inputs", node, revision],
+    queryFn: () => getJson<NodeInputs>(`/workflows/${encodeURIComponent(id)}/nodes/${encodeURIComponent(node!)}/inputs`),
+    enabled: node !== null,
+    retry: false,
+    // while it is asked again, what was known of the same node
+    placeholderData: (previous: NodeInputs | undefined, query) => (query?.queryKey.at(-2) === node ? previous : undefined),
   });
 }
 

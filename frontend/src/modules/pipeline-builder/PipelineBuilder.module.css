@@ -91,9 +91,74 @@
   min-height: 0;
 }
 
+/* The selection panel with the edge that resizes it */
+.dock {
+  display: flex;
+  flex: none;
+  min-height: 0;
+}
+
+.resizer {
+  width: 6px;
+  margin-right: -3px;
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resizer:hover,
+.resizer:focus-visible {
+  background: var(--accent);
+}
+
+.rail {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: flex-start;
+  width: 2.5rem;
+  padding-top: var(--space-2);
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.panelHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.panelHeader h2 {
+  flex: 1;
+  min-width: 0;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.fields > button {
+  align-self: flex-start;
+}
+
+.summary {
+  overflow-wrap: anywhere;
+  font: var(--text-mono);
+}
+
+.refused {
+  margin: var(--space-1) 0 0;
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
 .panel {
   flex: none;
-  width: 240px;
+  box-sizing: border-box;
+  max-width: 45vw;
   padding: var(--space-3);
   overflow: auto;
   border-left: 1px solid var(--line);
@@ -101,7 +166,7 @@
 }
 
 .panel select,
-.panel input {
+.panel input:not([type="checkbox"]) {
   width: 100%;
 }
 

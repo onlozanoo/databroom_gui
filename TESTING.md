@@ -290,7 +290,8 @@ pide en Core un nombre público en vez de usarlo.
 de una versión más nueva o perdidos (nunca se reescriben), importación y exportación, rutas fuera de `workflows/`,
 el catálogo de nodos y los problemas de un grafo, y deshacer y rehacer (también tras recuperar). `tests/test_workflow_runs.py`: ejecución con los datasets del
 proyecto como fuentes, preview frente a completa, filas por nodo, resultados antiguos, publicación protegida,
-funciones no confiables y cancelación como tarea.
+funciones no confiables y cancelación como tarea, y las columnas que llegan a un nodo (sin guardar ninguna
+ejecución, ni correr código no confiable).
 
 `tests/test_old_projects.py` abre los proyectos que guardó cada versión publicada (`tests/fixtures/projects/`). Al
 publicar una versión, añade su tag a `TAGS` en `tools/project_fixtures.py` y genera sus proyectos con un entorno
@@ -318,6 +319,9 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   Pipeline Builder, la ayuda de cada menú, los paneles bajo su botón y dentro de una ventana de 1024 px (solo iconos).
   En Vitest, `Palette.test.tsx` y `SidePanelCollapse.test.tsx`.
   También, un nombre largo sin espacios: parte en los `_` dentro de su caja y del marco de un grupo.
+- **Configurar un paso** (`node-config.spec.ts`): los mismos parámetros desde el nodo, el panel y el diálogo (este
+  solo con teclado), un valor que Core rechaza sin guardar ni ejecutar, las columnas que llegan al nodo, y el ancho y
+  colapso del panel. En Vitest, `Configuration.test.tsx`.
 - **El espacio de trabajo** (`layout.spec.ts`, 5 recorridos): el tamaño de la interfaz en una pantalla de 1280×720 y su
   ajuste, el ancho del panel (ratón y teclado), el menú de módulos y los avisos del borde derecho, que se abren sin
   mover la tabla.

@@ -7,7 +7,7 @@ import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import type { ProjectState } from "../../api/types";
 import {
-  checkWorkflow, useWorkflowCatalog, workflowKey, type Workflow, type WorkflowNode,
+  checkWorkflow, useNodeInputs, useWorkflowCatalog, workflowKey, type Workflow, type WorkflowDocument, type WorkflowNode,
 } from "../../api/workflows";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
@@ -19,8 +19,10 @@ import {
   applyGraphEdit, groupOf, groupsOf, itemBoxes, newId, notesOf, portsOf, type Point,
 } from "./graphAdapter";
 import { NodePanel } from "./NodePanel";
+import { applyChange, nodeOperation, parametersOf, quickParams, type ConfigChange } from "./nodeForm";
 import { issueText, nodeText } from "./nodeText";
 import { Palette, type PaletteItem } from "./Palette";
+import { QuickParameters, type NodeForm } from "./Parameters";
 import styles from "./PipelineBuilder.module.css";
 import { openWorkflow, useWorkflowEditor, useWorkflowStore } from "./store";
 
@@ -183,9 +185,66 @@ function Builder({ project }: { project: ProjectState }) {
     setSelection((current) => ({ ...current, nodes: current.nodes.filter((id) => !frames.has(id)) }));
   };
 
+  /** The changes of parameters on their way, one after another. */
+  const configuring = useRef<Promise<unknown>>(Promise.resolve());
+
+  /** Keep a change of the parameters of a node, unless Core finds one of its new values wrong. */
+  const configure = (nodeId: string, change: ConfigChange): Promise<string | null> => {
+    const changed = (doc: WorkflowDocument) => {
+      const node = doc.definition.nodes.find((item) => item.id === nodeId);
+      if (!node) return doc;
+      const kwargs = applyChange(parametersOf(node), change);
+      if (JSON.stringify(kwargs) === JSON.stringify(parametersOf(node))) return doc;
+      return applyGraphEdit(doc, { type: "config", node: nodeId, config: { ...node.config, kwargs } });
+    };
+    const next = configuring.current.then(async () => {
+      const base = read();
+      const candidate = base && changed(base);
+      if (!candidate || candidate === base) return null;
+      const set = Object.keys(change.set);
+      if (set.length) {
+        const checked = await checkWorkflow(candidate);
+        const refused = checked.issues.find((issue) => issue.node_id === nodeId && issue.code === "workflow_invalid_config"
+          && set.some((name) => issue.message.includes(`parameter '${name}'`)));
+        if (refused) return issueText(t, refused, candidate, describe);
+      }
+      edit(changed);
+      return null;
+    }).catch((error: unknown) => errorText(t, error));
+    configuring.current = next;
+    return next;
+  };
+
+  // the node whose parameters are shown: the only thing selected
+  const selected = selection.nodes.length === 1 && !selection.edges.length
+    ? document?.definition.nodes.find((node) => node.id === selection.nodes[0])
+    : undefined;
+  const operation = selected && catalog.data ? nodeOperation(selected, catalog.data, operations.data ?? []) : null;
+  const known = operation && editor.saved?.document.definition.nodes.some((node) => node.id === selected!.id);
+  const reaching = useNodeInputs(project.path, current?.id ?? "", known ? selected!.id : null, editor.saved?.revision ?? "");
+
+  const columnsHint = (): string | null => {
+    if (!operation?.params.some((param) => param.kind === "column" || param.kind === "columns") || !document) return null;
+    if (!document.definition.edges.some((link) => link.to.node === selected!.id)) return t("pipeline.connectForColumns");
+    const problem = reaching.data?.inputs.some((input) => !input.columns) ? reaching.data.problem : null;
+    if (!problem) return null;
+    const message = issueText(t, { ...problem, edge_id: null }, document, describe);
+    return t("pipeline.columnsUnknown", { message });
+  };
+  const form: NodeForm | null = selected && operation ? {
+    node: selected.id,
+    operation,
+    parameters: parametersOf(selected),
+    inputs: reaching.data?.inputs ?? [],
+    hint: columnsHint(),
+    configure: (change) => configure(selected.id, change),
+    onRefused: setNotice,
+  } : null;
+
   const step = (way: "undo" | "redo") => {
     setNotice(null);
-    void editor.step(way).catch((error: unknown) => setNotice(errorText(t, error)));
+    // after what was being typed, which taking the focus away has just kept
+    void configuring.current.then(() => editor.step(way)).catch((error: unknown) => setNotice(errorText(t, error)));
   };
 
   // The shortcuts of the canvas, as the shell and Data Cleaning have them: Ctrl, or Cmd on macOS
@@ -389,6 +448,9 @@ function Builder({ project }: { project: ProjectState }) {
               catalog={catalog.data}
               describe={describe}
               selection={selection}
+              quick={form && quickParams(form.operation).length
+                ? { node: form.node, content: <QuickParameters form={form} /> }
+                : null}
               onSelection={setSelection}
               onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
               onConnect={(connection) => void connect(connection)}
@@ -396,6 +458,7 @@ function Builder({ project }: { project: ProjectState }) {
             />
           </div>
           <NodePanel
+            form={form}
             document={document}
             graph={graph}
             catalog={catalog.data}

@@ -1,18 +1,25 @@
-import { ArrowDown, ArrowUp, Copy, CopyPlus, Group, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, CopyPlus, Group, PanelRightClose, PanelRightOpen, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode } from "../../api/workflows";
+import { rem } from "../../theme/scale";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import { Breakable } from "./Breakable";
 import type { CanvasConnection, Selection } from "./Canvas";
+import { InspectorResizer } from "./InspectorResizer";
+import { useInspector } from "./inspectorSize";
 import { annotationsOf, commentOf, groupsOf, notesOf, portsOf, siblings, type GraphEdit } from "./graphAdapter";
 import { Comment, GroupChoice, GroupSettings, NoteSettings } from "./ItemPanel";
+import { parametersOf } from "./nodeForm";
 import { issueText, kindText, portText, type NodeText } from "./nodeText";
+import { PanelParameters, type NodeForm } from "./Parameters";
 import styles from "./PipelineBuilder.module.css";
 import { TextField } from "./TextField";
 
 interface NodePanelProps {
+  /** The fields of the selected node, when its operation has them. */
+  form: NodeForm | null;
   document: WorkflowDocument;
   graph: WorkflowGraph;
   catalog: WorkflowCatalog;
@@ -31,6 +38,7 @@ interface NodePanelProps {
 /** What is selected: its settings and connections, also the way to connect and arrange without a pointer. */
 export function NodePanel(props: NodePanelProps) {
   const { t } = useTranslation();
+  const { width, collapsed, set } = useInspector();
   const { document, selection, describe, onEdit, onRemove, onGroup, onCopy, onDuplicate } = props;
   const { nodes, edges } = document.definition;
   const chosen = nodes.filter((node) => selection.nodes.includes(node.id));
@@ -68,35 +76,55 @@ export function NodePanel(props: NodePanelProps) {
     </button>
   );
 
+  const toggle = (
+    <button
+      type="button"
+      className={buttons.icon}
+      aria-label={t(collapsed ? "pipeline.showPanel" : "pipeline.hidePanel")}
+      title={t(collapsed ? "pipeline.showPanel" : "pipeline.hidePanel")}
+      aria-expanded={!collapsed}
+      onClick={() => set({ collapsed: !collapsed })}
+    >
+      {collapsed ? <PanelRightOpen size={16} aria-hidden="true" /> : <PanelRightClose size={16} aria-hidden="true" />}
+    </button>
+  );
+  if (collapsed) return <section className={styles.rail} aria-label={t("pipeline.panel")}>{toggle}</section>;
+
   return (
-    <section className={styles.panel} aria-label={t("pipeline.panel")}>
-      <h2 className={styles.panelTitle}><Breakable text={heading} /></h2>
-      {total === 1 && chosen.length === 1 && <Node {...props} node={chosen[0]} titleOf={titleOf} />}
-      {total === 1 && notes.length === 1 && <NoteSettings document={document} note={notes[0]} onEdit={onEdit} />}
-      {total === 1 && groups.length === 1 && (
-        <GroupSettings document={document} group={groups[0]} onEdit={onEdit} describe={itemName} />
-      )}
-      <div className={styles.actions}>
-        {things > 0 && !groups.length && button(t("pipeline.groupSelection"), Group, onGroup)}
-        {things > 0 && button(t("pipeline.duplicate"), CopyPlus, onDuplicate)}
-        {things > 0 && button(t("pipeline.copy"), Copy, onCopy)}
-        <button type="button" className={buttons.danger} onClick={onRemove}>
-          <Trash2 size={14} aria-hidden="true" />
-          {groups.length === total ? t("pipeline.ungroup") : t("pipeline.remove")}
-        </button>
-      </div>
-    </section>
+    <div className={styles.dock}>
+      <InspectorResizer />
+      <section className={styles.panel} style={{ width: rem(width) }} aria-label={t("pipeline.panel")}>
+        <div className={styles.panelHeader}>
+          <h2 className={styles.panelTitle}><Breakable text={heading} /></h2>
+          {toggle}
+        </div>
+        {total === 1 && chosen.length === 1 && <Node {...props} node={chosen[0]} titleOf={titleOf} />}
+        {total === 1 && notes.length === 1 && <NoteSettings document={document} note={notes[0]} onEdit={onEdit} />}
+        {total === 1 && groups.length === 1 && (
+          <GroupSettings document={document} group={groups[0]} onEdit={onEdit} describe={itemName} />
+        )}
+        <div className={styles.actions}>
+          {things > 0 && !groups.length && button(t("pipeline.groupSelection"), Group, onGroup)}
+          {things > 0 && button(t("pipeline.duplicate"), CopyPlus, onDuplicate)}
+          {things > 0 && button(t("pipeline.copy"), Copy, onCopy)}
+          <button type="button" className={buttons.danger} onClick={onRemove}>
+            <Trash2 size={14} aria-hidden="true" />
+            {groups.length === total ? t("pipeline.ungroup") : t("pipeline.remove")}
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }
 
 function Node({
-  node, titleOf, document, graph, catalog, datasets, describe, onEdit, onConnect,
+  node, titleOf, form, document, graph, catalog, datasets, describe, onEdit, onConnect,
 }: NodePanelProps & { node: WorkflowNode; titleOf: (id: string) => string }) {
   const { t } = useTranslation();
   const text = describe(node);
   const ports = portsOf(document, node, graph, catalog);
   const issues = graph.issues.filter((issue) => issue.node_id === node.id);
-  const parameters = (node.config.kwargs ?? {}) as Record<string, unknown>;
+  const parameters = parametersOf(node);
   // every other node that gives something
   const givers = document.definition.nodes
     .filter((item) => item.id !== node.id)
@@ -205,7 +233,8 @@ function Node({
           </div>
         );
       })}
-      {Object.keys(parameters).length > 0 && (
+      {form && <PanelParameters form={form} title={text.title} />}
+      {!form && Object.keys(parameters).length > 0 && (
         <div className={forms.field}>
           <span className={forms.label}>{t("pipeline.parameters")}</span>
           <dl className={styles.parameters}>

@@ -289,3 +289,50 @@ def test_an_exported_workflow_runs_in_core_with_the_same_data(api, totals, out_d
     other = core_workflow.run_workflow(loaded, inputs={"s_loans": str(data_dir / "may.csv")}, base_dir=out_dir)
     assert list(other.data("out")["total"]) == [900]  # the history of the dataset runs on the new file
     assert "definition" not in get(api, totals["id"])["document"]["definition"]["nodes"][0]["config"]
+
+
+def inputs(api, workflow, node_id):
+    return api.get(f"/api/workflows/{workflow['id']}/nodes/{node_id}/inputs")
+
+
+def names(found):
+    return [(item["port"], item["node"], item["columns"] and [column["name"] for column in item["columns"]])
+            for item in found["inputs"]]
+
+
+def test_the_columns_that_reach_a_node_are_told_for_its_forms(api, totals):
+    joined = ok(inputs(api, totals, "joined"))
+    assert names(joined) == [("left", "s_loans", ["loan_id", "client_id", "balance"]),
+                             ("right", "s_clients", ["client_id", "segment"])]
+    assert joined["problem"] is None
+    assert names(ok(inputs(api, totals, "by_segment"))) == [
+        ("input", "joined", ["loan_id", "client_id", "balance", "segment"])]
+    assert ok(inputs(api, totals, "s_loans")) == {"inputs": [], "problem": None}
+    assert runs(api, totals) == []  # asking runs nothing that is kept
+    assert failed(inputs(api, totals, "gone")) == (404, "not_found")
+
+
+def test_the_columns_are_unknown_while_what_is_before_cannot_run(api, totals):
+    document = totals["document"]
+    del document["definition"]["nodes"][2]["config"]["kwargs"]["on"]
+    document["definition"]["nodes"][2]["config"]["kwargs"]["left_on"] = ["nothing"]
+    broken = put(api, totals, document)
+    found = ok(inputs(api, broken, "by_segment"))
+    assert names(found) == [("input", "joined", None)]
+    assert found["problem"]["node_id"] == "joined" and found["problem"]["message"]
+    # the node itself may still be wrong: what reaches it does not depend on it
+    assert names(ok(inputs(api, broken, "joined")))[0][2] == ["loan_id", "client_id", "balance"]
+
+
+def test_a_column_query_does_not_run_code_this_computer_does_not_trust(api, totals, datasets, monkeypatch):
+    source = ("import pandas as pd\n\n\ndef flag(df: pd.DataFrame):\n"
+              "    return df.assign(flag=1)\n")
+    ok(api.post("/api/custom", json={"source": source}))
+    ok(api.post(f"/api/datasets/{datasets['loans']}/steps",
+                json={"function": "custom_function", "kwargs": {"name": "flag", "params": {}}}))
+    with monkeypatch.context() as context:
+        context.setattr("databroom_gui.projects.trust.is_function_trusted", lambda digest: False)
+        found = ok(inputs(api, totals, "by_segment"))
+    assert names(found) == [("input", "joined", None)]
+    assert found["problem"]["code"] == "untrusted_code"
+    assert "flag" in names(ok(inputs(api, totals, "by_segment")))[0][2]

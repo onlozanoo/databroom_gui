@@ -17,7 +17,9 @@ import { useTranslation } from "react-i18next";
 import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode } from "../../api/workflows";
 import buttons from "../../ui/buttons.module.css";
 import styles from "./Canvas.module.css";
-import { Actions, GroupView, NoteView, StepView, type AnyNode, type NodeActions } from "./CanvasNodes";
+import {
+  Actions, GroupView, NoteView, Quick, StepView, type AnyNode, type NodeActions, type QuickFields,
+} from "./CanvasNodes";
 import { toFlow, type Box, type GraphEdit, type Point } from "./graphAdapter";
 import type { NodeText } from "./nodeText";
 
@@ -49,6 +51,8 @@ interface CanvasProps {
   catalog: WorkflowCatalog;
   describe: (node: WorkflowNode) => NodeText;
   selection: Selection;
+  /** Fields drawn inside a node. */
+  quick: QuickFields | null;
   onSelection: (change: (selection: Selection) => Selection) => void;
   onEdit: (edit: GraphEdit) => void;
   onConnect: (connection: CanvasConnection) => void;
@@ -71,7 +75,7 @@ function useStable<A extends unknown[]>(handler: (...args: A) => void): (...args
 }
 
 const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
-  { document, graph, catalog, describe, selection, onSelection, onEdit, onConnect, onDropItem }, ref,
+  { document, graph, catalog, describe, selection, quick, onSelection, onEdit, onConnect, onDropItem }, ref,
 ) {
   const { t } = useTranslation();
   const flow = useReactFlow<AnyNode, Edge>();
@@ -221,42 +225,44 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
   return (
     <div ref={box} tabIndex={-1} className={styles.canvas} onKeyDown={onKeyDown} onDragOver={onDragOver} onDrop={onDrop}>
       <Actions.Provider value={actions}>
-        <ReactFlow<AnyNode, Edge>
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={NODE_TYPES}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={connected}
-          isValidConnection={notToItself}
-          onMoveEnd={moveEnded}
-          deleteKeyCode={null}
-          defaultViewport={initial}
-          fitView={!initial}
-          fitViewOptions={FIT}
-          minZoom={0.2}
-          maxZoom={2}
-          ariaLabelConfig={labels}
-        >
-          <Panel position="top-right" className={styles.tools}>
-            {tool(t("pipeline.zoomIn"), ZoomIn, view(() => flow.zoomIn()))}
-            {tool(t("pipeline.zoomOut"), ZoomOut, view(() => flow.zoomOut()))}
-            {tool(t("pipeline.fit"), Maximize, view(() => flow.fitView({ maxZoom: 1 })))}
-            {tool(
-              t("pipeline.center"), Focus,
-              view(() => flow.fitView({ nodes: selection.nodes.map((id) => ({ id })), maxZoom: 1 })),
-              !selection.nodes.length,
-            )}
-          </Panel>
-          <MiniMap
-            pannable
-            zoomable
-            ariaLabel={t("pipeline.minimap")}
-            className={styles.minimap}
-            style={MINIMAP}
-            nodeColor={miniColor}
-          />
-        </ReactFlow>
+        <Quick.Provider value={quick}>
+          <ReactFlow<AnyNode, Edge>
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={NODE_TYPES}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={connected}
+            isValidConnection={notToItself}
+            onMoveEnd={moveEnded}
+            deleteKeyCode={null}
+            defaultViewport={initial}
+            fitView={!initial}
+            fitViewOptions={FIT}
+            minZoom={0.2}
+            maxZoom={2}
+            ariaLabelConfig={labels}
+          >
+            <Panel position="top-right" className={styles.tools}>
+              {tool(t("pipeline.zoomIn"), ZoomIn, view(() => flow.zoomIn()))}
+              {tool(t("pipeline.zoomOut"), ZoomOut, view(() => flow.zoomOut()))}
+              {tool(t("pipeline.fit"), Maximize, view(() => flow.fitView({ maxZoom: 1 })))}
+              {tool(
+                t("pipeline.center"), Focus,
+                view(() => flow.fitView({ nodes: selection.nodes.map((id) => ({ id })), maxZoom: 1 })),
+                !selection.nodes.length,
+              )}
+            </Panel>
+            <MiniMap
+              pannable
+              zoomable
+              ariaLabel={t("pipeline.minimap")}
+              className={styles.minimap}
+              style={MINIMAP}
+              nodeColor={miniColor}
+            />
+          </ReactFlow>
+        </Quick.Provider>
       </Actions.Provider>
     </div>
   );

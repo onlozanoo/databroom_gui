@@ -18,6 +18,8 @@ interface FieldProps {
   example?: unknown;
   /** Other datasets of the project and snapshots, for ``dataset`` / ``datasets`` parameters. */
   inputs?: InputChoice[];
+  /** Where there is little room (a node of a workflow): the help is the label's tooltip. */
+  compact?: boolean;
 }
 
 /** A dataset a join / concat step can use: another dataset of the project (its current state is frozen
@@ -216,7 +218,7 @@ function ListEditor({ id, value, onChange, example, describedBy }: {
 }
 
 /** One parameter of a Core operation, rendered by its ``kind``. */
-export function ParamField({ param, value, onChange, columns, error, example, inputs = [] }: FieldProps) {
+export function ParamField({ param, value, onChange, columns, error, example, inputs = [], compact }: FieldProps) {
   const { t } = useTranslation();
   const id = `param-${useId().replace(/:/g, "")}-${param.name}`;
   const hintId = `${id}-hint`;
@@ -227,7 +229,7 @@ export function ParamField({ param, value, onChange, columns, error, example, in
       : param.kind === "condition"
         ? t("operations.form.condition")
         : "";
-  const hint = [param.help, kindHint].filter(Boolean).join(" · ");
+  const hint = compact ? "" : [param.help, kindHint].filter(Boolean).join(" · ");
   const describedBy = [hint ? hintId : "", error ? errorId : ""].filter(Boolean).join(" ");
   const common = {
     id,
@@ -241,7 +243,7 @@ export function ParamField({ param, value, onChange, columns, error, example, in
     : example === undefined ? undefined : t("operations.form.eg", { value: asText(example) });
   const label = param.ui.label
     ? <span className={styles.givenName}>{String(param.ui.label)}</span>
-    : <span className={styles.paramName}>{param.name}</span>;
+    : <span className={styles.paramName} title={compact ? param.help : undefined}>{param.name}</span>;
 
   let control;
   switch (param.kind) {
@@ -368,12 +370,12 @@ export function ParamField({ param, value, onChange, columns, error, example, in
         (grouped ? (
           <span id={`${id}-label`} className={forms.label}>
             {label}
-            {!param.required && <span className={styles.optional}> · {t("operations.form.optional")}</span>}
+            {!param.required && !compact && <span className={styles.optional}> · {t("operations.form.optional")}</span>}
           </span>
         ) : (
           <label id={`${id}-label`} htmlFor={id} className={forms.label}>
             {label}
-            {!param.required && <span className={styles.optional}> · {t("operations.form.optional")}</span>}
+            {!param.required && !compact && <span className={styles.optional}> · {t("operations.form.optional")}</span>}
           </label>
         ))}
       {control}

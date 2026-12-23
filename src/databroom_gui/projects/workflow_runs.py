@@ -17,6 +17,13 @@ from databroom_gui.services import core_adapter, function_runner
 from databroom_gui.services.core_adapter import CoreOperationError
 
 
+INPUT_SAMPLE_ROWS = 1000  # enough to tell the columns that reach a node
+
+
+def _problem(code: str, message: str, node_id: Optional[str] = None) -> Dict[str, Optional[str]]:
+    return {"code": code, "message": message, "node_id": node_id}
+
+
 def _stamp(path: str) -> Optional[List[int]]:
     try:
         stat = Path(path).stat()
@@ -111,6 +118,43 @@ class WorkflowRunsMixin:
                 raise ProjectError("no_project", "The project was closed", status_code=409)
             self._runs.setdefault(workflow_id, {})[mode] = run
             return self._described_run(workflow_id, run)
+
+    def workflow_node_inputs(self, workflow_id: str, node_id: str) -> Dict[str, Any]:
+        """The columns that reach a node, for its forms: what is before it is run on the first rows and nothing of it
+        is kept as a run. A connection whose columns cannot be told has ``None``, and ``problem`` says why."""
+        with self._lock:
+            document = self._workflow_document(self._workflow_entry(workflow_id))
+            if not any(node["id"] == node_id for node in document["definition"]["nodes"]):
+                raise ProjectError("not_found", f"There is no node '{node_id}'", status_code=404)
+            edges = sorted((edge for edge in document["definition"]["edges"] if edge["to"]["node"] == node_id),
+                           key=lambda edge: (edge["to"]["port"], edge.get("order", 0), edge["id"]))
+            if not edges:
+                return {"inputs": [], "problem": None}
+            if self._workflow_cache is None:
+                self._workflow_cache = core_adapter.workflow_cache()
+            cache, folder = self._workflow_cache, self.folder
+        origins = list(dict.fromkeys(edge["from"]["node"] for edge in edges))
+        columns: Dict[str, Any] = {}
+        problem = None
+        try:
+            with self._lock:
+                planned = core_adapter.plan_workflow(document, "until", origins)
+                sources, _ = self._workflow_inputs(document, planned)
+            result = core_adapter.run_workflow(
+                document, inputs=sources, scope="until", targets=origins, mode="preview",
+                sample_rows=INPUT_SAMPLE_ROWS, cache=cache, base_dir=str(folder / "workflows"))
+        except CoreOperationError as exc:
+            problem = _problem(exc.code, exc.message, (exc.details or {}).get("node_id"))
+        except ProjectError as exc:
+            problem = _problem(exc.code, exc.message)
+        else:
+            for node in core_adapter.run_data(result)["nodes"]:
+                columns[node["node_id"]] = node["columns"]
+                if node["code"] is not None and problem is None:
+                    problem = _problem(node["code"], node["message"], node["node_id"])
+        return {"inputs": [{"port": edge["to"]["port"], "node": edge["from"]["node"],
+                            "columns": columns.get(edge["from"]["node"])} for edge in edges],
+                "problem": problem}
 
     def _stale(self, workflow_id: str, run: Dict[str, Any]) -> bool:
         try:
