@@ -84,6 +84,9 @@ class ProjectSession(OperationsMixin, WorkflowRunsMixin, WorkflowsMixin):
         self._pipeline_view: Optional[Tuple[str, Any, Optional[Dict[str, Any]], Dict[str, Any]]] = None
         # workflow id -> its document, for the ones changed since the project was saved
         self._workflows: Dict[str, Dict[str, Any]] = {}
+        # workflow id -> the documents before the changes made to it, and the ones undone (projects/workflows.py)
+        self._workflow_undo: Dict[str, List[Dict[str, Any]]] = {}
+        self._workflow_redo: Dict[str, List[Dict[str, Any]]] = {}
         # workflow id -> {"full" | "preview": the last run of that mode} (projects/workflow_runs.py), and the
         # results Core keeps between runs
         self._runs: Dict[str, Dict[str, Any]] = {}
@@ -159,10 +162,15 @@ class ProjectSession(OperationsMixin, WorkflowRunsMixin, WorkflowsMixin):
         return self.dirty or bool(self._editor)
 
     def _history_copy(self) -> Dict[str, Any]:
-        """The last changes of each dataset that can be undone and redone, for the recovery copy."""
+        """The last changes of each dataset and workflow that can be undone and redone, for the recovery copy."""
         found = {key: {dataset_id: stack[-RECOVERY_UNDO:] for dataset_id, stack in stacks.items() if stack}
                  for key, stacks in (("undo", self._undo), ("redo", self._redo))}
-        return {key: stacks for key, stacks in found.items() if stacks}
+        history = {key: stacks for key, stacks in found.items() if stacks}
+        workflows = {key: {workflow_id: stack[-RECOVERY_UNDO:] for workflow_id, stack in stacks.items() if stack}
+                     for key, stacks in (("undo", self._workflow_undo), ("redo", self._workflow_redo))}
+        if any(workflows.values()):
+            history["workflows"] = workflows
+        return history
 
     def _recover_history(self, history: Any) -> None:
         """Undo / redo as they were in the session that did not close. A step list Core does not accept is left out."""
@@ -241,6 +249,8 @@ class ProjectSession(OperationsMixin, WorkflowRunsMixin, WorkflowsMixin):
         self._view = None
         self._pipeline_view = None
         self._workflows = {}
+        self._workflow_undo = {}
+        self._workflow_redo = {}
         self.forget_runs()
         self._full_runs = {}
         self._pipeline_run = None
@@ -308,6 +318,7 @@ class ProjectSession(OperationsMixin, WorkflowRunsMixin, WorkflowsMixin):
                 self.dirty = recovery.changed(copy["manifest"], saved) or bool(self._workflows)
                 self._editor = copy["editor"]
                 self._recover_history(copy["history"])
+                self._recover_workflow_history(copy["history"])
                 used, before = (sn.referenced_files(item["snapshots"]) for item in (copy["manifest"], saved))
                 self._created, self._orphans = used - before, before - used
             else:

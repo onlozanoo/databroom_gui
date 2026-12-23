@@ -14,6 +14,7 @@ from databroom_gui.api.app import create_app
 from databroom_gui.projects import manifest as mf
 
 HEADERS = {"X-Databroom-Client": "1"}
+NOTHING = {"undo": 0, "redo": 0, "undo_changes_results": False, "redo_changes_results": False}
 SCHEMA = json.loads(resources.files("databroom_gui.projects").joinpath("project.schema.json").read_text("utf-8"))
 
 
@@ -110,7 +111,7 @@ def test_definition_and_presentation_come_back_as_they_were(api, tmp_path):
     ok(api.post("/api/project/save"))
     reopen(api, folder)
     again = get(api, workflow["id"])
-    assert again == state["workflow"]
+    assert again == {**state["workflow"], "history": NOTHING}  # what can be undone lasts while the project is open
     assert listed(api)[0]["problem"] is None
 
 
@@ -380,3 +381,129 @@ def test_checking_a_document_changes_nothing(api, tmp_path):
                      ("workflow_missing_input", "n_2", None)}
     assert get(api, workflow["id"]) == workflow and not ok(api.get("/api/project"))["dirty"]
     assert failed(api.post("/api/workflows/check", json={"document": {}})) == (422, "workflow_invalid_format")
+
+
+# -- undo and redo ---------------------------------------------------------------------------------------------
+
+
+def step(api, workflow, way):
+    return api.post(f"/api/workflows/{workflow['id']}/{way}", json={"revision": workflow["revision"]})
+
+
+def moved(document, x=40):
+    result = json.loads(json.dumps(document))
+    result["presentation"]["positions"]["n_1"] = {"x": x, "y": 0}
+    return result
+
+
+def looked_at(document, zoom=0.5):
+    result = json.loads(json.dumps(document))
+    result["presentation"]["viewport"] = {"x": 10, "y": 20, "zoom": zoom}
+    return result
+
+
+def test_each_change_is_undone_and_redone(api, tmp_path):
+    new_project(api, tmp_path)
+    empty = create(api)
+    assert empty["history"] == NOTHING
+    built = ok(update(api, empty, edited(empty["document"])))["workflow"]
+    drawn = ok(update(api, built, moved(built["document"])))["workflow"]
+    assert drawn["history"] == {**NOTHING, "undo": 2}  # the last change only draws
+    back = ok(step(api, drawn, "undo"))["workflow"]
+    assert back["document"] == built["document"] and back["revision"] == built["revision"]
+    assert back["history"] == {"undo": 1, "redo": 1, "undo_changes_results": True, "redo_changes_results": False}
+    start_over = ok(step(api, back, "undo"))
+    assert start_over["workflow"]["document"] == empty["document"]
+    assert start_over["workflow"]["history"] == {**NOTHING, "redo": 2, "redo_changes_results": True}
+    assert start_over["manifest"]["workflows"][0]["name"] == "Monthly"
+    again = ok(step(api, ok(step(api, start_over["workflow"], "redo"))["workflow"], "redo"))["workflow"]
+    assert again["document"] == drawn["document"] and again["history"] == {**NOTHING, "undo": 2}
+
+
+def test_a_new_change_forgets_what_was_undone(api, tmp_path):
+    new_project(api, tmp_path)
+    empty = create(api)
+    built = ok(update(api, empty, edited(empty["document"])))["workflow"]
+    back = ok(step(api, built, "undo"))["workflow"]
+    other = ok(update(api, back, edited(back["document"], "Other")))["workflow"]
+    assert other["history"]["redo"] == 0
+    assert failed(step(api, other, "redo")) == (409, "nothing_to_redo")
+
+
+def test_looking_around_is_not_a_change_to_undo(api, tmp_path):
+    new_project(api, tmp_path)
+    empty = create(api)
+    built = ok(update(api, empty, edited(empty["document"])))["workflow"]
+    zoomed = ok(update(api, built, looked_at(built["document"])))["workflow"]
+    assert zoomed["history"]["undo"] == 1
+    back = ok(step(api, zoomed, "undo"))["workflow"]
+    # the change is undone and the view stays where the user left it
+    assert back["document"]["definition"]["nodes"] == []
+    assert back["document"]["presentation"]["viewport"] == {"x": 10, "y": 20, "zoom": 0.5}
+    panned = ok(update(api, back, looked_at(back["document"], 2)))["workflow"]
+    assert panned["history"]["redo"] == 1
+    again = ok(step(api, panned, "redo"))["workflow"]
+    assert again["document"]["definition"] == built["document"]["definition"]
+    assert again["document"]["presentation"]["viewport"]["zoom"] == 2
+
+
+def test_undo_is_refused_on_an_older_revision_and_with_nothing_left(api, tmp_path):
+    new_project(api, tmp_path)
+    empty = create(api)
+    assert failed(step(api, empty, "undo")) == (409, "nothing_to_undo")
+    built = ok(update(api, empty, edited(empty["document"])))["workflow"]
+    assert failed(step(api, empty, "undo")) == (409, "revision_conflict")
+    assert get(api, empty["id"]) == built
+
+
+def test_undo_after_saving_leaves_the_project_to_be_saved(api, tmp_path):
+    folder = new_project(api, tmp_path)
+    empty = create(api)
+    built = ok(update(api, empty, edited(empty["document"])))["workflow"]
+    ok(api.post("/api/project/save"))
+    state = ok(step(api, built, "undo"))
+    assert state["dirty"]
+    ok(api.post("/api/project/save"))
+    assert json.loads(file_of(folder, empty["id"]).read_text(encoding="utf-8")) == empty["document"]
+
+
+def test_a_removed_workflow_keeps_no_history(api, tmp_path):
+    folder = new_project(api, tmp_path)
+    empty = create(api)
+    ok(update(api, empty, edited(empty["document"])))
+    ok(api.delete(f"/api/workflows/{empty['id']}"))
+    assert failed(step(api, empty, "undo")) == (404, "workflow_not_found")
+    reopen(api, folder)
+    assert listed(api) == []
+
+
+def test_what_can_be_undone_is_recovered_with_the_changes(tmp_path):
+    with start(tmp_path) as api:
+        folder = new_project(api, tmp_path)
+        empty = create(api)
+        ok(api.post("/api/project/save"))
+        built = ok(update(api, empty, edited(empty["document"])))["workflow"]
+        drawn = ok(update(api, built, moved(built["document"])))["workflow"]
+        ok(step(api, drawn, "undo"))
+    with start(tmp_path) as api:
+        ok(api.post("/api/projects/open", json={"path": str(folder), "recover": True}))
+        workflow = get(api, empty["id"])
+        assert workflow["history"] == {"undo": 1, "redo": 1, "undo_changes_results": True,
+                                       "redo_changes_results": False}
+        assert ok(step(api, workflow, "undo"))["workflow"]["document"] == empty["document"]
+
+
+def test_a_damaged_entry_of_the_recovered_history_is_left_out(tmp_path):
+    with start(tmp_path) as api:
+        folder = new_project(api, tmp_path)
+        empty = create(api)
+        ok(api.post("/api/project/save"))
+        ok(update(api, empty, edited(empty["document"])))
+    copy_path = folder / ".databroom" / "recovery.json"
+    copy = json.loads(copy_path.read_text(encoding="utf-8"))
+    another = {**empty["document"], "id": "wf_other"}
+    copy["history"]["workflows"]["undo"][empty["id"]] = [{"format": "x"}, another, empty["document"]]
+    copy_path.write_text(json.dumps(copy), encoding="utf-8")
+    with start(tmp_path) as api:
+        ok(api.post("/api/projects/open", json={"path": str(folder), "recover": True}))
+        assert get(api, empty["id"])["history"]["undo"] == 1
