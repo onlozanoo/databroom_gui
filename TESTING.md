@@ -333,6 +333,10 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
 - **Configurar un paso** (`node-config.spec.ts`): los mismos parámetros desde el nodo, el panel y el diálogo (este
   solo con teclado), un valor que Core rechaza sin guardar ni ejecutar, las columnas que llegan al nodo, y el ancho y
   colapso del panel. En Vitest, `Configuration.test.tsx`.
+- **El caso completo del Pipeline Builder** (`mvp.spec.ts`): préstamos y clientes limpiados por separado (uno con un
+  pipeline guardado, otro con el historial de su dataset), unidos y con dos resultados, dibujado y documentado en el
+  canvas; se guarda en dos archivos, uno se abre en Data Cleaning, el proyecto se reabre igual, y el workflow exportado
+  da lo mismo en un proceso con solo Core.
 - **Ejecutar un workflow** (`execution.spec.ts`): vista previa al seleccionar, ejecución completa, las cuatro vistas
   del resultado, lo que queda antiguo tras un cambio, el modo reactivo y un paso que falla. En Vitest,
   `Execution.test.tsx` (los tres modos, respuestas que llegan tarde, cancelar, páginas y guardar resultados).

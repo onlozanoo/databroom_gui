@@ -45,6 +45,7 @@
   - [Combine datasets](#combine-datasets)
   - [Write your own operations](#write-your-own-operations)
   - [Reuse steps as pipelines](#reuse-steps-as-pipelines)
+  - [Build workflows](#build-workflows)
   - [Export data](#export-data)
   - [Get the code](#get-the-code)
   - [Run scripts](#run-scripts)
@@ -344,6 +345,32 @@ the rules of a function are in Core's
 **Import → Pipeline…**: either every step runs, or none is added and the error names the one that failed. The same file
 works [on the command line](#-from-the-gui-to-the-command-line).
 
+### Build workflows
+
+The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files, branches and results as a graph:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/pipeline-builder-dark.png">
+    <img src="assets/pipeline-builder-light.png" width="860"
+         alt="Pipeline Builder: loans and clients cleaned apart, joined, and two results, with the rows of one under the graph">
+  </picture>
+</p>
+
+1. Press **New** and add nodes from the menus over the canvas: **Sources** are the datasets of the project with their
+   steps, **Subpipelines** are copies of saved pipelines, and **Transform**, **Combine**, **Validate** and **Output** the
+   rest.
+2. Connect them by dragging from the bottom of one to the top of the next, or in the panel of the selected node, where
+   its parameters are too.
+3. Select a node to see its rows on a sample. **Run** computes everything; the menu beside it, only a part. A change
+   marks as old only what depends on it.
+4. **Save results…** writes the outputs to files, and can open one in Data Cleaning.
+5. Notes, comments and groups document the graph; none of them change what is computed.
+
+**Export…** writes the workflow as a file that
+[runs from the command line](https://github.com/onlozanoo/databroom_core/blob/main/docs/workflows.md) without the app:
+`databroom workflow run`. More in [docs/reference.md](docs/reference.md#pipeline-builder).
+
 ### Export data
 
 **Export → Data…** writes the current state, or the earlier one you are viewing, as CSV, Excel, JSON or Parquet. It asks
@@ -444,12 +471,13 @@ The technical description is in [docs/api.md](docs/api.md#local-only-protections
 
 ## 🧩 Compatibility
 
-From 1.0, Core keeps its public API through all of 1.x and the GUI uses only that API, so GUI 1.x works with any
-Core 1.x. Before 1.0, each minor version of the GUI worked with one minor version of Core. `pip` installs the right one.
+From 1.0, Core keeps its public API through all of 1.x and the GUI uses only that API, so a GUI 1.x works with the Core
+1.x it asks for and every later one. Before 1.0, each minor version of the GUI worked with one minor version of Core. `pip` installs the right one.
 
 | databroom-gui | databroom (Core) |
 |---|---|
-| 1.0.x | `>=1.0,<2.0` |
+| 1.0.2 | `>=1.0.2,<2.0` (Pipeline Builder needs it) |
+| 1.0.0, 1.0.1 | `>=1.0,<2.0` |
 | 0.4.3 | `>=0.9.2,<0.10` |
 | 0.4.2 | `>=0.9.2,<0.10` |
 | 0.4.1 | `>=0.9.1,<0.10` |

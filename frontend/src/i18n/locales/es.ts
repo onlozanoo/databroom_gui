@@ -178,6 +178,7 @@ const es = {
     unsaved_changes: "El proyecto abierto tiene cambios sin guardar.",
     recovery_pending: "El proyecto tiene cambios sin guardar de antes de que Databroom se cerrara.",
     recovery_missing: "Ya no hay cambios sin guardar que recuperar.",
+    workflows_unavailable: "Pipeline Builder necesita Databroom Core 1.0.2 o posterior: actualízalo con pip install --upgrade databroom.",
     workflow_not_found: "El workflow ya no está en el proyecto.",
     workflow_id_changed: "El identificador de un workflow no puede cambiar.",
     revision_conflict: "El workflow cambió desde que se abrió. Ábrelo de nuevo.",

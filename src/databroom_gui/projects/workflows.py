@@ -34,6 +34,13 @@ def _error(exc: CoreOperationError, path: Optional[Path] = None) -> ProjectError
     return ProjectError(exc.code, exc.message, str(path) if path else None, 422, exc.details)
 
 
+def catalog() -> Dict[str, Any]:
+    try:
+        return core_adapter.workflow_catalog()
+    except CoreOperationError as exc:  # a Core without workflows
+        raise _error(exc) from exc
+
+
 def inspect(document: Dict[str, Any]) -> Dict[str, Any]:
     """The problems and ports of a document's graph (``workflow_<code>`` when it is not a workflow)."""
     try:
@@ -177,7 +184,10 @@ class WorkflowsMixin:
             clean = (name or "").strip()
             if not clean or len(clean) > 100:
                 raise ProjectError("invalid_name", "Give the workflow a name of up to 100 characters")
-            return self._add_workflow(core_adapter.new_workflow(clean))
+            try:
+                return self._add_workflow(core_adapter.new_workflow(clean))
+            except CoreOperationError as exc:
+                raise _error(exc) from exc
 
     def update_workflow(self, workflow_id: str, document: Dict[str, Any], base: str) -> Dict[str, Any]:
         """Replace a workflow's document. ``base`` is the revision the change was made on."""

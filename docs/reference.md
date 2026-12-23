@@ -551,6 +551,14 @@ when the project is saved. Nothing is run from here yet.
 - **Problems:** the toolbar says how many the graph has; each one of the list selects its node.
 - A change the project refuses (it changed meanwhile, no answer) stays on screen with **Try again** and **Discard**.
 
+**What it does not do yet:** a failed node always stops the run (no retries or alternative paths); there are no
+conditions, loops or workflow parameters in the interface; a workflow cannot be turned into a script, only run with Core;
+a source is a dataset as it is now, not one of its earlier states; one complete run and one preview are kept for each
+workflow, in memory, until the project is closed.
+
+**Versions:** it needs Databroom Core 1.0.2, which pip installs with this app. With an older one the module says so and
+the rest of the app works.
+
 The canvas is [React Flow](https://reactflow.dev) (MIT), loaded the first time the module is opened. Only
 `Canvas.tsx`, `CanvasNodes.tsx` and `graphAdapter.ts` know it: the document holds nothing of the library. Groups and
 notes are written as Core's [workflow format](https://github.com/onlozanoo/databroom_core/blob/main/docs/workflows.md)
