@@ -70,8 +70,8 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   the viewport can be undone (100 kept per workflow, the last 50 in the recovery copy), while the project is open.
   Undoing leaves the viewport where it is. Each workflow comes with `history`: `undo`, `redo` (how many) and
   `undo_changes_results`, `redo_changes_results` (whether the next one changes what is computed, or only the drawing).
-- **Workflow graphs:** `GET /api/workflow-catalog` gives the node kinds and port types (an operation's parameters and
-  texts stay in `/api/operations`). Each workflow comes with `graph`: `issues` (`workflow_<code>`, `node_id`,
+- **Workflow graphs:** `GET /api/workflow-catalog` gives the node kinds and port types, and for each operation the
+  names of the `params` its node is configured with (their types and texts stay in `/api/operations`). Each workflow comes with `graph`: `issues` (`workflow_<code>`, `node_id`,
   `edge_id`) and the `ports` of its nodes; `POST /api/workflows/check` gives the same for a document that is not saved.
   A graph with problems is saved as it is: Core decides what can run.
 - **What reaches a node:** `GET /api/workflows/{id}/nodes/{node}/inputs` gives, for each connection into the node,

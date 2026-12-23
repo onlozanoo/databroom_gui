@@ -343,12 +343,14 @@ def test_the_catalog_has_the_node_kinds_and_every_operation(api):
     kinds = {item["kind"]: item for item in catalog["nodes"]}
     assert set(kinds) == {"source", "operation", "combine", "validation", "subpipeline", "output"}
     assert {item["name"] for item in catalog["port_types"]} >= {"dataset", "float", "date"}
-    # parameters and texts are the ones of /api/operations: the catalog only adds what the graph needs
+    # parameters and texts are the ones of /api/operations: the catalog only adds what the graph needs, among it
+    # which of those parameters a node is configured with (their names)
     named = [operation["name"] for item in catalog["nodes"] for operation in item.get("operations", [])]
     assert sorted(named) == sorted(item["name"] for item in ok(api.get("/api/operations")))
     join = next(item for item in kinds["combine"]["operations"] if item["name"] == "join")
     assert [port["name"] for port in join["inputs"]] == ["left", "right"]
-    assert "params" not in join and "description" not in join
+    assert "how" in join["params"] and "other" not in join["params"]  # the other table comes from a connection
+    assert "description" not in join
 
 
 def test_a_workflow_that_cannot_run_is_saved_with_its_problems(api, tmp_path):
