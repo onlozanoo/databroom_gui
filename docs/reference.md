@@ -133,6 +133,20 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   those that came with somebody else's project are not read. *Save as* does not copy them. `GET /api/workflow-cache` says
   what they take and `DELETE` removes them; snapshots and the last results are not touched. A node with functions of the
   user never runs at the same time as another one with them.
+- **Frozen nodes:** what a node with a `snapshot` does, and when it is outdated, is in Core's `docs/workflows.md`,
+  *Snapshots*. `POST /api/workflows/{id}/nodes/{node}/snapshot` `{revision, engine}` (a task) keeps every row of what the
+  node gives now and answers `{snapshot}`, which the interface puts in the node with a `PUT`, so it is undone like any
+  other change. The last complete run is used while it is current; otherwise the node and what it needs are run, in the
+  place of no other run (the snapshot the node has is not used). What came from a fallback is refused. `GET
+  /api/workflows/{id}/snapshots` says of each frozen node whether it is `outdated` (`null`: that cannot be told) and
+  whether its file is `missing`. `POST /api/workflows/snapshots` `{snapshot}` (one of the project) gives the `source` and
+  the `snapshot` of a source node with a copy of that data: updating or removing the project's one does not reach it.
+  The files are in `workflows/snapshots/`, named by their SHA-256 and checked with it each time. They go when the project
+  is closed and no saved workflow, nor the version before it, names them. *Export* and *Import* take them along, in
+  `<name>_snapshots/`.
+- **Which state a source gives:** the last one of its dataset (no `config.state`), the file without the steps
+  (`"original"`) or the one after a step (`{"step": "<step id>"}`): what comes after that step does not count, and what
+  comes before it does. A run whose step is no longer in the dataset is refused (409 `state_missing`, with `node_id`).
 - **Record of the runs:** `GET /api/workflows/{id}/history` gives the last 100 complete runs, the newest first, also the
   failed and cancelled ones and those of other sessions: what ran and when (`automatic`: by itself), each node, the files
   read (`sources`: path, size, date) and written (`artifacts`). `DELETE` forgets them. It is not part of the workflow or
@@ -568,6 +582,13 @@ when the project is saved. Nothing is run from here yet.
   cache**; the menu beside **Run** sets others for one workflow, and the panel of a node, where its result is kept (or that it
   is always computed). A result that had to go says so, and **Compute it again** brings it back. The limits change how
   long things take, never the results, and are for what is kept: a step can take more while it works.
+- **Snapshots:** **Freeze the result**, in the panel of a step or a source, saves the whole table it gives now. From then
+  on it gives that table and nothing before it runs for it, whatever changes: its connections are drawn faded and the node
+  says *Snapshot*, or *outdated* when it would give something else now. **Take it again** saves the table of now and
+  **Unfreeze** has the step computed again; both can be undone. An outdated snapshot is used until you decide. The
+  snapshots that Data Cleaning keeps for its joins are in **Sources**, to start a workflow from one of them.
+- **Which data a source gives:** its dataset as it is now (by default), the file without the steps, or the state after
+  one of the steps, so that the cleaning can go on in Data Cleaning without changing the workflow.
 - **If a step fails:** the same menu sets whether everything stops (by default) or the other branches go on. In the panel
   of a node, **If it fails** says what is used in place of its result (nothing, its input unchanged, or the result of another
   node, connected with a dashed line) and how many times it is tried again, with a wait before each: only after an error

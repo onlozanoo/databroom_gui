@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Copy, CopyPlus, Group, ListOrdered, PanelRightClose, PanelRightOpen, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import type { Operation } from "../../api/types";
+import type { DatasetEntry, Operation } from "../../api/types";
 import type {
   NodeEngine, NodeInputs, WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode,
 } from "../../api/workflows";
@@ -22,6 +22,7 @@ import { parametersOf } from "./nodeForm";
 import { issueText, kindText, portText, type NodeText } from "./nodeText";
 import { PanelParameters, type NodeForm } from "./Parameters";
 import styles from "./PipelineBuilder.module.css";
+import { NodeSnapshotField, SourceState, type Freezing } from "./Snapshots";
 import { StepList } from "./StepList";
 import { TextField } from "../../ui/TextField";
 
@@ -37,7 +38,9 @@ interface NodePanelProps {
   catalog: WorkflowCatalog;
   operations: Operation[];
   selection: Selection;
-  datasets: string[];
+  datasets: DatasetEntry[];
+  /** Freezing the selected node. */
+  freezing: Freezing;
   describe: (node: WorkflowNode) => NodeText;
   onEdit: (edit: GraphEdit) => void;
   /** ``replaces``: the connection the new one takes the place of. */
@@ -137,7 +140,7 @@ export function NodePanel(props: NodePanelProps) {
 }
 
 function Node({
-  node, titleOf, form, engines, reaching, document, graph, catalog, operations, datasets, describe, onEdit, onConnect,
+  node, titleOf, form, engines, reaching, document, graph, catalog, operations, datasets, freezing, describe, onEdit, onConnect,
 }: NodePanelProps & { node: WorkflowNode; titleOf: (id: string) => string }) {
   const { t } = useTranslation();
   const text = describe(node);
@@ -145,6 +148,7 @@ function Node({
   const issues = graph.issues.filter((issue) => issue.node_id === node.id);
   const parameters = parametersOf(node);
   const untrusted = graph.untrusted.filter((item) => item.node_id === node.id);
+  const dataset = node.kind === "source" ? datasets.find((item) => item.name === node.config.source) : undefined;
   // every other node that gives something
   const givers = document.definition.nodes
     .filter((item) => item.id !== node.id)
@@ -198,14 +202,15 @@ function Node({
           <select
             className={forms.input}
             value={String(node.config.source ?? "")}
-            onChange={(event) => onEdit({ type: "config", node: node.id, config: { ...node.config, source: event.target.value } })}
+            onChange={(event) => onEdit({ type: "source", node: node.id, source: event.target.value })}
           >
-            {!datasets.includes(String(node.config.source)) && (
-              <option value={String(node.config.source ?? "")}>{text.title}</option>
-            )}
-            {datasets.map((name) => <option key={name} value={name}>{name}</option>)}
+            {!dataset && <option value={String(node.config.source ?? "")}>{text.title}</option>}
+            {datasets.map(({ id, name }) => <option key={id} value={name}>{name}</option>)}
           </select>
         </label>
+      )}
+      {dataset && (
+        <SourceState node={node} dataset={dataset} onChange={(config) => onEdit({ type: "config", node: node.id, config })} />
       )}
       {node.kind === "output" && (
         <TextField
@@ -281,6 +286,13 @@ function Node({
             ))}
           </dl>
         </div>
+      )}
+      {node.kind !== "output" && (
+        <NodeSnapshotField
+          node={node}
+          freezing={freezing}
+          onRelease={() => onEdit({ type: "snapshot", node: node.id, snapshot: undefined })}
+        />
       )}
       {node.kind !== "output" && (
         <NodeEngineField

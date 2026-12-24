@@ -15,16 +15,16 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode } from "../../api/workflows";
+import type { SnapshotState, WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode } from "../../api/workflows";
 import buttons from "../../ui/buttons.module.css";
 import styles from "./Canvas.module.css";
 import {
-  Actions, GroupView, NoteView, Quick, States, StepView, type AnyNode, type NodeActions, type QuickFields,
+  Actions, GroupView, NoteView, Quick, Snapshots, States, StepView, type AnyNode, type NodeActions, type QuickFields,
 } from "./CanvasNodes";
 import { CanvasMenu, insertsAt } from "./CanvasMenu";
 import type { NodeInfo } from "./execution";
 import type { Family, PaletteItem } from "./families";
-import { toFlow, type Box, type GraphEdit, type Point } from "./graphAdapter";
+import { isFrozen, toFlow, type Box, type GraphEdit, type Point } from "./graphAdapter";
 import type { NodeText } from "./nodeText";
 
 /** What a palette item carries while it is dragged. */
@@ -57,6 +57,8 @@ interface CanvasProps {
   selection: Selection;
   /** What each node is at. */
   states: Record<string, NodeInfo>;
+  /** How the snapshots of the frozen nodes stand. */
+  snapshots: Record<string, SnapshotState>;
   /** Fields drawn inside a node. */
   quick: QuickFields | null;
   onSelection: (change: (selection: Selection) => Selection) => void;
@@ -83,7 +85,9 @@ function useStable<A extends unknown[]>(handler: (...args: A) => void): (...args
 }
 
 const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
-  { document, graph, catalog, describe, selection, states, quick, families, onSelection, onEdit, onConnect, onAddItem }, ref,
+  {
+    document, graph, catalog, describe, selection, states, snapshots, quick, families, onSelection, onEdit, onConnect, onAddItem,
+  }, ref,
 ) {
   const { t } = useTranslation();
   const flow = useReactFlow<AnyNode, Edge>();
@@ -102,6 +106,7 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
       const text = describe(node.data.node);
       const problems = node.data.issues.length > 0 || Boolean(text.warning);
       let label = problems ? t("pipeline.nodeWithProblems", { name: text.title }) : text.title;
+      if (isFrozen(node.data.node)) label = t("pipeline.nodeWithSnapshot", { name: label });
       if (node.data.comment) label = t("pipeline.nodeWithComment", { name: label });
       return { ...node, ariaLabel: label, data: { ...node.data, text } };
     });
@@ -260,6 +265,7 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
       >
         <Actions.Provider value={actions}>
           <States.Provider value={states}>
+          <Snapshots.Provider value={snapshots}>
           <Quick.Provider value={quick}>
             <ReactFlow<AnyNode, Edge>
               nodes={nodes}
@@ -298,6 +304,7 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
               />
             </ReactFlow>
           </Quick.Provider>
+          </Snapshots.Provider>
           </States.Provider>
         </Actions.Provider>
       </div>

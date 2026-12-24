@@ -5,8 +5,8 @@
 import type { Edge, Node } from "@xyflow/react";
 
 import type {
-  CanvasAnnotation, CanvasGroup, ErrorRule, GraphIssue, NodePorts, PortSpec, WorkflowCatalog, WorkflowDocument, WorkflowEdge,
-  WorkflowGraph, WorkflowNode,
+  CanvasAnnotation, CanvasGroup, ErrorRule, GraphIssue, NodePorts, NodeSnapshot, PortSpec, WorkflowCatalog, WorkflowDocument,
+  WorkflowEdge, WorkflowGraph, WorkflowNode,
 } from "../../api/workflows";
 
 export interface Point {
@@ -47,7 +47,10 @@ const PADDING = 24;
 const HEADER = 40;
 
 export type GraphEdit =
-  | { type: "addNode"; id: string; kind: string; config: Record<string, unknown>; label?: string; position: Point }
+  | {
+      type: "addNode"; id: string; kind: string; config: Record<string, unknown>; label?: string; snapshot?: NodeSnapshot;
+      position: Point;
+    }
   | { type: "addAnnotation"; id: string; annotationType: "note" | "markdown"; position: Point }
   /** Around its members when it has any, else at ``position``. */
   /** ``heights``: of the nodes as they are drawn, taller than usual when a name takes several lines. */
@@ -76,6 +79,10 @@ export type GraphEdit =
   | { type: "onError"; node: string; change: ErrorRule }
   /** Where its result may be kept; without a policy, where the workflow says. */
   | { type: "cache"; node: string; policy: string | undefined }
+  /** Freeze a node at a table, or let it be computed again. */
+  | { type: "snapshot"; node: string; snapshot: NodeSnapshot | undefined }
+  /** Another dataset for a source: what it kept of the one it had goes with it. */
+  | { type: "source"; node: string; source: string }
   | { type: "reorder"; edge: string; by: 1 | -1 };
 
 /** The input of what is used when a node fails. */
@@ -84,6 +91,9 @@ export const FALLBACK = "fallback";
 /** Where a node without a saved position goes: a column of this width, a row of this height. */
 const COLUMN = 260;
 const ROW = 140;
+
+/** A node that gives a snapshot instead of being computed. */
+export const isFrozen = (node: WorkflowNode) => node.snapshot !== undefined;
 
 export function newId(prefix: "n" | "e" | "a" | "g"): string {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
@@ -256,6 +266,7 @@ export function toFlow(
     const group = groups.find((item) => item.collapsed && item.nodes?.includes(node));
     return group ? { node: group.id, handle: proxy } : { node, handle };
   };
+  const frozen = new Set(document.definition.nodes.filter(isFrozen).map((node) => node.id));
   const edges: Edge[] = document.definition.edges.flatMap((edge) => {
     const together = siblings(document, edge.to);
     const source = end(edge.from.node, edge.from.port, GROUP_OUT);
@@ -269,8 +280,12 @@ export function toFlow(
       targetHandle: target.handle,
       // which table goes first, when several go into one input
       label: together.length > 1 ? String(together.findIndex((item) => item.id === edge.id) + 1) : undefined,
-      // used only when the node fails
-      ...(edge.to.port === FALLBACK ? { style: { strokeDasharray: "6 4" } } : {}),
+      // dashed: used only when the node fails; faded: not used while the node gives a snapshot
+      ...(edge.to.port === FALLBACK || frozen.has(edge.to.node) ? {
+        style: {
+          ...(edge.to.port === FALLBACK ? { strokeDasharray: "6 4" } : {}), ...(frozen.has(edge.to.node) ? { opacity: 0.4 } : {}),
+        },
+      } : {}),
     }];
   });
   // later ones are drawn on top: a note never hides what runs
@@ -533,6 +548,7 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
     case "addNode": {
       const node: WorkflowNode = {
         id: edit.id, kind: edit.kind, ...(edit.label ? { label: edit.label } : {}), config: edit.config,
+        ...(edit.snapshot ? { snapshot: edit.snapshot } : {}),
       };
       return joinWhereItIs(presented(defined(document, { nodes: [...nodes, node] }), {
         positions: { ...positions(document), [edit.id]: rounded(edit.position) },
@@ -599,6 +615,24 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
       return defined(document, {
         nodes: nodes.map((item) => (item === node
           ? (edit.policy ? { ...node, cache: edit.policy } : plain as WorkflowNode) : item)),
+      });
+    }
+    case "snapshot": {
+      const node = nodes.find((item) => item.id === edit.node);
+      if (!node || same(node.snapshot, edit.snapshot)) return document;
+      const { snapshot: _, ...live } = node;
+      const changed = (edit.snapshot ? { ...node, snapshot: edit.snapshot } : live) as WorkflowNode;
+      return defined(document, { nodes: nodes.map((item) => (item === node ? changed : item)) });
+    }
+    case "source": {
+      const node = nodes.find((item) => item.id === edit.node);
+      if (!node || node.config.source === edit.source) return document;
+      const { snapshot: _, ...live } = node;
+      const { state, ...config } = node.config;
+      const kept = typeof state === "string" ? { state } : {}; // a step is of the history of the other one
+      return defined(document, {
+        nodes: nodes.map((item) => (item === node
+          ? { ...live, config: { ...config, ...kept, source: edit.source } } as WorkflowNode : item)),
       });
     }
     case "reorder": {

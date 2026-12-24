@@ -1,14 +1,17 @@
 /** What the canvas draws for each thing of a workflow: a step, a group and a note. */
 import { Handle, NodeResizer, Position, type NodeProps, type ResizeParams } from "@xyflow/react";
-import { ChevronDown, ChevronRight, MessageSquare, TriangleAlert } from "lucide-react";
+import { Camera, ChevronDown, ChevronRight, MessageSquare, TriangleAlert } from "lucide-react";
 import { createContext, useCallback, useContext, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { SnapshotState } from "../../api/workflows";
 import { Markdown } from "../../ui/Markdown";
 import { Breakable } from "./Breakable";
 import styles from "./Canvas.module.css";
 import type { NodeInfo } from "./execution";
-import { GROUP_IN, GROUP_OUT, SIZE, type Box, type GroupFlowNode, type NoteFlowNode, type StepFlowNode } from "./graphAdapter";
+import {
+  GROUP_IN, GROUP_OUT, isFrozen, SIZE, type Box, type GroupFlowNode, type NoteFlowNode, type StepFlowNode,
+} from "./graphAdapter";
 import { NodeStatus } from "./NodeStatus";
 import { portText, type NodeText } from "./nodeText";
 
@@ -33,6 +36,25 @@ export const Quick = createContext<QuickFields | null>(null);
 
 /** What each node is at. */
 export const States = createContext<Record<string, NodeInfo>>({});
+
+/** How the snapshots of the frozen nodes stand, when it is known. */
+export const Snapshots = createContext<Record<string, SnapshotState>>({});
+
+/** The key of the words for how a snapshot stands. */
+export const snapshotMark = (state: SnapshotState | undefined) =>
+  (state?.missing ? "missing" : state?.outdated ? "outdated" : "kept");
+
+/** A frozen node, with an icon and words. */
+function Frozen({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const mark = snapshotMark(useContext(Snapshots)[id]);
+  return (
+    <div className={styles.frozen} data-mark={mark}>
+      <Camera size={12} aria-hidden="true" />
+      {t(`pipeline.snapshot_${mark}`)}
+    </div>
+  );
+}
 
 function useResize(id: string) {
   const { resize } = useContext(Actions);
@@ -74,6 +96,7 @@ export function StepView({ data }: NodeProps<StepNode>) {
         {comment && <span className={styles.comment} title={comment}><MessageSquare size={14} aria-hidden="true" /></span>}
       </div>
       <div className={styles.subtitle}>{text.subtitle}</div>
+      {isFrozen(data.node) && <Frozen id={data.node.id} />}
       {state && <NodeStatus info={state} />}
       {quick?.node === data.node.id && <div className={`${styles.quick} nodrag nopan nowheel`}>{quick.content}</div>}
       {ports.outputs.map((port, index) => (

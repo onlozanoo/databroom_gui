@@ -132,8 +132,8 @@ def subpipeline(body: SubpipelineBody, request: Request) -> Dict[str, Any]:
 
 @router.post("/workflows/snapshots")
 def project_snapshot(body: ProjectSnapshotBody, request: Request) -> Dict[str, Any]:
-    """What a source node made from a snapshot of the project is: its ``source``, its ``label`` and its ``snapshot``, a
-    copy that does not change with it."""
+    """What a source node made from a snapshot of the project has: its ``source`` and its ``snapshot``, a copy that does
+    not change with it."""
     return _session(request).workflow_source_of_snapshot(body.snapshot)
 
 

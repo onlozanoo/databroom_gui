@@ -161,6 +161,11 @@ A change of a workflow lives in the recovery copy until **Save**, which writes t
 replaces or removes in `.databroom/workflows/`. A file that cannot be read (a newer workflow format, a damaged or
 missing file) is listed with its problem; it is never rewritten or deleted.
 
+`workflows/snapshots/` keeps the data of the workflows: the tables of the nodes that are frozen (`snapshot` in the node,
+see *Snapshots* in Core's `docs/workflows.md`) and the datasets that subpipelines carry. Each file is named by its
+SHA-256 and is never changed: another snapshot is another file. When the project is closed, those that no saved workflow
+names, nor the version of it before the last save, are deleted; any other file there is left alone.
+
 `.databroom/runs/<workflow id>.json` (`{"format": "databroom-runs", "version": 1, "runs": […]}`) is the record of the
 last 100 complete runs of a workflow: when, what ran, how each node went, and the paths of the files read and written. It
 is written when a run ends, it holds no data of the tables, and the project works the same without it. Saving a project

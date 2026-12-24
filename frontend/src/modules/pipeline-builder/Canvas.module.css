@@ -90,6 +90,24 @@
   line-height: 16px;
 }
 
+.frozen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.frozen svg {
+  flex: none;
+}
+
+.frozen[data-mark="outdated"],
+.frozen[data-mark="missing"] {
+  color: var(--warn);
+}
+
 /* The quick fields of the selected node */
 .quick {
   margin-top: var(--space-2);

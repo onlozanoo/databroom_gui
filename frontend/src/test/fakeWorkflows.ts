@@ -3,7 +3,9 @@
  * missing inputs, a taken input and cycles.
  */
 import type { RunMode, RunRecord, RunRequest, WorkflowRun } from "../api/workflowRuns";
-import type { GraphIssue, NodeEngine, SubpipelineSource, Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph } from "../api/workflows";
+import type {
+  GraphIssue, NodeEngine, NodeSnapshot, SnapshotState, SubpipelineSource, Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph,
+} from "../api/workflows";
 import type { Engine, EngineChoice, ProjectState } from "../api/types";
 import { NODE_PARAMS } from "./workflowOperations";
 
@@ -121,11 +123,21 @@ export interface FakeWorkflows {
   refuseRun: ((body: RunRequest) => { code: string; details?: Record<string, unknown> } | null) | null;
   /** Result files written (full paths). */
   published: string[];
+  /** How the snapshots of the nodes stand, over being up to date. */
+  snapshots: Record<string, Partial<SnapshotState>>;
+  /** Answer the next snapshots with this error. */
+  refuseSnapshot: { code: string; message: string } | null;
 }
+
+/** The snapshot number ``taken`` of a workflow. */
+export const fakeSnapshot = (taken: number): NodeSnapshot => ({
+  path: `snapshots/${taken}.parquet`, file_type: "parquet", sha256: String(taken).padStart(64, "0"), rows: 1250, columns: 3,
+  taken_at: `2026-12-23T10:0${taken}:00+00:00`, origin: { fingerprint: "f", run_id: "run_1" },
+});
 
 export const noWorkflows = (): FakeWorkflows => ({
   documents: {}, refuse: null, exported: [], files: {}, columns: {}, engines: {}, subpipelines: {},
-  runs: {}, history: {}, failing: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [],
+  runs: {}, history: {}, failing: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [], snapshots: {}, refuseSnapshot: null,
 });
 
 interface Server {
@@ -140,6 +152,7 @@ interface Server {
 
 export function workflowRoutes(state: FakeWorkflows, server: Server) {
   let made = 0;
+  let taken = 0;
   const checked = (document: WorkflowDocument) => check(document, server.untrusted);
   const revisions: Record<string, number> = {};
   const stacks: Record<"undo" | "redo", Record<string, WorkflowDocument[]>> = { undo: {}, redo: {} };
@@ -238,9 +251,10 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
   });
   const around = (document: WorkflowDocument, ids: string[], way: "before" | "after"): Set<string> => {
     const found = new Set(ids);
+    const frozen = document.definition.nodes.filter((node) => node.snapshot).map((node) => node.id);
     for (let grown = true; grown;) {
       grown = false;
-      for (const { from, to } of document.definition.edges) {
+      for (const { from, to } of document.definition.edges.filter((edge) => !frozen.includes(edge.to.node))) {
         const [near, next] = way === "before" ? [to.node, from.node] : [from.node, to.node];
         if (found.has(near) && !found.has(next)) grown = Boolean(found.add(next));
       }
@@ -285,6 +299,7 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
           message: failed ? state.failing[node.id] : null, stale: false,
           failures: wrong.includes(node.id) ? [{ message: state.failing[node.id], type: "ValueError", seconds: 0.1 }] : [],
           fallback: instead(node.id),
+          snapshot: node.snapshot ? { path: node.snapshot.path, sha256: node.snapshot.sha256, taken_at: node.snapshot.taken_at! } : null,
         };
       }),
     };
@@ -299,7 +314,10 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
   };
   const kept = (id: string) => Object.values(state.runs[id] ?? {}).map(({ run, document }) => {
     const now = state.documents[id];
-    const config = (doc: WorkflowDocument, node: string) => JSON.stringify(doc.definition.nodes.find((item) => item.id === node)?.config);
+    const config = (doc: WorkflowDocument, node: string) => {
+      const found = doc.definition.nodes.find((item) => item.id === node);
+      return JSON.stringify([found?.config, found?.snapshot]);
+    };
     const old = around(document, run.nodes.map((node) => node.node_id).filter((node) => config(document, node) !== config(now, node)), "after");
     return { ...run, stale: old.size > 0, nodes: run.nodes.map((node) => ({ ...node, stale: old.has(node.node_id) })) };
   });
@@ -365,6 +383,20 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     if (path === "/api/workflows/collapse") return collapsed(body.document, body.nodes, body.label);
     if (path === "/api/workflows/import") {
       return state.files[body.path] ? add(state.files[body.path]) : server.fail("not_found", 404);
+    }
+    if (path === "/api/workflows/snapshots") {
+      const entry = server.project()?.manifest.snapshots.find((item) => item.id === body.snapshot);
+      return entry ? server.json({ source: entry.name, snapshot: fakeSnapshot(++taken) }) : server.fail("snapshot_not_found", 404);
+    }
+    const frozen = path.match(/^\/api\/workflows\/([^/]+)\/(?:nodes\/([^/]+)\/snapshot|snapshots)$/);
+    if (frozen && !frozen[2]) {
+      return server.json(Object.fromEntries(state.documents[frozen[1]].definition.nodes.filter((node) => node.snapshot)
+        .map((node) => [node.id, { outdated: false, missing: false, ...state.snapshots[node.id] }])));
+    }
+    if (frozen) {
+      if (body.revision !== described(frozen[1]).revision) return server.fail("revision_conflict", 409);
+      return state.refuseSnapshot
+        ? server.json({ detail: state.refuseSnapshot }, 409) : server.json({ snapshot: fakeSnapshot(++taken) });
     }
     const asked = path.match(/^\/api\/workflows\/([^/]+)\/nodes\/([^/]+)\/inputs$/);
     if (asked) return server.json(nodeInputs(state.documents[asked[1]], asked[2]));

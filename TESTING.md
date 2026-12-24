@@ -295,7 +295,9 @@ proyecto como fuentes, preview frente a completa, filas por nodo, resultados ant
 funciones no confiables y cancelación como tarea, y las columnas que llegan a un nodo (sin guardar ninguna
 ejecución, ni correr código no confiable). `tests/test_workflow_execution.py`: qué nodos quedan antiguos tras un
 cambio, el progreso de una ejecución, la vista previa nueva que cancela a la anterior, el perfil de un nodo y los
-límites de lo que se ejecuta sin pedirlo. `tests/test_workflow_history.py`: lo que sigue cuando un paso falla,
+límites de lo que se ejecuta sin pedirlo. `tests/test_workflow_snapshots.py`: nodos congelados (tomar, comprobar si
+están al día, archivos que faltan o cambian, los que se borran al cerrar, exportar e importar con sus datos), fuentes
+que se quedan en un paso y snapshots del proyecto como fuente. `tests/test_workflow_history.py`: lo que sigue cuando un paso falla,
 guardar una ejecución hecha en parte, un archivo que falta o vuelve cambiado, y el registro de ejecuciones (aparte del
 proyecto, con límite, sin datos y sin detener nunca una ejecución).
 
@@ -349,6 +351,10 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   calcula de nuevo sin perder los demás, otro que está en disco al reabrir el proyecto, y en Ajustes, los límites
   generales y vaciar la caché. En Vitest, `Resources.test.tsx` y `ResourceSettings.test.tsx`; en Python,
   `test_workflow_cache.py`.
+- **Snapshots** (`snapshots.spec.ts`): congelar un paso, que dé lo mismo aunque cambie lo anterior y diga que está
+  desactualizado, tomarlo de nuevo, descongelarlo y deshacer, reabrir el proyecto con él, una fuente que se queda en un
+  paso de su dataset y un snapshot de Data Cleaning como fuente. En Vitest, `Snapshots.test.tsx`; en Python,
+  `test_workflow_snapshots.py`.
 - **El espacio de trabajo** (`layout.spec.ts`, 5 recorridos): el tamaño de la interfaz en una pantalla de 1280×720 y su
   ajuste, el ancho del panel (ratón y teclado), el menú de módulos y los avisos del borde derecho, que se abren sin
   mover la tabla.

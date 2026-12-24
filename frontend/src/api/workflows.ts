@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
-import { getJson, sendJson } from "./client";
+import { getJson, runTask, sendJson } from "./client";
 import { useProjectMutation, workflowsKey } from "./projects";
 import type { UntrustedFunction } from "./review";
 import type { Engine, EngineChoice, ProjectState } from "./types";
@@ -56,7 +57,27 @@ export interface WorkflowNode {
   on_error?: ErrorRule;
   /** Where its result may be kept: auto, memory, disk or off. */
   cache?: string;
+  /** It gives this table, kept in a file, instead of computing one: it depends on nothing before it. */
+  snapshot?: NodeSnapshot;
   [key: string]: unknown;
+}
+
+export interface NodeSnapshot {
+  /** From the folder of the workflows. */
+  path: string;
+  sha256: string;
+  rows?: number;
+  columns?: number;
+  taken_at?: string;
+  [key: string]: unknown;
+}
+
+/** How the snapshot of a node stands now. */
+export interface SnapshotState {
+  /** The node would give something else now; null: that cannot be told. */
+  outdated: boolean | null;
+  /** Its file is not there. */
+  missing: boolean;
 }
 
 /** What to do when a node fails. Core gives the limits: up to 10 retries, and 300 seconds of wait. */
@@ -189,6 +210,35 @@ export function useNodeInputs(project: string, id: string, node: string | null, 
     placeholderData: (previous: NodeInputs | undefined, query) => (query?.queryKey.at(-3) === node ? previous : undefined),
   });
 }
+
+/** How the snapshot of each frozen node stands, asked again when the workflow (``revision``) or the ``datasets`` change. */
+export function useSnapshotStates(project: string, id: string, revision: string, datasets: unknown, enabled: boolean) {
+  const client = useQueryClient();
+  const seen = useRef(datasets);
+  useEffect(() => {
+    if (seen.current === datasets) return;
+    seen.current = datasets;
+    void client.invalidateQueries({ queryKey: [...workflowKey(project, id), "snapshots"] });
+  }, [client, datasets, id, project]);
+  const query = useQuery({
+    queryKey: [...workflowKey(project, id), "snapshots", revision],
+    queryFn: () => getJson<Record<string, SnapshotState>>(`/workflows/${encodeURIComponent(id)}/snapshots`),
+    enabled,
+    retry: false,
+    placeholderData: (previous: Record<string, SnapshotState> | undefined, last) => (last?.queryKey.at(-3) === id ? previous : undefined),
+  });
+  return enabled ? query.data : undefined;
+}
+
+/** Keep the table a node gives now, with every row. Nothing of the workflow changes: the answer is what to put in it. */
+export const takeNodeSnapshot = (id: string, node: string, revision: string, engine: EngineChoice) =>
+  runTask<{ snapshot: NodeSnapshot }>(
+    "POST", `/workflows/${encodeURIComponent(id)}/nodes/${encodeURIComponent(node)}/snapshot`, { revision, engine },
+  );
+
+/** A source with the data of a snapshot of the project: a copy, which does not change with it. */
+export const sourceOfSnapshot = (snapshot: string) =>
+  sendJson<{ source: string; snapshot: NodeSnapshot }>("POST", "/workflows/snapshots", { snapshot });
 
 /** The problems and ports of a document that is being edited, without saving it. */
 export const checkWorkflow = (document: WorkflowDocument) =>

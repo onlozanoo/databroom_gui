@@ -148,8 +148,8 @@ class WorkflowSnapshotsMixin:
             raise _error(exc) from exc
 
     def workflow_source_of_snapshot(self, snapshot_id: str) -> Dict[str, Any]:
-        """``source``, ``label`` and ``snapshot`` of a source node with the data of a snapshot of the project. It names
-        the dataset the snapshot came from, to go back to it, while that is in the project."""
+        """``source`` and ``snapshot`` of a source node with the data of a snapshot of the project. The source is the
+        dataset the snapshot came from, to go back to it, or the name it had."""
         with self._lock:
             entry = sn.find(self._require(), snapshot_id)
             kept = self._pin(entry["alias"], {"path": str(self.folder / entry["path"]), "sha256": entry["sha256"],
@@ -165,8 +165,7 @@ class WorkflowSnapshotsMixin:
             made["origin"] = {"fingerprint": core_adapter.source_fingerprint(self._hashed(now[0]))}
         elif dataset is not None:  # taken from what the dataset was before
             made["origin"] = {"fingerprint": f"snapshot:{origin.get('state')}"}
-        return {"source": dataset["id"] if dataset is not None else entry["id"], "label": entry["name"],
-                "snapshot": made}
+        return {"source": dataset["name"] if dataset is not None else entry["name"], "snapshot": made}
 
     # -- files that go with a workflow ------------------------------------------------------------------------
     def _send_along(self, document: Dict[str, Any], target: Path) -> None:

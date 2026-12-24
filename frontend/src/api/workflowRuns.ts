@@ -41,6 +41,8 @@ export interface NodeRun {
   failures: { message: string; type: string; seconds: number }[];
   /** What was used in its place after failing. */
   fallback: { kind: "input" | "connection"; node: string } | null;
+  /** The one it gave instead of computing anything. */
+  snapshot: { path: string; sha256: string; taken_at: string | null } | null;
   details?: Record<string, unknown> | null;
   /** What made it changed since. */
   stale: boolean;

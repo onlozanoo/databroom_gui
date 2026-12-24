@@ -263,7 +263,7 @@ def test_a_snapshot_of_the_project_becomes_a_frozen_source(api, datasets):  # no
                         json={"function": "join", "kwargs": {"other": datasets["loans"], "on": ["client_id"]}}))
     entry = state["manifest"]["snapshots"][0]
     made = ok(api.post("/api/workflows/snapshots", json={"snapshot": entry["id"]}))
-    assert made["source"] == datasets["loans"] and made["label"] == "loans"
+    assert made["source"] == "loans"
     assert made["snapshot"]["sha256"] == entry["sha256"] and made["snapshot"]["rows"] == 2
     workflow = build(api, [
         {**node("s_loans", "source", source=made["source"]), "snapshot": made["snapshot"]},
@@ -278,7 +278,7 @@ def test_a_snapshot_of_the_project_becomes_a_frozen_source(api, datasets):  # no
 
     ok(api.delete(f"/api/datasets/{datasets['loans']}"))  # it does not hold the one of the project
     alone = ok(api.post("/api/workflows/snapshots", json={"snapshot": entry["id"]}))
-    assert alone["source"] == entry["id"] and "fingerprint" not in alone["snapshot"].get("origin", {})
+    assert alone["source"] == "loans" and "origin" not in alone["snapshot"]
     ok(api.delete(f"/api/datasets/{datasets['clients']}"))
     ok(api.delete(f"/api/snapshots/{entry['id']}"))
     ok(api.post("/api/project/save"))
