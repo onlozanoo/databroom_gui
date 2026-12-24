@@ -13,6 +13,7 @@ import { Breakable } from "./Breakable";
 import type { CanvasConnection, Selection } from "./Canvas";
 import { NodeEngineField } from "./Engines";
 import { FailureSettings } from "./Failure";
+import { NodeCacheField } from "./Resources";
 import { InspectorResizer } from "./InspectorResizer";
 import { useInspector } from "./inspectorSize";
 import { annotationsOf, commentOf, FALLBACK, groupsOf, notesOf, portsOf, siblings, type GraphEdit } from "./graphAdapter";
@@ -22,7 +23,7 @@ import { issueText, kindText, portText, type NodeText } from "./nodeText";
 import { PanelParameters, type NodeForm } from "./Parameters";
 import styles from "./PipelineBuilder.module.css";
 import { StepList } from "./StepList";
-import { TextField } from "./TextField";
+import { TextField } from "../../ui/TextField";
 
 interface NodePanelProps {
   /** The fields of the selected node, when its operation has them. */
@@ -296,6 +297,13 @@ function Node({
           inputs={ports.inputs.filter((port) => port.name !== FALLBACK).length}
           onChange={(change) => onEdit({ type: "onError", node: node.id, change })}
           alternative={single(FALLBACK, t("pipeline.fallbackFrom"))}
+        />
+      )}
+      {node.kind !== "output" && (
+        <NodeCacheField
+          node={node}
+          document={document}
+          onChange={(policy) => onEdit({ type: "cache", node: node.id, policy })}
         />
       )}
       {node.kind === "subpipeline" && <StepList node={node} operations={operations} />}

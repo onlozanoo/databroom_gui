@@ -112,6 +112,10 @@ export interface FakeWorkflows {
   history: Record<string, RunRecord[]>;
   /** The nodes that fail, with their message. */
   failing: Record<string, string>;
+  /** The nodes whose rows are not kept, unless the run was asked for them. */
+  lost: string[];
+  /** Those whose rows left after the run. */
+  gone: string[];
   /** What is waited for before a run answers, and the error it answers with. */
   holdRun: ((body: RunRequest) => Promise<void>) | null;
   refuseRun: ((body: RunRequest) => { code: string; details?: Record<string, unknown> } | null) | null;
@@ -121,7 +125,7 @@ export interface FakeWorkflows {
 
 export const noWorkflows = (): FakeWorkflows => ({
   documents: {}, refuse: null, exported: [], files: {}, columns: {}, engines: {}, subpipelines: {},
-  runs: {}, history: {}, failing: {}, holdRun: null, refuseRun: null, published: [],
+  runs: {}, history: {}, failing: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [],
 });
 
 interface Server {
@@ -274,7 +278,9 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
         const good = !lost.has(node.id);
         return {
           node_id: node.id, status: good ? "success" : failed ? "failed" : "blocked", rows: good ? (preview ? 2 : 250) : null,
-          columns: null, sample: good && preview, approximate: good && preview && node.kind === "combine", cached: false,
+          columns: null, sample: good && preview, approximate: good && preview && node.kind === "combine", cached: false, cached_in: null,
+          kept: !good ? null : node.kind === "output" || body.targets.includes(node.id) ? "result"
+            : state.lost.includes(node.id) ? null : "memory",
           engine: good ? "pandas" : null, conversions: [], seconds: 0.1, code: failed ? "workflow_execution_failed" : null,
           message: failed ? state.failing[node.id] : null, stale: false,
           failures: wrong.includes(node.id) ? [{ message: state.failing[node.id], type: "ValueError", seconds: 0.1 }] : [],
@@ -330,6 +336,7 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       return server.json({ written });
     }
     const node = run.nodes.find((item) => item.node_id === query.get("node"))!;
+    if (state.gone.includes(node.node_id)) return server.fail("workflow_not_kept", 409);
     const total = node.rows ?? 0;
     if (what === "profile") {
       return server.json({

@@ -54,6 +54,8 @@ export interface WorkflowNode {
   kind: string;
   config: Record<string, unknown>;
   on_error?: ErrorRule;
+  /** Where its result may be kept: auto, memory, disk or off. */
+  cache?: string;
   [key: string]: unknown;
 }
 

@@ -35,3 +35,35 @@
   font-size: 12px;
   line-height: 16px;
 }
+
+.limit {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+}
+
+.limit input {
+  max-width: 10rem;
+}
+
+/* its hint goes with it, not with the next one */
+.limit label {
+  margin: 0;
+}
+
+.usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.usage p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}

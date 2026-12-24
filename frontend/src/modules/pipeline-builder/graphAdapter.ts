@@ -74,6 +74,8 @@ export type GraphEdit =
   | { type: "rename"; node: string; label: string }
   /** What to do when the node fails, over what it said. */
   | { type: "onError"; node: string; change: ErrorRule }
+  /** Where its result may be kept; without a policy, where the workflow says. */
+  | { type: "cache"; node: string; policy: string | undefined }
   | { type: "reorder"; edge: string; by: 1 | -1 };
 
 /** The input of what is used when a node fails. */
@@ -590,6 +592,15 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
     }
     case "onError":
       return onError(document, edit.node, edit.change);
+    case "cache": {
+      const node = nodes.find((item) => item.id === edit.node);
+      if (!node || node.cache === edit.policy) return document;
+      const { cache: _, ...plain } = node;
+      return defined(document, {
+        nodes: nodes.map((item) => (item === node
+          ? (edit.policy ? { ...node, cache: edit.policy } : plain as WorkflowNode) : item)),
+      });
+    }
     case "reorder": {
       const moving = edges.find((edge) => edge.id === edit.edge);
       if (!moving) return document;

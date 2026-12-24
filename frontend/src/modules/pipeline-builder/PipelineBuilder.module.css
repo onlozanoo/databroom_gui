@@ -204,6 +204,15 @@
   margin-bottom: var(--space-3);
 }
 
+/* a field and what it means, or what several fields mean */
+.explained {
+  margin-bottom: var(--space-4);
+}
+
+.explained > label:last-of-type {
+  margin-bottom: var(--space-1);
+}
+
 .inputs {
   margin: 0;
   padding-left: var(--space-4);

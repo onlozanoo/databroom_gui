@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import forms from "../../ui/forms.module.css";
+import forms from "./forms.module.css";
 
 /**
- * A text of the workflow, kept when the field is left (or with Enter, for one line): typing is one change to undo, not
+ * A text kept when the field is left (or with Enter, for one line): typing is one change to undo, not
  * one a letter.
  */
-export function TextField({ label, value, onCommit, multiline = false, number, tidy = (text) => text }: {
+export function TextField({ label, value, onCommit, multiline = false, number, placeholder, tidy = (text) => text }: {
   label: string;
   value: string;
   onCommit: (value: string) => void;
   multiline?: boolean;
   /** It is a number, within these limits. */
   number?: { min: number; max: number; step?: number | "any" };
+  placeholder?: string;
   /** What is kept of what was typed. */
   tidy?: (text: string) => string;
 }) {
@@ -36,6 +37,7 @@ export function TextField({ label, value, onCommit, multiline = false, number, t
   const props = {
     className: forms.input,
     value: draft,
+    placeholder,
     onBlur: commit,
     onChange: (event: { target: { value: string } }) => setDraft(event.target.value),
     onKeyDown: (event: KeyboardEvent) => {
