@@ -358,6 +358,11 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   calcula de nuevo sin perder los demás, otro que está en disco al reabrir el proyecto, y en Ajustes, los límites
   generales y vaciar la caché. En Vitest, `Resources.test.tsx` y `ResourceSettings.test.tsx`; en Python,
   `test_workflow_cache.py`.
+- **Parámetros** (`parameters.spec.ts`): un parámetro del workflow dado a un nombre de una expresión, el valor más alto de
+  una columna sacado por otro paso, ejecutar con otros valores (y uno fuera de sus límites), el historial, un parámetro sin
+  valor que se pide al ejecutar y luego sale de este equipo, exportar y los de Ajustes. En Vitest,
+  `WorkflowParameters.test.tsx`, `ComputerParameters.test.tsx` y `parameters/values.test.ts`; en Python,
+  `test_workflow_parameters.py`.
 - **Snapshots** (`snapshots.spec.ts`): congelar un paso, que dé lo mismo aunque cambie lo anterior y diga que está
   desactualizado, tomarlo de nuevo, descongelarlo y deshacer, reabrir el proyecto con él, una fuente que se queda en un
   paso de su dataset y un snapshot de Data Cleaning como fuente. En Vitest, `Snapshots.test.tsx`; en Python,

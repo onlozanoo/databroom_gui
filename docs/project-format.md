@@ -81,6 +81,7 @@ same thing, and the tests check every project against it.
 | `created_at`, `updated_at` | UTC times, ISO 8601 |
 | `written_by` | the versions of Databroom GUI and Databroom Core of the last save |
 | `settings.engine` | the project's engine: `auto`, `pandas` or `polars`; without it (new projects since 1.0.2) the project sets none: its files open with `auto` and its workflows use the engine of the app's settings |
+| `settings.parameters` | the project's parameters (1.0.2, optional): `[{"id": "min_balance", "type": "float", "default": 100}]`, with the fields of those of a workflow (Core's `docs/workflows.md`, *Parameters*). A workflow uses those that it declares without a value of its own |
 | `ui` | `active_dataset` (an id or `null`), `active_module`, `active_view`: where the app was |
 
 Times are text, such as `"2026-12-21T19:37:32Z"`. Every list item has an `id` made of a prefix and 12 hexadecimal
@@ -115,7 +116,8 @@ characters (`ds_`, `st_`, `pl_`, `sc_`, `sn_`, `op_`, `wf_`).
 
   `workflow` and `node` are ids, and may name something that is not in the project any more. `fingerprint` is Core's
   fingerprint of what the node gave (see *Publishing* in Core's `docs/workflows.md`): with another one now, the dataset is
-  outdated. Without `published`, it is a dataset like any other. Earlier versions read the file and ignore the key.
+  outdated. `parameters`, when there, are the values that were only for that run: the dataset is always updated with them.
+  Without `published`, it is a dataset like any other. Earlier versions read the file and ignore the key.
 - `sha256` (1.0.2, with `published`): the file is checked with it, never changes, and is deleted when the project is closed
   and nothing of the saved project names it, nor the version before the last save.
 
