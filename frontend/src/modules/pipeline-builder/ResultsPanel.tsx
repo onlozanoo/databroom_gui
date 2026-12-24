@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEve
 import { useTranslation } from "react-i18next";
 
 import { useRunProfile, useRunRows, type NodeRun, type RunMode, type WorkflowRun } from "../../api/workflowRuns";
+import { ApiError } from "../../api/client";
 import type { WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { errorText, issueText as failureText } from "../../i18n/errors";
 import { useScale } from "../../theme/scale";
@@ -51,6 +52,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
   // each node opens on its best result
   useEffect(() => setWanted(null), [selected]);
   const node = selected === null ? undefined : document.definition.nodes.find((item) => item.id === selected);
+  const isIn = (id: string) => document.definition.nodes.some((item) => item.id === id);
   const resultIn = (mode: RunMode) => runs[mode]?.nodes.find((item) => item.node_id === selected && item.status !== "not_run");
   const both = Boolean(resultIn("full") && resultIn("preview"));
   const mode = wanted && resultIn(wanted) ? wanted : selected === null ? null : bestRun(runs, selected);
@@ -96,7 +98,16 @@ export function ResultsPanel(props: ResultsPanelProps) {
       );
     }
     if (result.status !== "success") return <Problem result={result} />;
-    const shown = { project: props.project, workflow: props.workflow, run: run.run_id, node: node.id };
+    // with the results it still has: they could not be saved any more if the new run left them out
+    const others = run.mode === "full" ? run.nodes.filter((item) => item.kept === "result" && isIn(item.node_id)).map((item) => item.node_id) : [];
+    const again = running[run.mode] ? <Waiting text={t("pipeline.state_running")} /> : (
+      <NotKept
+        rows={result.rows}
+        onAgain={() => void start({ mode: run.mode, scope: others.length ? "selection" : "until", targets: [...others, node.id] })}
+      />
+    );
+    if (result.kept === null) return again;
+    const shown = { project: props.project, workflow: props.workflow, run: run.run_id, node: node.id, again };
     if (tab === "preview") return <Rows key={`${run.mode} ${node.id}`} {...shown} name={describe(node).title} />;
     return <Figures key={run.mode} {...shown} view={tab} />;
   };
@@ -223,6 +234,20 @@ function Badges({ result, run }: { result: NodeRun; run: WorkflowRun }) {
 
 const Waiting = ({ text }: { text: string }) => <p role="status" className={styles.empty}>{text}…</p>;
 
+/** The node went well, but its rows left to make room for others. */
+function NotKept({ rows, onAgain }: { rows: number | null; onAgain: () => void }) {
+  const { t, i18n } = useTranslation();
+  return (
+    <div className={styles.empty}>
+      <p>{t("pipeline.notKept", { count: rows ?? 0, total: new Intl.NumberFormat(i18n.language).format(rows ?? 0) })}</p>
+      <button type="button" className={buttons.button} onClick={onAgain}>{t("pipeline.computeAgain")}</button>
+    </div>
+  );
+}
+
+/** They were there when the run ended, and are not any more. */
+const isNotKept = (error: unknown) => error instanceof ApiError && error.code === "workflow_not_kept";
+
 /** Why a node has no rows. */
 function Problem({ result }: { result: NodeRun }) {
   const { t } = useTranslation();
@@ -240,7 +265,9 @@ function reason(t: ReturnType<typeof useTranslation>["t"], result: NodeRun): str
     Parameters<typeof failureText>[1]);
 }
 
-function Rows({ project, workflow, run, node, name }: { project: string; workflow: string; run: string; node: string; name: string }) {
+function Rows({ project, workflow, run, node, name, again }: {
+  project: string; workflow: string; run: string; node: string; name: string; again: ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const [offset, setOffset] = useState(0);
   const query = useRunRows(project, workflow, run, node, offset, PAGE);
@@ -250,6 +277,7 @@ function Rows({ project, workflow, run, node, name }: { project: string; workflo
   useEffect(() => {
     if (query.data && offset > 0 && offset >= total) setOffset(0);
   }, [query.data, offset, total]);
+  if (isNotKept(query.error)) return again;
   if (query.isError) return <p role="alert" className={styles.problem}>{errorText(t, query.error)}</p>;
   if (!query.data) return <Waiting text={t("common.loading").replace(/…$/, "")} />;
   const { columns, rows } = query.data;
@@ -302,11 +330,12 @@ function Rows({ project, workflow, run, node, name }: { project: string; workflo
   );
 }
 
-function Figures({ project, workflow, run, node, view }: {
-  project: string; workflow: string; run: string; node: string; view: "schema" | "profile";
+function Figures({ project, workflow, run, node, view, again }: {
+  project: string; workflow: string; run: string; node: string; view: "schema" | "profile"; again: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const query = useRunProfile(project, workflow, run, node);
+  if (isNotKept(query.error)) return again;
   if (query.isError) return <p role="alert" className={styles.problem}>{errorText(t, query.error)}</p>;
   if (!query.data) return <Waiting text={t("common.loading").replace(/…$/, "")} />;
   const { data } = query;
@@ -332,7 +361,8 @@ function Logs({ run, document, describe, onSelect }: {
     return node ? describe(node).title : id;
   };
   const notes = (node: NodeRun) => [
-    ...(node.cached ? [t("pipeline.fromCache")] : []),
+    ...(node.cached ? [t(`pipeline.fromCache_${node.cached_in ?? "known"}`)] : []),
+    ...(node.kept === "disk" ? [t("pipeline.keptOnDisk")] : node.status === "success" && node.kept === null ? [t("pipeline.notKeptShort")] : []),
     ...node.conversions.map((item) => t(item.node ? "pipeline.converted" : "pipeline.convertedSource", {
       name: named(item.node), from: t(`engine.${item.from}`), to: t(`engine.${item.to}`), count: item.rows,
       total: number.format(item.rows),

@@ -345,6 +345,10 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
 - **Si un paso falla** (`error-policies.spec.ts`): detener todo, seguir con la otra rama y guardarla tras confirmarlo,
   usar otro nodo en su lugar, un archivo que desaparece y vuelve mientras el nodo espera, y el historial. En Vitest,
   `Failure.test.tsx`.
+- **Memoria y caché** (`memory-cache.spec.ts`): un workflow sin memoria para sus resultados, el que ya no se conserva y se
+  calcula de nuevo sin perder los demás, otro que está en disco al reabrir el proyecto, y en Ajustes, los límites
+  generales y vaciar la caché. En Vitest, `Resources.test.tsx` y `ResourceSettings.test.tsx`; en Python,
+  `test_workflow_cache.py`.
 - **El espacio de trabajo** (`layout.spec.ts`, 5 recorridos): el tamaño de la interfaz en una pantalla de 1280×720 y su
   ajuste, el ancho del panel (ratón y teclado), el menú de módulos y los avisos del borde derecho, que se abren sin
   mover la tabla.

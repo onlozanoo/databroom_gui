@@ -5,7 +5,7 @@ import type { CanvasAnnotation, CanvasGroup, WorkflowDocument } from "../../api/
 import forms from "../../ui/forms.module.css";
 import { groupBox, groupsOf, itemBoxes, newId, SIZE, type Box, type GraphEdit } from "./graphAdapter";
 import styles from "./PipelineBuilder.module.css";
-import { TextField } from "./TextField";
+import { TextField } from "../../ui/TextField";
 
 export const COLORS = ["gray", "blue", "green", "amber", "red", "violet"];
 

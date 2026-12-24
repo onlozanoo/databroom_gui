@@ -28,7 +28,10 @@ export interface NodeRun {
   sample: boolean;
   /** And something on the way looks at other rows, so it may differ from the complete result. */
   approximate: boolean;
+  /** It was not computed: nothing it depends on had changed. */
   cached: boolean;
+  /** Where its rows were taken from; null: nothing needed them. */
+  cached_in: "memory" | "disk" | null;
   engine: Engine | null;
   conversions: Conversion[];
   seconds: number;
@@ -41,6 +44,8 @@ export interface NodeRun {
   details?: Record<string, unknown> | null;
   /** What made it changed since. */
   stale: boolean;
+  /** Where its rows are now; null: they have to be computed again. */
+  kept: "result" | "memory" | "disk" | null;
 }
 
 export interface WorkflowRun {
@@ -159,7 +164,7 @@ export interface RunRecord {
   automatic: boolean;
   sources: Record<string, { files: { path: string; bytes: number | null; modified: string | null }[]; steps: number }>;
   artifacts: { node_id: string; name: string; path: string; written_at: string }[];
-  nodes: Omit<NodeRun, "columns" | "stale">[];
+  nodes: Omit<NodeRun, "columns" | "stale" | "kept">[];
 }
 
 // under the key of the runs: whatever makes those be asked again does the same with this

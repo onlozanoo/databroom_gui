@@ -499,8 +499,9 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
             return self.state()
 
     def _not_the_copy(self, folder: str, names: List[str]) -> List[str]:
-        """The recovery copy of a session is not a file of the project it becomes."""
-        return [recovery.FILE_NAME] if Path(folder) == self.folder / recovery.FOLDER else []
+        """The recovery copy of a session is not a file of the project it becomes, and the results kept for speed are
+        made again."""
+        return [recovery.FILE_NAME, "cache"] if Path(folder) == self.folder / recovery.FOLDER else []
 
     # -- datasets -----------------------------------------------------------------
     def _engine(self, dataset: Optional[Dict[str, Any]] = None) -> str:

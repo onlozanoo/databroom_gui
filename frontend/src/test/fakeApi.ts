@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 
 import type { TaskSummary } from "../api/client";
+import type { CacheUsage, Resources } from "../api/resources";
 import { ownRoutes, readSource, type FakeOwn } from "./fakeOwn";
 import { noWorkflows, workflowRoutes, type FakeWorkflows } from "./fakeWorkflows";
 import { OPERATIONS } from "./operations";
@@ -89,6 +90,9 @@ export interface FakeFile {
 
 interface FakeState {
   project: ProjectState | null;
+  /** The general limits of the workflows, and what the open project keeps. */
+  resources: Resources;
+  cacheUsage: CacheUsage;
   /** Preview per dataset id; a missing one answers like a moved source file. */
   previews: Record<string, DatasetPreview>;
   recent: RecentProject[];
@@ -184,6 +188,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     processing: null,
     own: { project: {}, library: {}, trusted: new Set(), runs: [], running: null },
     workflows: noWorkflows(),
+    resources: { memory_mb: 512, disk_mb: 2048, parallel: 2 },
+    cacheUsage: { memory_bytes: 0, disk: { results: 0, bytes: 0 } },
     ...initial,
   };
   const counts = (stacks: Record<string, Steps[]>) =>
@@ -803,6 +809,16 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         }
         case "GET /api/health":
           return json(HEALTH);
+        case "GET /api/settings/resources":
+          return json(state.resources);
+        case "PUT /api/settings/resources":
+          state.resources = body;
+          return json(state.resources);
+        case "GET /api/workflow-cache":
+          return json(state.cacheUsage);
+        case "DELETE /api/workflow-cache":
+          state.cacheUsage = { memory_bytes: 0, disk: { results: 0, bytes: 0 } };
+          return json(state.cacheUsage);
         case "GET /api/operations":
           return json(state.operations);
         case "GET /api/project":

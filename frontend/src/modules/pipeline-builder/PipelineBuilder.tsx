@@ -33,6 +33,7 @@ import { issueText, nodeText } from "./nodeText";
 import { nodeFamilies, ownItem, type PaletteItem } from "./families";
 import { Palette } from "./Palette";
 import { PublishDialog } from "./PublishDialog";
+import { ResourcesDialog } from "./Resources";
 import { ResultsPanel } from "./ResultsPanel";
 import { RunMenu } from "./RunMenu";
 import { QuickParameters, type NodeForm } from "./Parameters";
@@ -59,7 +60,7 @@ export function PipelineBuilder() {
   return <Builder key={project.data.path} project={project.data} />;
 }
 
-type DialogKind = "new" | "import" | "export" | "delete" | "engine" | "publish" | null;
+type DialogKind = "new" | "import" | "export" | "delete" | "engine" | "resources" | "publish" | null;
 
 function Builder({ project }: { project: ProjectState }) {
   const { t, i18n } = useTranslation();
@@ -440,6 +441,13 @@ function Builder({ project }: { project: ProjectState }) {
       onClose={() => setDialog(null)}
     />
   );
+  const resourcesDialog = dialog === "resources" && document && (
+    <ResourcesDialog
+      document={document}
+      onChange={(change) => edit((doc) => ({ ...doc, execution: change(doc.execution) }))}
+      onClose={() => setDialog(null)}
+    />
+  );
   const action = (kind: DialogKind, label: string, Icon: typeof FilePlus2, primary = false) => (
     <button type="button" className={primary ? buttons.primary : buttons.button} onClick={() => setDialog(kind)}>
       <Icon size={14} aria-hidden="true" />
@@ -502,6 +510,7 @@ function Builder({ project }: { project: ProjectState }) {
             onMode={setMode}
             policy={policyOf(document)}
             onPolicy={setPolicy}
+            onResources={() => setDialog("resources")}
           />
         )}
         {action("new", t("pipeline.new"), FilePlus2)}
@@ -617,6 +626,7 @@ function Builder({ project }: { project: ProjectState }) {
       )}
       {dialogs}
       {engineDialog}
+      {resourcesDialog}
       {dialog === "publish" && execution.runs.full && (
         <PublishDialog project={project.path} workflow={current.id} run={execution.runs.full} onClose={() => setDialog(null)} />
       )}

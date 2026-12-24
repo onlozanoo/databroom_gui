@@ -2,8 +2,11 @@
 
 A source node names a dataset of the project (by id or name) and gets its source file with its current history, or
 without it (``config.state: "original"``). Core runs the graph, outside the project's lock. The last full run and the
-last preview of each workflow are kept while the project is open. A node of a run is *stale* once what made its result
-changed (itself, something before it, a dataset or a file), and only current, complete results are written to files.
+last preview of each workflow are kept while the project is open: how each node went and the tables of its results.
+Those of the other nodes are there while the cache has them, in memory or in ``.databroom/cache/workflows/``, within
+the limits of :mod:`databroom_gui.services.resources` or the workflow's own. A node of a run is *stale* once what made
+its result changed (itself, something before it, a dataset or a file), and only current, complete results are written
+to files.
 
 :class:`WorkflowRunsMixin` is the part of ``ProjectSession`` that does it."""
 
@@ -14,10 +17,12 @@ from typing import Any, Dict, List, Optional, Sequence
 from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.manifest import now_iso
 from databroom_gui.projects.workflows import _error, revision
-from databroom_gui.services import core_adapter, function_runner
+from databroom_gui.projects.recovery import FOLDER
+from databroom_gui.services import core_adapter, function_runner, resources
 from databroom_gui.services.core_adapter import CoreOperationError
 
 
+CACHE = f"{FOLDER}/cache/workflows"  # results that took long: only for speed, and only of this computer
 INPUT_SAMPLE_ROWS = 1000  # enough to tell the columns that reach a node
 # What is not run without being asked for: a complete run of larger files, and a preview of larger ones of the types
 # that are read whole to give their first rows
@@ -27,6 +32,14 @@ AUTOMATIC_PREVIEW_BYTES = 50_000_000
 
 def _problem(code: str, message: str, node_id: Optional[str] = None) -> Dict[str, Optional[str]]:
     return {"code": code, "message": message, "node_id": node_id}
+
+
+def _run_error(exc: CoreOperationError) -> ProjectError:
+    """An error about the rows of a run: that they are not kept is no fault of who asks."""
+    error = _error(exc)
+    if exc.code == "workflow_not_kept":
+        error.status_code = 409
+    return error
 
 
 def _missing(exc: CoreOperationError, inputs: Dict[str, Any]) -> Optional[ProjectError]:
@@ -55,6 +68,32 @@ class WorkflowRunsMixin:
         self._runs = {}
         self._workflow_cache = None
         self._progress = {}
+
+    def _cache(self) -> Any:
+        """The results kept between the runs of this project."""
+        if self._workflow_cache is None:
+            self._workflow_cache = core_adapter.workflow_cache(str(self.folder / CACHE), resources.read(),
+                                                               resources.cache_key())
+        return self._workflow_cache
+
+    def apply_limits(self) -> None:
+        """The general limits changed."""
+        with self._lock:
+            if self.manifest is not None:
+                core_adapter.limit_cache(self._cache(), resources.read())
+
+    def workflow_cache_usage(self) -> Dict[str, Any]:
+        """``memory_bytes`` and ``disk`` (``results``, ``bytes``) of the results kept."""
+        with self._lock:
+            self._require()
+            return core_adapter.cache_usage(self._cache())
+
+    def empty_workflow_cache(self) -> Dict[str, Any]:
+        """Delete the results kept. What the last runs gave stays, and so do the snapshots."""
+        with self._lock:
+            self._require()
+            core_adapter.empty_cache(self._cache())
+            return core_adapter.cache_usage(self._cache())
 
     def _dataset_of(self, name: str) -> Optional[Dict[str, Any]]:
         datasets = self._require()["datasets"]
@@ -147,18 +186,22 @@ class WorkflowRunsMixin:
             if automatic:
                 self._check_automatic(inputs, mode)
             engines = self.workflow_engines(document)
-            if self._workflow_cache is None:
-                self._workflow_cache = core_adapter.workflow_cache()
-            cache, session, folder = self._workflow_cache, self._session_id, self.folder
+            cache, session, folder = self._cache(), self._session_id, self.folder
             project_engine = self._project_engine()
         progress: Dict[str, str] = {node_id: "queued" for node_id in planned}
         self._progress[(workflow_id, mode)] = progress
         started = now_iso()
+        # a failure stops the functions of the user that other branches are running, without giving the run up
+        asked = function_runner.current()
+        own = function_runner.Cancellation(asked)
         try:
-            result = core_adapter.run_workflow(
-                document, inputs=inputs, scope=scope, targets=list(targets), mode=mode, sample_rows=sample_rows,
-                default_engine=project_engine or engine, cache=cache, cancel=function_runner.cancelled,
-                base_dir=str(folder / "workflows"), progress=progress.__setitem__)
+            with function_runner.time_limit(None, own):
+                result = core_adapter.run_workflow(
+                    document, inputs=inputs, scope=scope, targets=list(targets), mode=mode, sample_rows=sample_rows,
+                    default_engine=project_engine or engine, cache=cache, default_limits=resources.read(),
+                    cancel=lambda: asked is not None and asked.given_up,
+                    interrupt=lambda: function_runner.functions.give_up(own),
+                    base_dir=str(folder / "workflows"), progress=progress.__setitem__)
         except CoreOperationError as exc:
             raise _missing(exc, inputs) or _error(exc) from exc
         finally:
@@ -201,9 +244,7 @@ class WorkflowRunsMixin:
                            key=lambda edge: (edge["to"]["port"], edge.get("order", 0), edge["id"]))
             if not edges:
                 return {"inputs": [], "problem": None, "engine": None}
-            if self._workflow_cache is None:
-                self._workflow_cache = core_adapter.workflow_cache()
-            cache, folder = self._workflow_cache, self.folder
+            cache, folder = self._cache(), self.folder
             default = self._project_engine() or engine
             chosen = self.workflow_engines(document).get(node_id)
         origins = list(dict.fromkeys(edge["from"]["node"] for edge in edges))
@@ -216,7 +257,8 @@ class WorkflowRunsMixin:
                 sources, _ = self._workflow_inputs(document, planned)
             result = core_adapter.run_workflow(
                 document, inputs=sources, scope="until", targets=origins, mode="preview",
-                sample_rows=INPUT_SAMPLE_ROWS, default_engine=default, cache=cache, base_dir=str(folder / "workflows"))
+                sample_rows=INPUT_SAMPLE_ROWS, default_engine=default, cache=cache,
+                default_limits=resources.read(), base_dir=str(folder / "workflows"))
         except CoreOperationError as exc:
             gone = _missing(exc, sources)
             problem = _problem(gone.code if gone else exc.code, gone.message if gone else exc.message,
@@ -295,6 +337,7 @@ class WorkflowRunsMixin:
         old = set(self._stale_nodes(workflow_id, run))
         for node in data["nodes"]:
             node["stale"] = node["node_id"] in old
+            node["kept"] = core_adapter.run_kept(run["result"], node["node_id"])
         data.update({"revision": run["revision"], "started_at": run["started_at"], "stale": bool(old), **run["asked"]})
         return data
 
@@ -319,7 +362,7 @@ class WorkflowRunsMixin:
         try:
             return core_adapter.run_rows(result, node_id, offset, limit)
         except CoreOperationError as exc:
-            raise _error(exc) from exc
+            raise _run_error(exc) from exc
 
     def workflow_run_profile(self, workflow_id: str, run_id: str, node_id: str, top: int) -> Dict[str, Any]:
         """Schema and statistics of what a node gave. Outside the lock: it can take seconds."""
@@ -328,7 +371,7 @@ class WorkflowRunsMixin:
         try:
             return core_adapter.run_profile(result, node_id, top)
         except CoreOperationError as exc:
-            raise _error(exc) from exc
+            raise _run_error(exc) from exc
 
     def publish_workflow_run(self, workflow_id: str, run_id: str, targets: Dict[str, Dict[str, str]],
                              overwrite: bool = False, allow_partial: bool = False) -> Dict[str, Any]:

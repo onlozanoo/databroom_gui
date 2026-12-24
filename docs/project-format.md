@@ -15,7 +15,7 @@ same thing, and the tests check every project against it.
 ├── operations/                 # the project's own operations: functions (.py) and macros (.json)
 ├── workflows/                  # Databroom Core workflows (databroom-workflow), since GUI 1.0.2
 └── .databroom/                 # working files, never needed to open the project:
-    ├── cache/                  #   regenerable
+    ├── cache/                  #   regenerable: results of workflows as Parquet, copies of your data (since GUI 1.0.2)
     ├── recovery.json           #   unsaved changes of a session that did not close
     ├── project.broom.json.bak  #   the manifest as it was before the last save
     ├── workflows/              #   the workflow files the last save replaced or removed (.bak)

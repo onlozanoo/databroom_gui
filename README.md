@@ -368,6 +368,9 @@ The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files,
 5. When a step fails everything stops, unless you say otherwise: go on with the other branches (menu beside **Run**), try
    again, or use another result in its place (panel of the node).
 6. Notes, comments and groups document the graph; none of them change what is computed.
+7. Branches run two at a time, and what takes long is kept in the project's folder for the next time you open it. The
+   memory and disk it may use, and how many steps run at once, are in **Settings** and, for one workflow, in the menu beside
+   **Run**.
 
 **Export…** writes the workflow as a file that
 [runs from the command line](https://github.com/onlozanoo/databroom_core/blob/main/docs/workflows.md) without the app:
@@ -446,12 +449,12 @@ It also works the other way: a pipeline saved by the CLI or the Python API opens
 
 ## ⚙️ Configuration
 
-Language, theme, the engine selected when importing and the time limit of scripts, your own operations and pickle files are in **Settings**. These environment variables are optional:
+Language, theme, the engine selected when importing, the time limit of scripts, your own operations and pickle files, and the memory and disk of the workflows are in **Settings**. These environment variables are optional:
 
 | Variable | Purpose | Default |
 |---|---|---|
 | `DATABROOM_GUI_PROJECTS_DIR` | Folder suggested for new projects | `Documents/Databroom` |
-| `DATABROOM_GUI_CONFIG_DIR` | Recent projects, your library of operations, and the scripts and code you trust | The user's configuration folder |
+| `DATABROOM_GUI_CONFIG_DIR` | Recent projects, your library of operations, the scripts and code you trust, and the limits of the workflows | The user's configuration folder |
 | `DATABROOM_GUI_STATE_MEMORY_MB` | Memory for the earlier states of the active dataset (`0` keeps none) | `512` |
 | `DATABROOM_RSCRIPT` | Path to `Rscript`, if it is not found | Detected |
 
@@ -460,6 +463,9 @@ Language, theme, the engine selected when importing and the time limit of script
 ## 🔒 Privacy and security
 
 - Everything runs on your computer: the server listens on `127.0.0.1` only, and there is no telemetry.
+- What a workflow takes long to compute is kept as files in the project's folder (`.databroom/cache/`). They are copies of
+  your data, also when that folder is synchronized or shared. Set the disk to 0 in **Settings** to write none, which also
+  deletes those of the open project.
 - Other web pages cannot drive the app: it checks the host of each request and requires its own header on every write.
 - A script runs only after you confirm that you trust it. So does an operation written in Python that did not come from
   the app's editor on your computer: the app shows its code and asks. That trust is stored on your computer, for that

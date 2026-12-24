@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from databroom_gui import __version__
 from databroom_gui.api.routes import (code, custom, datasets, fs, health, operations, pipelines, projects, runs,
-                                      snapshots, tasks, workflows)
+                                      settings, snapshots, tasks, workflows)
 from databroom_gui.api.security import LOOPBACK_HOSTS, FunctionLimitMiddleware, LocalOnlyMiddleware
 from databroom_gui.projects import pickles, recovery
 from databroom_gui.projects.errors import ProjectError
@@ -55,7 +55,7 @@ def create_app(static_dir: Optional[Path] = None, allowed_hosts: Iterable[str] =
     app.add_middleware(FunctionLimitMiddleware)
     app.add_middleware(LocalOnlyMiddleware, allowed_hosts=allowed_hosts)
     for module in (health, operations, projects, datasets, pipelines, snapshots, code, runs, custom, fs, tasks,
-                   workflows):
+                   workflows, settings):
         app.include_router(module.router, prefix="/api")
 
     @app.exception_handler(ProjectError)

@@ -7,6 +7,7 @@ import { SCALES, useScale } from "../theme/scale";
 import { useTheme, type ThemePreference } from "../theme/theme";
 import { ENGINES, useWorkspaceDialogs } from "../workspace/store";
 import styles from "./PreferencesControls.module.css";
+import { ResourceSettings } from "./ResourceSettings";
 import { useScaleText } from "./scaleText";
 
 const THEMES: { value: ThemePreference; key: string }[] = [
@@ -15,7 +16,8 @@ const THEMES: { value: ThemePreference; key: string }[] = [
   { value: "system", key: "settings.themeSystem" },
 ];
 
-/** Theme, size, language, the engine offered when importing and the time limit of runs as radio groups (Home > Settings). */
+/** Theme, size, language, the engine offered when importing, the time limit of runs and what the workflows may use (Home >
+ * Settings). */
 export function PreferencesControls() {
   const { t, i18n } = useTranslation();
   const preference = useTheme((state) => state.preference);
@@ -102,6 +104,7 @@ export function PreferencesControls() {
           </label>
         ))}
       </fieldset>
+      <ResourceSettings />
     </div>
   );
 }

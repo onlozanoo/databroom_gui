@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { ErrorRule, WorkflowNode } from "../../api/workflows";
 import forms from "../../ui/forms.module.css";
 import styles from "./PipelineBuilder.module.css";
-import { TextField } from "./TextField";
+import { TextField } from "../../ui/TextField";
 
 const MAX_RETRIES = 10;
 const MAX_WAIT_SECONDS = 300;

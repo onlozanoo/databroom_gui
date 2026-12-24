@@ -16,9 +16,11 @@ interface RunMenuProps {
   onMode: (mode: ExecutionMode) => void;
   policy: ErrorPolicy;
   onPolicy: (policy: ErrorPolicy) => void;
+  /** Open what it may use of this computer. */
+  onResources: () => void;
 }
 
-export function RunMenu({ execution, selected, name, onMode, policy, onPolicy }: RunMenuProps) {
+export function RunMenu({ execution, selected, name, onMode, policy, onPolicy, onResources }: RunMenuProps) {
   const { t } = useTranslation();
   const { start, cancel, running, mode, runnable } = execution;
   const one = selected.length === 1;
@@ -74,6 +76,8 @@ export function RunMenu({ execution, selected, name, onMode, policy, onPolicy }:
               () => void start({ mode: "preview", scope: one ? "until" : "selection", targets: selected }), can)}
             {choice("mode", EXECUTION_MODES, mode, (value) => onMode(value as ExecutionMode))}
             {choice("policy", ERROR_POLICIES, policy, (value) => onPolicy(value as ErrorPolicy))}
+            <DropdownMenu.Separator className={menu.separator} />
+            {item(t("pipeline.resourcesItem"), onResources)}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
