@@ -82,13 +82,14 @@ describe("validations", () => {
 });
 
 describe("the user's own operations", () => {
-  it("put a copy of the function in the node, with its fields", async () => {
+  it("put the function in the node, at the version it has, with its fields", async () => {
     const { api, user } = await open();
     api.own.trusted.add(digest(CODE));
     await insert(user, "My operations", "Apply a discount");
     await waitFor(() => expect(nodes(api)).toHaveLength(1));
     expect(nodes(api)[0]).toMatchObject({
       kind: "custom", label: "Apply a discount",
+      component: { id: "op_discount", mode: "pinned", digest: "discount-1", name: "Apply a discount" },
       config: { operation: "custom_function", kwargs: { name: "discount", source: CODE, params: {} } },
     });
     const field = await within(panel()).findByRole("spinbutton", { name: /percent/ }).catch(
@@ -99,7 +100,7 @@ describe("the user's own operations", () => {
     expect(within(panel()).queryByRole("button", { name: /Review code/ })).not.toBeInTheDocument();
   });
 
-  it("put a copy of the macro in the node", async () => {
+  it("put the macro in the node", async () => {
     const { api, user } = await open();
     await insert(user, "My operations", "Tidy up");
     await waitFor(() => expect(nodes(api)).toHaveLength(1));
@@ -125,13 +126,14 @@ describe("the user's own operations", () => {
 describe("subpipelines", () => {
   const pipeline = { version: 2, steps: [{ function: "drop_columns", kwargs: { columns: ["amount"] }, comment: "not needed" }],
     datasets: { rates: { path: "snapshots/x.parquet", sha256: "x" } } };
+  const component = { id: "pl_1", mode: "pinned" as const, digest: "aaa", name: "Monthly cleaning" };
 
-  it("copy a saved pipeline, and show its steps and the data it carries", async () => {
+  it("have a saved pipeline at the version it has, and show its steps and the data it carries", async () => {
     const { api, user } = await open();
-    api.workflows.subpipelines["pipeline:pl_1"] = { label: "Monthly cleaning", pipeline, warnings: [] };
+    api.workflows.subpipelines["pipeline:pl_1"] = { label: "Monthly cleaning", pipeline, component, warnings: [] };
     await insert(user, "Subpipelines", "Monthly cleaning");
     await waitFor(() => expect(nodes(api)).toHaveLength(1));
-    expect(nodes(api)[0]).toMatchObject({ kind: "subpipeline", label: "Monthly cleaning", config: { pipeline } });
+    expect(nodes(api)[0]).toMatchObject({ kind: "subpipeline", label: "Monthly cleaning", config: { pipeline }, component });
     expect(within(panel()).getAllByRole("listitem")[0]).toHaveTextContent(/Drop columns.*not needed.*columns.*\["amount"\]/i);
     expect(panel()).toHaveTextContent("It carries a copy of this data: rates.");
   });
@@ -142,6 +144,8 @@ describe("subpipelines", () => {
     await insert(user, "Subpipelines", "Steps of ventas");
     expect(await screen.findByRole("alert")).toHaveTextContent("1 step edits cells by position");
     expect(nodes(api)).toHaveLength(1);
+    expect(nodes(api)[0]).not.toHaveProperty("component"); // a history has no versions
+    expect(within(panel()).getByRole("group", { name: "Version" })).toHaveTextContent("A copy of its own");
   });
 
   it("say why one could not be made", async () => {

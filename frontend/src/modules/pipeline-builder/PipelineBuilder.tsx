@@ -1,21 +1,20 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Cpu, FilePlus2, FolderInput, FolderOutput, Redo2, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 
 import { ApiError } from "../../api/client";
 import { useOwnOperations, useReadFunction, useReadMacro } from "../../api/custom";
-import { useProject } from "../../api/projects";
+import { customKey, projectKey, useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import type { ProjectState } from "../../api/types";
 import {
-  checkWorkflow, collapseNodes, readSubpipeline, sourceOfSnapshot, takeNodeSnapshot, useNodeInputs, useSnapshotStates,
-  useWorkflowCatalog, workflowKey, type NodeSnapshot, type SnapshotState, type Workflow, type WorkflowDocument,
-  type WorkflowNode,
+  changeComponent, checkWorkflow, collapseNodes, readOwnOperation, readSubpipeline, sourceOfSnapshot, takeNodeSnapshot,
+  useNodeInputs, useSnapshotStates, useWorkflowCatalog, workflowKey, type FollowMode, type NodeComponent, type NodeSnapshot,
+  type SnapshotState, type Workflow, type WorkflowDocument, type WorkflowNode,
 } from "../../api/workflows";
 import { errorText } from "../../i18n/errors";
-import { definitionOf } from "../../operations/own";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import type { WorkflowPlace } from "../../workspace/links";
@@ -29,8 +28,7 @@ import { EngineDialog, useEngineLevels } from "./Engines";
 import { policyOf, useExecution, type ErrorPolicy, type ExecutionMode } from "./execution";
 import { NodePanel } from "./NodePanel";
 import {
-  applyChange, carriedBy, carriedOperation, customConfig, nodeOperation, parametersOf, quickParams, withParameters,
-  type ConfigChange,
+  applyChange, carriedBy, carriedOperation, nodeOperation, parametersOf, quickParams, withParameters, type ConfigChange,
 } from "./nodeForm";
 import { issueText, nodeErrorText, nodeText } from "./nodeText";
 import { nodeFamilies, ownItem, type PaletteItem } from "./families";
@@ -64,6 +62,11 @@ export function PipelineBuilder() {
   return <Builder key={project.data.path} project={project.data} />;
 }
 
+/** Put a new node where it was asked for. */
+type Place = (
+  config: Record<string, unknown>, label?: string, made?: { snapshot?: NodeSnapshot; component?: NodeComponent },
+) => void;
+
 type DialogKind = "new" | "import" | "export" | "delete" | "engine" | "resources" | "publish" | null;
 
 function Builder({ project }: { project: ProjectState }) {
@@ -77,6 +80,7 @@ function Builder({ project }: { project: ProjectState }) {
       const link = project.manifest.sources[dataset.source ?? ""]?.published;
       return [dataset.id, dataset.name, dataset.engine, link?.workflow, link?.node, link?.published_at];
     }),
+    project.manifest.pipelines, project.manifest.operations,
   ]));
   const catalog = useWorkflowCatalog();
   const operations = useOperations(i18n.resolvedLanguage ?? "en");
@@ -87,7 +91,9 @@ function Builder({ project }: { project: ProjectState }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [listing, setListing] = useState(false);
 
-  const { datasets } = project.manifest;
+  const { datasets, pipelines, operations: ownFiles } = project.manifest;
+  /** What the results of a workflow come from, besides itself. */
+  const origins = useMemo(() => [datasets, pipelines, ownFiles], [datasets, pipelines, ownFiles]);
   const { document, graph, edit, read } = editor;
   const engine = useEngineLevels(document, (project.manifest.settings as { engine?: unknown } | undefined)?.engine);
   const untrusted = graph?.untrusted;
@@ -163,21 +169,26 @@ function Builder({ project }: { project: ProjectState }) {
       return chosen(id);
     }
     const at = position ?? spot();
-    const place = (config: Record<string, unknown>, label?: string, snapshot?: NodeSnapshot) => {
+    const place: Place = (config, label, { snapshot, component } = {}) => {
       const id = newId("n");
       const kind = item.kind === "snapshot" ? "source" : item.kind;
-      edit((doc) => applyGraphEdit(doc, { type: "addNode", id, kind, config, label, snapshot, position: at }));
+      edit((doc) => applyGraphEdit(doc, { type: "addNode", id, kind, config, label, snapshot, component, position: at }));
       chosen(id);
     };
     if (item.kind === "source") return place({ source: item.name });
     if (item.kind === "snapshot") {
-      return void inThisWorkflow(() => sourceOfSnapshot(item.name), ({ source, snapshot }) => place({ source }, undefined, snapshot));
+      return void inThisWorkflow(() => sourceOfSnapshot(item.name), ({ source, snapshot }) => place({ source }, undefined, { snapshot }));
     }
     if (item.kind === "output") return place({ name: outputName(base.definition.nodes) });
     if (item.kind === "custom") {
       const found = ownItem(own, item.name);
-      const definition = found && definitionOf(found);
-      return definition ? place(customConfig(definition), definition.title) : undefined;
+      return found && void inThisWorkflow(() => readOwnOperation(found), ({ label, config, component, state }) => {
+        if (state) { // it was only in the library
+          client.setQueryData(projectKey, state);
+          void client.invalidateQueries({ queryKey: customKey });
+        }
+        place(config, label, { component: component ?? undefined });
+      });
     }
     if (item.kind === "subpipeline") return void copyPipeline(item.name, place);
     place({ operation: item.name, kwargs: {} });
@@ -200,15 +211,15 @@ function Builder({ project }: { project: ProjectState }) {
     }
   };
 
-  /** A subpipeline has its own copy of the steps, made by the server with the data they need. */
-  const copyPipeline = async (name: string, place: (config: Record<string, unknown>, label?: string) => void) => {
+  /** A subpipeline has the steps inside, with the data they need, which the server copies. */
+  const copyPipeline = async (name: string, place: Place) => {
     const workflow = shown.current;
     const [from, ...rest] = name.split(":");
     const id = rest.join(":");
     try {
-      const { label, pipeline, warnings } = await readSubpipeline(from === "pipeline" ? { pipeline: id } : { dataset: id });
+      const { label, pipeline, component, warnings } = await readSubpipeline(from === "pipeline" ? { pipeline: id } : { dataset: id });
       if (shown.current !== workflow) return;
-      place({ pipeline }, label);
+      place({ pipeline }, label, { component: component ?? undefined });
       if (warnings.length) {
         setNotice(warnings.map(({ code, count }) => t(`pipeline.fixedRows_${code}`, { count })).join(" "));
       }
@@ -216,6 +227,19 @@ function Builder({ project }: { project: ProjectState }) {
       if (shown.current === workflow) setNotice(errorText(t, error));
     }
   };
+
+  /** Put a node at another version of what it was made from, or make it follow it another way. */
+  const follow = (node: string, mode: FollowMode, digest?: string) => inThisWorkflow(async () => {
+    await configuring.current; // what was being typed
+    for (;;) {
+      const base = read();
+      if (!base) return null;
+      const made = await changeComponent(base, node, mode, digest);
+      if (read() === base) return made; // else it changed meanwhile: from what it is now
+    }
+  }, ({ config, component }) => edit((doc) => applyGraphEdit(doc, {
+    type: "component", node, config, component: component ?? undefined,
+  })));
 
   /** The selected steps, or those of the selected groups, as one node; the frame left with only that node goes. */
   const collapse = async () => {
@@ -350,11 +374,11 @@ function Builder({ project }: { project: ProjectState }) {
     return editor.settle();
   }, [editor.settle]);
   const execution = useExecution({
-    project: project.path, id: current?.id ?? null, document, graph, revision: editor.saved?.revision ?? null, datasets,
+    project: project.path, id: current?.id ?? null, document, graph, revision: editor.saved?.revision ?? null, origins,
     unsent: editor.unsent, settle, engine: engine.general, selected: selected?.id ?? null,
   });
   const frozen = Boolean(editor.saved?.document.definition.nodes.some(isFrozen));
-  const snapshots = useSnapshotStates(project.path, current?.id ?? "", editor.saved?.revision ?? "", datasets, frozen) ?? NO_STATES;
+  const snapshots = useSnapshotStates(project.path, current?.id ?? "", editor.saved?.revision ?? "", origins, frozen) ?? NO_STATES;
   /** The node whose table is being kept. */
   const [freezing, setFreezing] = useState<string | null>(null);
   const freeze = async (node: string) => {
@@ -650,6 +674,7 @@ function Builder({ project }: { project: ProjectState }) {
                 state: selected && snapshots[selected.id], can: Boolean(selected && execution.runnable.has(selected.id)),
                 busy: freezing !== null, onTake: () => void (selected && freeze(selected.id)),
               }}
+              onFollow={follow}
               describe={describe}
               onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
               onConnect={(connection, replaces) => void connect(connection, replaces)}

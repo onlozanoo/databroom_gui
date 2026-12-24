@@ -185,8 +185,9 @@ interface ExecutionProps {
   graph: WorkflowGraph | null;
   /** The revision the project holds, and whether something on screen is not in it yet. */
   revision: string | null;
-  /** The datasets of the project: what they give changes with their steps. */
-  datasets: unknown;
+  /** What the results come from, besides the workflow: the datasets, whose steps change what they give, and the pipelines
+   *  and operations of the project. */
+  origins: unknown;
   unsent: boolean;
   /** Resolves to the revision with all that is on screen, or null when it could not be sent. */
   settle: () => Promise<string | null>;
@@ -195,7 +196,7 @@ interface ExecutionProps {
   selected: string | null;
 }
 
-export function useExecution({ project, id, document, graph, revision, datasets, unsent, settle, engine, selected }: ExecutionProps) {
+export function useExecution({ project, id, document, graph, revision, origins, unsent, settle, engine, selected }: ExecutionProps) {
   const client = useQueryClient();
   const query = useWorkflowRuns(project, id);
   const { sampleRows, collapsed } = useResults();
@@ -210,12 +211,12 @@ export function useExecution({ project, id, document, graph, revision, datasets,
     [query.data],
   );
   // a change can make old some of the results
-  const asked = useRef({ revision, datasets });
+  const asked = useRef({ revision, origins });
   useEffect(() => {
-    if (asked.current.revision === revision && asked.current.datasets === datasets) return;
-    asked.current = { revision, datasets };
+    if (asked.current.revision === revision && asked.current.origins === origins) return;
+    asked.current = { revision, origins };
     if (id !== null) void client.invalidateQueries({ queryKey: runsKey(project, id) });
-  }, [client, datasets, id, project, revision]);
+  }, [client, id, origins, project, revision]);
   const running = Boolean(under.full || under.preview);
   const progress = useRunProgress(project, id, running);
   const runnable = useMemo(

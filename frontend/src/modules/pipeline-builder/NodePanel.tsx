@@ -11,6 +11,7 @@ import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import { Breakable } from "./Breakable";
 import type { CanvasConnection, Selection } from "./Canvas";
+import { NodeComponentField, type Follow } from "./Components";
 import { NodeEngineField } from "./Engines";
 import { FailureSettings } from "./Failure";
 import { NodeCacheField } from "./Resources";
@@ -44,6 +45,7 @@ interface NodePanelProps {
   workflow: string;
   /** Freezing the selected node. */
   freezing: Freezing;
+  onFollow: Follow;
   describe: (node: WorkflowNode) => NodeText;
   onEdit: (edit: GraphEdit) => void;
   /** ``replaces``: the connection the new one takes the place of. */
@@ -143,7 +145,8 @@ export function NodePanel(props: NodePanelProps) {
 }
 
 function Node({
-  node, titleOf, form, engines, reaching, document, graph, catalog, operations, datasets, workflow, freezing, describe, onEdit, onConnect,
+  node, titleOf, form, engines, reaching, document, graph, catalog, operations, datasets, workflow, freezing, onFollow, describe, onEdit,
+  onConnect,
 }: NodePanelProps & { node: WorkflowNode; titleOf: (id: string) => string }) {
   const { t } = useTranslation();
   const text = describe(node);
@@ -197,6 +200,17 @@ function Node({
           label={t("pipeline.label")}
           value={String(node.label ?? "")}
           onCommit={(label) => onEdit({ type: "rename", node: node.id, label })}
+        />
+      )}
+      {(node.kind === "subpipeline" || node.kind === "custom") && (
+        <NodeComponentField
+          key={`component ${node.id}`}
+          node={node}
+          state={graph.components?.[node.id]}
+          document={document}
+          operations={operations}
+          describe={describe}
+          onFollow={onFollow}
         />
       )}
       {node.kind === "source" && (

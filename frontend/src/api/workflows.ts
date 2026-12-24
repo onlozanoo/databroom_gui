@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { getJson, runTask, sendJson } from "./client";
 import { useProjectMutation, workflowsKey } from "./projects";
 import type { UntrustedFunction } from "./review";
-import type { Engine, EngineChoice, ProjectState } from "./types";
+import type { Engine, EngineChoice, OwnOperation, ProjectState } from "./types";
 
 /** A Core ``databroom-workflow`` document. Keys this version does not know are kept as they are. */
 export interface WorkflowDocument {
@@ -59,7 +59,29 @@ export interface WorkflowNode {
   cache?: string;
   /** It gives this table, kept in a file, instead of computing one: it depends on nothing before it. */
   snapshot?: NodeSnapshot;
+  /** What it was made from, and at which version. Without it, what it runs is a copy of its own. */
+  component?: NodeComponent;
   [key: string]: unknown;
+}
+
+/** A saved pipeline, a function or a macro of the project a node was made from. */
+export interface NodeComponent {
+  id: string;
+  /** ``pinned``: it stays at the version ``digest``; ``live``: it runs the latest one, and ``digest`` is the last one that
+   *  was reviewed. The ``config`` of a live node says what it runs now; the server does not keep it. */
+  mode: "pinned" | "live";
+  digest?: string;
+  name?: string;
+}
+
+/** How what a node was made from stands. */
+export interface ComponentState {
+  name: string | null;
+  /** ``changed``: the latest version is not the one of the node or, of a live one, not the last one reviewed. */
+  status: "current" | "changed" | "missing" | "unreadable";
+  /** Of the latest version. */
+  digest: string | null;
+  saved_at: string | null;
 }
 
 export interface NodeSnapshot {
@@ -128,6 +150,8 @@ export interface WorkflowGraph {
   ports: Record<string, NodePorts>;
   /** The users' code the nodes carry that this computer has not confirmed: it does not run. */
   untrusted: (UntrustedFunction & { node_id: string })[];
+  /** Of each node made from something of the project. */
+  components?: Record<string, ComponentState>;
 }
 
 export interface Workflow {
@@ -249,16 +273,88 @@ export const checkWorkflow = (document: WorkflowDocument) =>
 export const collapseNodes = (document: WorkflowDocument, nodes: string[], label?: string) =>
   sendJson<{ document: WorkflowDocument; node_id: string }>("POST", "/workflows/collapse", { document, nodes, label });
 
-/** What a subpipeline made from a saved pipeline or the steps of a dataset is configured with: a copy. */
+/** What a subpipeline made from a saved pipeline, or from a copy of the steps of a dataset, is configured with. */
 export interface SubpipelineSource {
   label: string;
   pipeline: Record<string, unknown>;
+  /** The saved pipeline, at the version it has. */
+  component?: NodeComponent | null;
   /** Steps that only make sense on the same rows: ``edit_cells``, ``remove_rows``. */
   warnings: { code: string; count: number }[];
 }
 
 export const readSubpipeline = (source: { pipeline: string } | { dataset: string }) =>
   sendJson<SubpipelineSource>("POST", "/workflows/subpipelines", source);
+
+/** What a node that runs a function or a macro of the user has. One of the library is copied to the project, whose
+ *  ``state`` is given. */
+export const readOwnOperation = ({ name, type, scope }: Pick<OwnOperation, "name" | "type" | "scope">) =>
+  sendJson<{ label: string; config: Record<string, unknown>; component: NodeComponent | null; state: ProjectState | null }>(
+    "POST", "/workflows/operations", { name, type, scope },
+  );
+
+/** How a node follows what it was made from; ``embedded``: it does not, it has a copy of its own. */
+export type FollowMode = NodeComponent["mode"] | "embedded";
+
+/** A step of a pipeline or a macro. */
+export interface CarriedStep {
+  function: string;
+  kwargs?: Record<string, unknown>;
+  comment?: string;
+}
+
+export interface StepChange {
+  change: "added" | "removed" | "changed";
+  before: CarriedStep | null;
+  after: CarriedStep | null;
+  /** Its position in each version, from 0. */
+  before_at: number | null;
+  after_at: number | null;
+}
+
+type NamesChange = Record<"added" | "removed" | "changed", string[]>;
+
+/** What a node would have at another version of what it was made from. */
+export interface ComponentChange {
+  config: Record<string, unknown>;
+  component: NodeComponent | null;
+  /** Null: the version it is compared with is not kept. */
+  changes: {
+    same: boolean;
+    steps: StepChange[];
+    /** The data it carries, and the fields it asks for, by name. */
+    datasets: NamesChange;
+    fields: NamesChange;
+    /** The datasets it asks to be connected. */
+    inputs: Pick<NamesChange, "added" | "removed">;
+    /** The lines of both versions of a function, each after " ", "-" or "+". */
+    code: string[] | null;
+  } | null;
+  /** The fields that had a value and are no longer there. */
+  dropped: string[];
+  /** The problems the node would have; its connections stay. */
+  issues: GraphIssue[];
+  digest: string;
+  saved_at: string | null;
+}
+
+/** ``digest``: the version; without it, the latest one or, for a copy, the one the node has. Nothing is changed. */
+export const changeComponent = (document: WorkflowDocument, node: string, mode: FollowMode, digest?: string) =>
+  sendJson<ComponentChange>("POST", "/workflows/component", { document, node, mode, digest: digest ?? null });
+
+/** The versions there are of what a node was made from, the latest first. */
+export function useComponentVersions(id: string) {
+  return useQuery({
+    queryKey: [...workflowsKey, "component", id],
+    queryFn: () => getJson<{
+      id: string; name: string | null; type: "pipeline" | "function" | "macro" | null;
+      versions: { digest: string; saved_at: string | null; current: boolean }[];
+    }>(`/workflows/components/${encodeURIComponent(id)}`),
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  });
+}
 
 export const putWorkflow = (id: string, document: WorkflowDocument, revision: string) =>
   sendJson<WithWorkflow>("PUT", `/workflows/${encodeURIComponent(id)}`, { document, revision });
@@ -275,8 +371,9 @@ export const useRemoveWorkflow = () =>
   useProjectMutation((v: { id: string }) =>
     sendJson<ProjectState>("DELETE", `/workflows/${encodeURIComponent(v.id)}`),
   );
+/** ``pinned``: the names of what the workflow followed, which stays in the file at the version it has now. */
 export const exportWorkflow = (v: { id: string; folder: string; name: string; overwrite: boolean }) =>
-  sendJson<{ written: string }>("POST", `/workflows/${encodeURIComponent(v.id)}/export`, {
+  sendJson<{ written: string; pinned?: string[] }>("POST", `/workflows/${encodeURIComponent(v.id)}/export`, {
     folder: v.folder,
     name: v.name,
     overwrite: v.overwrite,

@@ -19,7 +19,8 @@ import type { SnapshotState, WorkflowCatalog, WorkflowDocument, WorkflowGraph, W
 import buttons from "../../ui/buttons.module.css";
 import styles from "./Canvas.module.css";
 import {
-  Actions, GroupView, NoteView, Quick, Snapshots, States, StepView, type AnyNode, type NodeActions, type QuickFields,
+  Actions, componentMark, GroupView, NoteView, Quick, Snapshots, States, StepView, type AnyNode, type NodeActions,
+  type QuickFields,
 } from "./CanvasNodes";
 import { CanvasMenu, insertsAt } from "./CanvasMenu";
 import type { NodeInfo } from "./execution";
@@ -107,8 +108,10 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
       const problems = node.data.issues.length > 0 || Boolean(text.warning);
       let label = problems ? t("pipeline.nodeWithProblems", { name: text.title }) : text.title;
       if (isFrozen(node.data.node)) label = t("pipeline.nodeWithSnapshot", { name: label });
+      const mark = componentMark(node.data.node, graph.components?.[node.id]);
+      if (mark) label = t("pipeline.nodeWithMark", { name: label, mark: t(`pipeline.componentMark_${mark}`) });
       if (node.data.comment) label = t("pipeline.nodeWithComment", { name: label });
-      return { ...node, ariaLabel: label, data: { ...node.data, text } };
+      return { ...node, ariaLabel: label, data: { ...node.data, text, mark } };
     });
     return { nodes: described, edges, viewport };
   }, [document, graph, catalog, describe, t]);

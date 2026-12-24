@@ -39,6 +39,11 @@ export function RunHistory({ project, workflow, document, describe }: {
     ...run.nodes.filter((node) => node.status === "success" && !node.fallback && node.failures.length > 0)
       .map((node) => t("pipeline.nodeRetried", { name: named(node.node_id), count: node.failures.length })),
   ];
+  /** The version each step made from something of the project used. */
+  const versions = (run: RunRecord) => run.nodes.flatMap(({ node_id, component }) => (component
+    ? [t(`pipeline.ranVersion_${component.mode}`, {
+      name: named(node_id), component: component.name ?? component.id, version: component.digest.slice(0, 8),
+    })] : []));
   const read = (run: RunRecord) => [...new Map(Object.values(run.sources).flatMap((source) => source.files)
     .map((file) => [file.path, file])).values()];
 
@@ -88,7 +93,7 @@ export function RunHistory({ project, workflow, document, describe }: {
                     </div>
                   ))}
                 </td>
-                <td>{details(run).map((line, index) => <div key={index}>{line}</div>)}</td>
+                <td>{[...details(run), ...versions(run)].map((line, index) => <div key={index}>{line}</div>)}</td>
               </tr>
             ))}
           </tbody>

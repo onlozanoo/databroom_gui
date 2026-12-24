@@ -1,10 +1,10 @@
 /** What the canvas draws for each thing of a workflow: a step, a group and a note. */
 import { Handle, NodeResizer, Position, type NodeProps, type ResizeParams } from "@xyflow/react";
-import { Camera, ChevronDown, ChevronRight, MessageSquare, TriangleAlert } from "lucide-react";
+import { Camera, ChevronDown, ChevronRight, MessageSquare, Pin, Radio, TriangleAlert } from "lucide-react";
 import { createContext, useCallback, useContext, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { SnapshotState } from "../../api/workflows";
+import type { ComponentState, SnapshotState, WorkflowNode } from "../../api/workflows";
 import { Markdown } from "../../ui/Markdown";
 import { Breakable } from "./Breakable";
 import styles from "./Canvas.module.css";
@@ -15,7 +15,7 @@ import {
 import { NodeStatus } from "./NodeStatus";
 import { portText, type NodeText } from "./nodeText";
 
-export type StepNode = StepFlowNode & { data: StepFlowNode["data"] & { text: NodeText } };
+export type StepNode = StepFlowNode & { data: StepFlowNode["data"] & { text: NodeText; mark?: ComponentMark | null } };
 export type AnyNode = StepNode | GroupFlowNode | NoteFlowNode;
 
 export interface NodeActions {
@@ -44,6 +44,28 @@ export const Snapshots = createContext<Record<string, SnapshotState>>({});
 export const snapshotMark = (state: SnapshotState | undefined) =>
   (state?.missing ? "missing" : state?.outdated ? "outdated" : "kept");
 
+export type ComponentMark = "live" | "liveChanged" | "liveMissing" | "pinnedChanged";
+
+/** What the canvas says of the version of a node; nothing of one that stays at the latest one, or has its own. */
+export function componentMark(node: WorkflowNode, state: ComponentState | undefined): ComponentMark | null {
+  if (!node.component) return null;
+  const changed = state?.status === "changed";
+  if (node.component.mode === "pinned") return changed ? "pinnedChanged" : null;
+  return changed ? "liveChanged" : state && state.status !== "current" ? "liveMissing" : "live";
+}
+
+/** The version of a node, with an icon and words. */
+function Version({ mark }: { mark: ComponentMark }) {
+  const { t } = useTranslation();
+  const Icon = mark === "pinnedChanged" ? Pin : Radio;
+  return (
+    <div className={styles.frozen} data-mark={mark === "live" ? "kept" : "outdated"}>
+      <Icon size={12} aria-hidden="true" />
+      {t(`pipeline.componentMark_${mark}`)}
+    </div>
+  );
+}
+
 /** A frozen node, with an icon and words. */
 function Frozen({ id }: { id: string }) {
   const { t } = useTranslation();
@@ -66,7 +88,7 @@ function useResize(id: string) {
 
 export function StepView({ data }: NodeProps<StepNode>) {
   const { t } = useTranslation();
-  const { ports, text, issues, comment } = data;
+  const { ports, text, issues, comment, mark } = data;
   const quick = useContext(Quick);
   const state = useContext(States)[data.node.id];
   const problem = issues.length > 0 || Boolean(text.warning);
@@ -96,6 +118,7 @@ export function StepView({ data }: NodeProps<StepNode>) {
         {comment && <span className={styles.comment} title={comment}><MessageSquare size={14} aria-hidden="true" /></span>}
       </div>
       <div className={styles.subtitle}>{text.subtitle}</div>
+      {mark && <Version mark={mark} />}
       {isFrozen(data.node) && <Frozen id={data.node.id} />}
       {state && <NodeStatus info={state} />}
       {quick?.node === data.node.id && <div className={`${styles.quick} nodrag nopan nowheel`}>{quick.content}</div>}

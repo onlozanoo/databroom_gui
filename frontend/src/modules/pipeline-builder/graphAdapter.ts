@@ -5,8 +5,8 @@
 import type { Edge, Node } from "@xyflow/react";
 
 import type {
-  CanvasAnnotation, CanvasGroup, ErrorRule, GraphIssue, NodePorts, NodeSnapshot, PortSpec, WorkflowCatalog, WorkflowDocument,
-  WorkflowEdge, WorkflowGraph, WorkflowNode,
+  CanvasAnnotation, CanvasGroup, ErrorRule, GraphIssue, NodeComponent, NodePorts, NodeSnapshot, PortSpec, WorkflowCatalog,
+  WorkflowDocument, WorkflowEdge, WorkflowGraph, WorkflowNode,
 } from "../../api/workflows";
 
 export interface Point {
@@ -49,7 +49,7 @@ const HEADER = 40;
 export type GraphEdit =
   | {
       type: "addNode"; id: string; kind: string; config: Record<string, unknown>; label?: string; snapshot?: NodeSnapshot;
-      position: Point;
+      component?: NodeComponent; position: Point;
     }
   | { type: "addAnnotation"; id: string; annotationType: "note" | "markdown"; position: Point }
   /** Around its members when it has any, else at ``position``. */
@@ -81,6 +81,8 @@ export type GraphEdit =
   | { type: "cache"; node: string; policy: string | undefined }
   /** Freeze a node at a table, or let it be computed again. */
   | { type: "snapshot"; node: string; snapshot: NodeSnapshot | undefined }
+  /** Another version of what a node was made from, or another way to follow it; without ``component``, a copy. */
+  | { type: "component"; node: string; config: Record<string, unknown>; component: NodeComponent | undefined }
   /** Another dataset for a source: what it kept of the one it had goes with it. */
   | { type: "source"; node: string; source: string }
   | { type: "reorder"; edge: string; by: 1 | -1 };
@@ -549,6 +551,7 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
       const node: WorkflowNode = {
         id: edit.id, kind: edit.kind, ...(edit.label ? { label: edit.label } : {}), config: edit.config,
         ...(edit.snapshot ? { snapshot: edit.snapshot } : {}),
+        ...(edit.component ? { component: edit.component } : {}),
       };
       return joinWhereItIs(presented(defined(document, { nodes: [...nodes, node] }), {
         positions: { ...positions(document), [edit.id]: rounded(edit.position) },
@@ -622,6 +625,13 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
       if (!node || same(node.snapshot, edit.snapshot)) return document;
       const { snapshot: _, ...live } = node;
       const changed = (edit.snapshot ? { ...node, snapshot: edit.snapshot } : live) as WorkflowNode;
+      return defined(document, { nodes: nodes.map((item) => (item === node ? changed : item)) });
+    }
+    case "component": {
+      const node = nodes.find((item) => item.id === edit.node);
+      if (!node || (same(node.component, edit.component) && same(node.config, edit.config))) return document;
+      const { component: _, ...plain } = node;
+      const changed = { ...plain, config: edit.config, ...(edit.component ? { component: edit.component } : {}) } as WorkflowNode;
       return defined(document, { nodes: nodes.map((item) => (item === node ? changed : item)) });
     }
     case "source": {

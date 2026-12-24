@@ -257,8 +257,8 @@ class ComponentsMixin:
                     "current" if latest["digest"] == component.get("digest") else "changed"
             except ProjectError:
                 latest, status = None, "unreadable"
-            found[node["id"]] = {"name": self._name_of(component), "status": status, "digest": latest and latest["digest"],
-                                 "saved_at": latest and latest["saved_at"]}
+            found[node["id"]] = {"name": self._name_of(component), "status": status,
+                                 "digest": latest and latest["digest"], "saved_at": latest and latest["saved_at"]}
         return found
 
     def _graph(self, document: Dict[str, Any]) -> Dict[str, Any]:
