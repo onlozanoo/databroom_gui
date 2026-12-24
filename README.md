@@ -367,8 +367,11 @@ The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files,
 4. **Save results…** writes the outputs to files, and can open one in Data Cleaning. **History** says what was run before.
 5. When a step fails everything stops, unless you say otherwise: go on with the other branches (menu beside **Run**), try
    again, or use another result in its place (panel of the node).
-6. Notes, comments and groups document the graph; none of them change what is computed.
-7. Branches run two at a time, and what takes long is kept in the project's folder for the next time you open it. The
+6. To keep a result as it is now, press **Freeze the result** in the panel of its node: it gives that table whatever
+   changes before it, says when it is outdated, and is taken again only when you ask. A source can also stay at an earlier
+   step of its dataset.
+7. Notes, comments and groups document the graph; none of them change what is computed.
+8. Branches run two at a time, and what takes long is kept in the project's folder for the next time you open it. The
    memory and disk it may use, and how many steps run at once, are in **Settings** and, for one workflow, in the menu beside
    **Run**.
 
@@ -466,6 +469,8 @@ Language, theme, the engine selected when importing, the time limit of scripts, 
 - What a workflow takes long to compute is kept as files in the project's folder (`.databroom/cache/`). They are copies of
   your data, also when that folder is synchronized or shared. Set the disk to 0 in **Settings** to write none, which also
   deletes those of the open project.
+- The snapshots of a project and of its workflows are copies of your data too (`snapshots/`, `workflows/snapshots/`), and
+  exporting a workflow takes its own along.
 - Other web pages cannot drive the app: it checks the host of each request and requires its own header on every write.
 - A script runs only after you confirm that you trust it. So does an operation written in Python that did not come from
   the app's editor on your computer: the app shows its code and asks. That trust is stored on your computer, for that

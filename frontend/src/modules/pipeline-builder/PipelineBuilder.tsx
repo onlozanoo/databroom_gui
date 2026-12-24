@@ -9,8 +9,9 @@ import { useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import type { ProjectState } from "../../api/types";
 import {
-  checkWorkflow, collapseNodes, readSubpipeline, useNodeInputs, useWorkflowCatalog, workflowKey, type Workflow,
-  type WorkflowDocument, type WorkflowNode,
+  checkWorkflow, collapseNodes, readSubpipeline, sourceOfSnapshot, takeNodeSnapshot, useNodeInputs, useSnapshotStates,
+  useWorkflowCatalog, workflowKey, type NodeSnapshot, type SnapshotState, type Workflow, type WorkflowDocument,
+  type WorkflowNode,
 } from "../../api/workflows";
 import { errorText } from "../../i18n/errors";
 import { definitionOf } from "../../operations/own";
@@ -20,7 +21,7 @@ import { Canvas, type CanvasConnection, type CanvasHandle, type Selection } from
 import { copyItems, pasteItems, type Clip } from "./clipboard";
 import { DeleteWorkflowDialog, ExportWorkflowDialog, ImportWorkflowDialog, NewWorkflowDialog } from "./Dialogs";
 import {
-  applyGraphEdit, groupOf, groupsOf, itemBoxes, newId, notesOf, portsOf, type Point,
+  applyGraphEdit, groupOf, groupsOf, isFrozen, itemBoxes, newId, notesOf, portsOf, type Point,
 } from "./graphAdapter";
 import { EngineDialog, useEngineLevels } from "./Engines";
 import { policyOf, useExecution, type ErrorPolicy, type ExecutionMode } from "./execution";
@@ -29,7 +30,7 @@ import {
   applyChange, carriedBy, carriedOperation, customConfig, nodeOperation, parametersOf, quickParams, withParameters,
   type ConfigChange,
 } from "./nodeForm";
-import { issueText, nodeText } from "./nodeText";
+import { issueText, nodeErrorText, nodeText } from "./nodeText";
 import { nodeFamilies, ownItem, type PaletteItem } from "./families";
 import { Palette } from "./Palette";
 import { PublishDialog } from "./PublishDialog";
@@ -41,6 +42,7 @@ import styles from "./PipelineBuilder.module.css";
 import { openWorkflow, useWorkflowEditor, useWorkflowStore } from "./store";
 
 const NOTHING: Selection = { nodes: [], edges: [] };
+const NO_STATES: Record<string, SnapshotState> = {};
 /** The room a node takes: one added where another is goes beside it. */
 const NODE = { width: 220, height: 80, below: 140 };
 /** How far a copy is put from what it copies. */
@@ -80,16 +82,15 @@ function Builder({ project }: { project: ProjectState }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [listing, setListing] = useState(false);
 
-  const datasets = project.manifest.datasets.map((dataset) => dataset.name);
-  const names = datasets.join("\n");
+  const { datasets } = project.manifest;
   const { document, graph, edit, read } = editor;
   const engine = useEngineLevels(document, (project.manifest.settings as { engine?: unknown } | undefined)?.engine);
   const untrusted = graph?.untrusted;
   const describe = useCallback(
     (node: WorkflowNode) => nodeText(
-      t, node, operations.data ?? [], names ? names.split("\n") : [], new Set(untrusted?.map((item) => item.node_id)),
+      t, node, operations.data ?? [], datasets, new Set(untrusted?.map((item) => item.node_id)),
     ),
-    [t, operations.data, names, untrusted],
+    [t, operations.data, datasets, untrusted],
   );
 
   const select = (id: string | null) => {
@@ -150,12 +151,16 @@ function Builder({ project }: { project: ProjectState }) {
       return chosen(id);
     }
     const at = position ?? spot();
-    const place = (config: Record<string, unknown>, label?: string) => {
+    const place = (config: Record<string, unknown>, label?: string, snapshot?: NodeSnapshot) => {
       const id = newId("n");
-      edit((doc) => applyGraphEdit(doc, { type: "addNode", id, kind: item.kind, config, label, position: at }));
+      const kind = item.kind === "snapshot" ? "source" : item.kind;
+      edit((doc) => applyGraphEdit(doc, { type: "addNode", id, kind, config, label, snapshot, position: at }));
       chosen(id);
     };
     if (item.kind === "source") return place({ source: item.name });
+    if (item.kind === "snapshot") {
+      return void inThisWorkflow(() => sourceOfSnapshot(item.name), ({ source, snapshot }) => place({ source }, undefined, snapshot));
+    }
     if (item.kind === "output") return place({ name: outputName(base.definition.nodes) });
     if (item.kind === "custom") {
       const found = ownItem(own, item.name);
@@ -169,6 +174,19 @@ function Builder({ project }: { project: ProjectState }) {
   /** The workflow on screen: what was asked of one is not put in another. */
   const shown = useRef("");
   shown.current = current?.id ?? "";
+  /** Do ``use`` with what the server answers, or say why it cannot; nothing of it once another workflow is on screen. */
+  const inThisWorkflow = async <T,>(ask: () => Promise<T | null>, use: (answer: T) => void) => {
+    const workflow = shown.current;
+    try {
+      const answer = await ask();
+      if (answer !== null && shown.current === workflow) use(answer);
+    } catch (error) {
+      if (shown.current !== workflow || (error instanceof ApiError && error.code === "task_cancelled")) return;
+      const base = read();
+      setNotice(error instanceof ApiError && base && error.code !== "untrusted_code"
+        ? nodeErrorText(t, error, base, describe) : errorText(t, error));
+    }
+  };
 
   /** A subpipeline has its own copy of the steps, made by the server with the data they need. */
   const copyPipeline = async (name: string, place: (config: Record<string, unknown>, label?: string) => void) => {
@@ -320,9 +338,22 @@ function Builder({ project }: { project: ProjectState }) {
     return editor.settle();
   }, [editor.settle]);
   const execution = useExecution({
-    project: project.path, id: current?.id ?? null, document, graph, revision: editor.saved?.revision ?? null,
+    project: project.path, id: current?.id ?? null, document, graph, revision: editor.saved?.revision ?? null, datasets,
     unsent: editor.unsent, settle, engine: engine.general, selected: selected?.id ?? null,
   });
+  const frozen = Boolean(editor.saved?.document.definition.nodes.some(isFrozen));
+  const snapshots = useSnapshotStates(project.path, current?.id ?? "", editor.saved?.revision ?? "", datasets, frozen) ?? NO_STATES;
+  /** The node whose table is being kept. */
+  const [freezing, setFreezing] = useState<string | null>(null);
+  const freeze = async (node: string) => {
+    setFreezing(node);
+    setNotice(null);
+    await inThisWorkflow(async () => {
+      const revision = await settle();
+      return revision === null ? null : takeNodeSnapshot(current!.id, node, revision, engine.general);
+    }, ({ snapshot }) => edit((doc) => applyGraphEdit(doc, { type: "snapshot", node, snapshot })));
+    setFreezing(null);
+  };
   const setMode = (mode: ExecutionMode) => edit((doc) => ({ ...doc, execution: { ...doc.execution, mode } }));
   const setPolicy = (policy: ErrorPolicy) => edit((doc) => ({ ...doc, execution: { ...doc.execution, error_policy: policy } }));
 
@@ -582,6 +613,7 @@ function Builder({ project }: { project: ProjectState }) {
               describe={describe}
               selection={selection}
               states={execution.states}
+              snapshots={snapshots}
               quick={form && quickParams(form.operation).length
                 ? { node: form.node, content: <QuickParameters form={form} /> }
                 : null}
@@ -601,6 +633,10 @@ function Builder({ project }: { project: ProjectState }) {
               operations={operations.data ?? []}
               selection={selection}
               datasets={datasets}
+              freezing={{
+                state: selected && snapshots[selected.id], can: Boolean(selected && execution.runnable.has(selected.id)),
+                busy: freezing !== null, onTake: () => void (selected && freeze(selected.id)),
+              }}
               describe={describe}
               onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
               onConnect={(connection, replaces) => void connect(connection, replaces)}

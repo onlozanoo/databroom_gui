@@ -10,9 +10,10 @@ import { hasForm, isOffered } from "../../operations/form";
 import { definitionOf } from "../../operations/own";
 
 export interface PaletteItem {
-  /** ``note``, ``markdown`` and ``group`` document the workflow: they compute nothing. */
-  kind: "source" | "operation" | "combine" | "validation" | "custom" | "subpipeline" | "output" | "note" | "markdown" | "group";
-  /** The dataset of a source, the operation of a step, ``<scope>:<type>:<name>`` of one of the user's, or what a
+  /** ``note``, ``markdown`` and ``group`` document the workflow: they compute nothing. ``snapshot``: a source with the
+   *  data of one of the project's. */
+  kind: "source" | "snapshot" | "operation" | "combine" | "validation" | "custom" | "subpipeline" | "output" | "note" | "markdown" | "group";
+  /** The dataset of a source, the id of a snapshot, the operation of a step, ``<scope>:<type>:<name>`` of one of the user's, or what a
    *  subpipeline is made from: ``pipeline:<id>`` or ``dataset:<id>``. */
   name: string;
 }
@@ -75,7 +76,12 @@ export function nodeFamilies(t: TFunction, { catalog, operations, manifest, own 
   return [
     {
       id: "source", title: t("pipeline.groupSources"), help: t("pipeline.helpSources"), icon: Database,
-      entries: manifest.datasets.map(({ name }) => ({ kind: "source", name, label: name, hint: t("pipeline.sourceHint") })),
+      entries: [
+        ...manifest.datasets.map(({ name }): Entry => ({ kind: "source", name, label: name, hint: t("pipeline.sourceHint") })),
+        ...(manifest.snapshots ?? []).map((entry): Entry => ({
+          kind: "snapshot", name: entry.id, label: t("pipeline.snapshotOf", { name: entry.name }), hint: t("pipeline.snapshotHint"),
+        })),
+      ],
       empty: { long: t("pipeline.noDatasets"), short: t("pipeline.noDatasetsShort") },
     },
     { id: "operation", title: t("pipeline.groupTransform"), help: t("pipeline.helpTransform"), icon: SlidersHorizontal, entries: steps("operation") },

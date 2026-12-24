@@ -21,6 +21,7 @@ import {
   type RunScope, type WorkflowRun,
 } from "../../api/workflowRuns";
 import type { WorkflowDocument, WorkflowGraph } from "../../api/workflows";
+import { isFrozen } from "./graphAdapter";
 
 export const EXECUTION_MODES = ["manual", "hybrid", "reactive"] as const;
 export type ExecutionMode = (typeof EXECUTION_MODES)[number];
@@ -81,11 +82,31 @@ export const useResults = create<ResultsState>((set, get) => ({
   },
 }));
 
-/** The nodes that can run: neither they nor anything they depend on has a problem. */
-export function runnableNodes(document: WorkflowDocument, graph: WorkflowGraph): Set<string> {
+/** The nodes that only feed frozen ones: a complete run leaves them out, as nothing uses what they give. */
+export function idleNodes(document: WorkflowDocument): Set<string> {
   const { nodes, edges } = document.definition;
+  const frozen = new Set(nodes.filter(isFrozen).map((node) => node.id));
+  const idle = new Set<string>();
+  for (let grown = frozen.size > 0; grown;) {
+    grown = false;
+    for (const { id } of nodes) {
+      const users = edges.filter((edge) => edge.from.node === id).map((edge) => edge.to.node);
+      if (!idle.has(id) && users.length && users.every((user) => frozen.has(user) || idle.has(user))) {
+        idle.add(id);
+        grown = true;
+      }
+    }
+  }
+  return idle;
+}
+
+/** The nodes that can run: neither they nor anything they depend on has a problem. A frozen one depends on nothing. */
+export function runnableNodes(document: WorkflowDocument, graph: WorkflowGraph): Set<string> {
+  const { nodes } = document.definition;
+  const frozen = new Set(nodes.filter(isFrozen).map((node) => node.id));
+  const edges = document.definition.edges.filter((edge) => !frozen.has(edge.to.node));
   const broken = new Set(graph.issues.flatMap((issue) =>
-    issue.node_id ?? edges.find((edge) => edge.id === issue.edge_id)?.to.node ?? []));
+    issue.node_id ?? document.definition.edges.find((edge) => edge.id === issue.edge_id)?.to.node ?? []));
   const pending = [...broken];
   while (pending.length) {
     const from = pending.pop();
@@ -164,6 +185,8 @@ interface ExecutionProps {
   graph: WorkflowGraph | null;
   /** The revision the project holds, and whether something on screen is not in it yet. */
   revision: string | null;
+  /** The datasets of the project: what they give changes with their steps. */
+  datasets: unknown;
   unsent: boolean;
   /** Resolves to the revision with all that is on screen, or null when it could not be sent. */
   settle: () => Promise<string | null>;
@@ -172,7 +195,7 @@ interface ExecutionProps {
   selected: string | null;
 }
 
-export function useExecution({ project, id, document, graph, revision, unsent, settle, engine, selected }: ExecutionProps) {
+export function useExecution({ project, id, document, graph, revision, datasets, unsent, settle, engine, selected }: ExecutionProps) {
   const client = useQueryClient();
   const query = useWorkflowRuns(project, id);
   const { sampleRows, collapsed } = useResults();
@@ -187,12 +210,12 @@ export function useExecution({ project, id, document, graph, revision, unsent, s
     [query.data],
   );
   // a change can make old some of the results
-  const asked = useRef(revision);
+  const asked = useRef({ revision, datasets });
   useEffect(() => {
-    if (asked.current === revision) return;
-    asked.current = revision;
+    if (asked.current.revision === revision && asked.current.datasets === datasets) return;
+    asked.current = { revision, datasets };
     if (id !== null) void client.invalidateQueries({ queryKey: runsKey(project, id) });
-  }, [client, id, project, revision]);
+  }, [client, datasets, id, project, revision]);
   const running = Boolean(under.full || under.preview);
   const progress = useRunProgress(project, id, running);
   const runnable = useMemo(
@@ -284,14 +307,15 @@ export function useExecution({ project, id, document, graph, revision, unsent, s
     return () => clearTimeout(timer);
   }, [wantsPreview, previewFor, shown, start]);
 
-  const targets = [...runnable];
+  const idle = useMemo(() => (document ? idleNodes(document) : new Set<string>()), [document]);
+  const targets = [...runnable].filter((node) => !idle.has(node));
   const missing = targets.filter((node) => {
     const result = nodeOf(runs.full, node);
     return !result || result.stale;
   });
   const wantsFull = mode === "reactive" && calm && missing.length > 0;
   const fullFor = JSON.stringify([id, revision, engine, runs.full?.stale]);
-  const all = targets.length === document?.definition.nodes.length;
+  const all = targets.length + idle.size === document?.definition.nodes.length;
   const targetList = targets.join("\n");
   useEffect(() => {
     if (!wantsFull || tried.current.full === fullFor) return;

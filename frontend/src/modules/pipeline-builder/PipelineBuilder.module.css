@@ -213,6 +213,17 @@
   margin-bottom: var(--space-1);
 }
 
+.snapshotAbout {
+  margin: 0;
+}
+
+.snapshotActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
 .inputs {
   margin: 0;
   padding-left: var(--space-4);

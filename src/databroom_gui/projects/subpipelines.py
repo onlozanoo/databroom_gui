@@ -8,14 +8,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from databroom_gui.projects import datasets as ds
-from databroom_gui.projects import manifest as mf
 from databroom_gui.projects import snapshots as sn
 from databroom_gui.projects.errors import ProjectError
+from databroom_gui.projects.workflow_snapshots import PINNED, copy_checked
 from databroom_gui.projects.workflows import FOLDER, _error
 from databroom_gui.services import core_adapter
 from databroom_gui.services.core_adapter import CoreOperationError
 
-PINNED = "snapshots"  # inside the workflows folder
 BY_POSITION = ("edit_cells", "remove_rows")  # steps that need data with the same rows
 
 
@@ -74,17 +73,7 @@ class SubpipelinesMixin:
     def _pin(self, alias: str, source: Dict[str, Any]) -> Dict[str, Any]:
         """A copy of a dataset's file among the workflows' own, as the node's pipeline refers to it."""
         origin = Path(source["path"])
-        problem = core_adapter.verify_snapshot(str(origin), source["sha256"])
-        if problem is not None:
-            raise ProjectError("snapshot_invalid", f"Snapshot '{alias}': {problem}", status_code=409,
-                               details={"alias": alias})
         relative = f"{PINNED}/{source['sha256']}{origin.suffix}"
-        target = self.folder / FOLDER / relative
-        if core_adapter.verify_snapshot(str(target), source["sha256"]) is not None:
-            try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                mf.copy_file(origin, target)
-            except OSError as exc:
-                raise ProjectError("write_failed", f"Cannot keep the dataset '{alias}': {exc}", str(target)) from exc
+        copy_checked(alias, origin, source["sha256"], self.folder / FOLDER / relative)
         return {"path": relative, "file_type": source["file_type"], "read_options": source["read_options"],
                 "sha256": source["sha256"]}

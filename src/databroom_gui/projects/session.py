@@ -24,6 +24,7 @@ from databroom_gui.projects.pickles import OpenedPickle
 from databroom_gui.projects.run_history import RunHistoryMixin
 from databroom_gui.projects.subpipelines import SubpipelinesMixin
 from databroom_gui.projects.workflow_runs import WorkflowRunsMixin
+from databroom_gui.projects.workflow_snapshots import WorkflowSnapshotsMixin, delete_unused, frozen_files
 from databroom_gui.projects.workflows import WorkflowsMixin, saved_paths
 from databroom_gui.services import core_adapter, function_runner, script_runner
 from databroom_gui.services.core_adapter import CoreOperationError
@@ -51,7 +52,8 @@ def _prepare_target(parent: str, name: str) -> Path:
     return target
 
 
-class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, WorkflowRunsMixin, WorkflowsMixin):
+class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, WorkflowRunsMixin, WorkflowSnapshotsMixin,
+                     WorkflowsMixin):
     def __init__(self) -> None:
         self._lock = threading.RLock()
         # One dataset is processed whole at a time (memory). Taken before _lock, never while holding it
@@ -94,6 +96,7 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
         self._runs: Dict[str, Dict[str, Any]] = {}
         self._workflow_cache: Any = None
         self._progress: Dict[Tuple[str, str], Dict[str, str]] = {}
+        self._hashes: Dict[str, Tuple[List[int], str]] = {}  # file -> its stamp and its hash
         # Datasets that work on a sample -> the last time all their rows were processed (no data is kept)
         self._full_runs: Dict[str, Dict[str, Any]] = {}
         self._pipeline_run: Optional[Dict[str, Any]] = None  # the same for the pipeline in the Code module
@@ -224,8 +227,8 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
 
     def _release(self, keep: bool = False) -> None:
         """Forget the current project and its unsaved changes, deleting it when it is a temporary session. Snapshot
-        files this session wrote or stopped using are deleted unless the saved manifest references them. ``keep``:
-        nothing is deleted, so the changes can be recovered."""
+        files this session wrote or stopped using are deleted unless the saved manifest references them, and those of
+        the workflows that no saved one names. ``keep``: nothing is deleted, so the changes can be recovered."""
         if self.folder is not None and not keep:
             self._drop_copy()
             if self.temporary:
@@ -237,6 +240,8 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
                 except (OSError, ValueError, AttributeError):
                     used = set(self._orphans)  # cannot tell: only drop what this session created
                 self._delete_files((self._created | self._orphans) - used)
+            if not self.temporary and self._hold is not None and self._hold.owned:
+                delete_unused(self.folder)
         if self._hold is not None:
             self._hold.release()
         self._hold = self._base = self._copy_text = self._copy_at = None
@@ -2370,6 +2375,7 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
         files = [self.folder / mf.MANIFEST_NAME]
         files.extend(ds.source_path(self.folder, source) for source in manifest["sources"].values())
         files.extend(self.folder / entry["path"] for entry in manifest["snapshots"] + manifest["workflows"])
+        files.extend(frozen_files(self.folder))
         return [file.resolve() for file in files]
 
     def export_dataset(self, dataset_id: str, folder: str, name: str, fmt: str, at: Optional[int] = None,

@@ -2,9 +2,10 @@
 import type { TFunction } from "i18next";
 
 import { ApiError } from "../../api/client";
-import type { Operation } from "../../api/types";
+import type { DatasetEntry, Operation } from "../../api/types";
 import type { GraphIssue, WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { errorText } from "../../i18n/errors";
+import { isFrozen } from "./graphAdapter";
 
 export interface NodeText {
   title: string;
@@ -27,19 +28,25 @@ function carriedName(node: WorkflowNode): string {
   return String(kwargs.name ?? (kwargs.definition?.title || kwargs.definition?.name) ?? "");
 }
 
+/** The step of its dataset's history a source stays at, if it does not follow the last one. */
+export function stepOf(node: WorkflowNode): string | null {
+  const state = node.config.state as { step?: unknown } | string | null | undefined;
+  return state && typeof state === "object" ? String(state.step) : null;
+}
+
 export function nodeText(
-  t: TFunction, node: WorkflowNode, operations: Operation[], datasets: string[],
+  t: TFunction, node: WorkflowNode, operations: Operation[], datasets: Pick<DatasetEntry, "name" | "steps">[],
   /** The nodes with code this computer has not confirmed. */
   untrusted: ReadonlySet<string> = new Set(),
 ): NodeText {
   if (node.kind === "source") {
     const name = String(node.config.source ?? "");
-    const missing = !datasets.includes(name);
-    return {
-      title: name || t("pipeline.noDataset"),
-      subtitle: kindText(t, node.kind),
-      warning: missing ? t("pipeline.datasetMissing", { name }) : undefined,
-    };
+    const dataset = datasets.find((item) => item.name === name);
+    const step = stepOf(node);
+    const warning = !dataset ? t("pipeline.datasetMissing", { name })
+      : step !== null && !dataset.steps.some((item) => item.id === step) ? t("pipeline.stepGone") : undefined;
+    // one that gives its snapshot needs neither
+    return { title: name || t("pipeline.noDataset"), subtitle: kindText(t, node.kind), warning: isFrozen(node) ? undefined : warning };
   }
   if (node.kind === "output") return { title: String(node.config.name || t("pipeline.noName")), subtitle: kindText(t, node.kind) };
   const id = node.kind === "custom" ? carriedName(node) : typeof node.config.operation === "string" ? node.config.operation : "";
@@ -55,7 +62,14 @@ export function nodeText(
 export function issueText(
   t: TFunction, issue: GraphIssue, document: WorkflowDocument, describe: (node: WorkflowNode) => NodeText,
 ): string {
-  let message = issue.message;
+  return nodeErrorText(t, new ApiError(issue.message, 422, issue.code), document, describe);
+}
+
+/** The same for an answer of the server about a node. */
+export function nodeErrorText(
+  t: TFunction, error: ApiError, document: WorkflowDocument, describe: (node: WorkflowNode) => NodeText,
+): string {
+  let { message } = error;
   for (const node of document.definition.nodes) message = message.split(`'${node.id}'`).join(`'${describe(node).title}'`);
-  return errorText(t, new ApiError(message, 422, issue.code));
+  return errorText(t, new ApiError(message, error.status, error.code, null, error.details));
 }

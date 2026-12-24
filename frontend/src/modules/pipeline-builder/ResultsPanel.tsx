@@ -21,6 +21,7 @@ import {
 import { NodeStatus } from "./NodeStatus";
 import type { NodeText } from "./nodeText";
 import { RunHistory } from "./RunHistory";
+import { moment } from "./Snapshots";
 import styles from "./Results.module.css";
 
 const TABS = ["preview", "schema", "profile", "logs", "history"] as const;
@@ -228,6 +229,11 @@ function Badges({ result, run }: { result: NodeRun; run: WorkflowRun }) {
         </span>
       )}
       {result.engine && <span className={styles.badge}>{t(`engine.${result.engine}`)}</span>}
+      {result.snapshot && (
+        <span className={styles.badge} title={t("pipeline.fromSnapshot", { date: moment(result.snapshot.taken_at, i18n.language) })}>
+          {t("pipeline.snapshot_kept")}
+        </span>
+      )}
     </span>
   );
 }
@@ -361,6 +367,7 @@ function Logs({ run, document, describe, onSelect }: {
     return node ? describe(node).title : id;
   };
   const notes = (node: NodeRun) => [
+    ...(node.snapshot ? [t("pipeline.fromSnapshot", { date: moment(node.snapshot.taken_at, i18n.language) })] : []),
     ...(node.cached ? [t(`pipeline.fromCache_${node.cached_in ?? "known"}`)] : []),
     ...(node.kept === "disk" ? [t("pipeline.keptOnDisk")] : node.status === "success" && node.kept === null ? [t("pipeline.notKeptShort")] : []),
     ...node.conversions.map((item) => t(item.node ? "pipeline.converted" : "pipeline.convertedSource", {
