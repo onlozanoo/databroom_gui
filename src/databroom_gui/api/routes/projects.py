@@ -37,6 +37,7 @@ class SaveAsBody(BaseModel):
 class PatchBody(BaseModel):
     name: Optional[str] = None
     engine: Optional[Literal["inherit", "auto", "pandas", "polars"]] = None
+    parameters: Optional[List[Dict[str, Any]]] = None  # all of them: declarations like those of a workflow
 
 
 class PathBody(BaseModel):
@@ -85,6 +86,8 @@ def patch(body: PatchBody, request: Request) -> Dict[str, Any]:
         session.rename(body.name)
     if body.engine is not None:
         session.set_engine(body.engine)
+    if body.parameters is not None:
+        session.set_parameters(body.parameters)
     return session.state()
 
 

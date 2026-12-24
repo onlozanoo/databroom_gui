@@ -282,7 +282,8 @@ class WorkflowsMixin:
     def export_workflow(self, workflow_id: str, folder: str, name: Optional[str] = None,
                         overwrite: bool = False) -> Dict[str, Any]:
         """Write a workflow to a file that runs without the project. ``pinned`` in the answer: the names of what it
-        followed, which stays there at the version it has now."""
+        followed, which stays there at the version it has now; ``inherited``: the parameters whose value, of the project
+        or of this computer, is written in it."""
         with self._lock:
             document = self._workflow_document(self._workflow_entry(workflow_id))
             target_dir = Path(folder or "").expanduser()
@@ -299,7 +300,10 @@ class WorkflowsMixin:
             names = [node["component"].get("name") or node["component"]["id"] for node, now in
                      zip(document["definition"]["nodes"], exported["definition"]["nodes"])
                      if node.get("component", {}).get("mode") != now.get("component", {}).get("mode")]
-            return {"written": str(target), "pinned": list(dict.fromkeys(names))}
+            own = {item["id"] for item in document["definition"].get("parameters", []) if "default" in item}
+            inherited = [item["id"] for item in exported["definition"].get("parameters", [])
+                         if "default" in item and item["id"] not in own]
+            return {"written": str(target), "pinned": list(dict.fromkeys(names)), "inherited": inherited}
 
     # -- saving ----------------------------------------------------------------------------------------------
     def _write_workflows(self, folder: Path) -> None:

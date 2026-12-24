@@ -88,9 +88,10 @@ class WorkflowSnapshotsMixin:
                                  engine, lambda result: self._kept(result, node_id, session))
 
     def _from_result(self, workflow_id: str, node_id: str, document: Dict[str, Any], run: Optional[Dict[str, Any]],
-                     session: str, engine: Optional[str], keep: Callable[[Any], Dict[str, Any]]) -> Dict[str, Any]:
+                     session: str, engine: Optional[str], keep: Callable[[Any], Dict[str, Any]],
+                     given: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """What ``keep`` makes of a complete run that has what a node gives: ``run``, if it serves, or another one until
-        that node, which takes the place of no other."""
+        that node, which takes the place of no other. ``given``: values of parameters for it."""
         if run is not None:
             try:
                 return keep(run["result"])
@@ -100,7 +101,7 @@ class WorkflowSnapshotsMixin:
         with self._lock:
             if self._session_id != session:
                 raise ProjectError("no_project", "The project was closed", status_code=409)
-            ready = self._ready(workflow_id, document, "until", [node_id], engine)
+            ready = self._ready(workflow_id, document, "until", [node_id], engine, given)
         result = self._run_ready(ready, mode="full")
         if core_adapter.run_status(result) == "cancelled" or function_runner.cancelled():
             raise ProjectError(core_adapter.CANCELLED, "The task was cancelled", status_code=409)

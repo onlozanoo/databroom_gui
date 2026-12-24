@@ -6,7 +6,8 @@ one also says where it comes from, in its source in the manifest::
     "sources": {"totals": {"path": "datasets/published/totals_3f….parquet", "storage": "copied",
                            "file_type": "parquet", "read_options": {}, "sha256": "3f…",
                            "published": {"workflow": "wf_…", "node": "out", "fingerprint": "9a…", "run_id": "run_…",
-                                         "revision": "…", "published_at": "…Z"}}}
+                                         "revision": "…", "published_at": "…Z",
+                                         "parameters": {…}}}}   # only with values that were not the workflow's
 
 It is outdated when the node would give something else now (Core ``node_fingerprint``), and is made again only when that
 is asked: another file is written and the dataset's own steps run on it, a change of how it reads its source that is
@@ -20,6 +21,7 @@ workflows name are deleted.
 
 :class:`PublishedMixin` is the part of ``ProjectSession`` that does it."""
 
+import json
 import os
 import re
 import shutil
@@ -234,14 +236,14 @@ class PublishedMixin:
                 try:
                     read = {item["id"]: self._source_read(item, missing=True)
                             for item in self._sources_before(document, link["node"])}
-                except ProjectError:  # the step where a source stays is gone
+                    resolved = self._resolved(document, link.get("parameters"))
+                except (ProjectError, CoreOperationError):  # the step where a source stays is gone, or a parameter is
                     continue
-                to_tell[dataset_id] = (self._resolved(document),
-                                       {key: item[0] for key, item in read.items() if item is not None})
-        now: Dict[Tuple[str, str], Optional[str]] = {}
+                to_tell[dataset_id] = (resolved, {key: item[0] for key, item in read.items() if item is not None})
+        now: Dict[Tuple[str, str, str], Optional[str]] = {}
         for dataset_id, (document, inputs) in to_tell.items():
             link = links[dataset_id]
-            key = (link["workflow"], link["node"])
+            key = (link["workflow"], link["node"], json.dumps(link.get("parameters"), sort_keys=True))
             if key not in now:
                 now[key] = core_adapter.node_fingerprint(
                     document, link["node"], {name: self._hashed(item) for name, item in inputs.items()}, base_dir)
@@ -302,11 +304,14 @@ class PublishedMixin:
         return f"{FOLDER}/{ds.slug(name)}_{made['sha256'][:12]}.parquet"
 
     @staticmethod
-    def _linked_entry(relative: str, made: Dict[str, Any], workflow_id: str, node_id: str, base: str) -> Dict[str, Any]:
-        """The source of a linked dataset. ``base``: the revision of the workflow its data was made with."""
+    def _linked_entry(relative: str, made: Dict[str, Any], workflow_id: str, node_id: str, base: str,
+                      given: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """The source of a linked dataset. ``base``: the revision of the workflow its data was made with. ``given``: the
+        values of its parameters that were only for that run, and are to be used again."""
+        values = {"parameters": dict(given)} if given else {}
         return {"path": relative, "storage": "copied", "file_type": "parquet", "read_options": {},
                 "sha256": made["sha256"],
-                "published": {"workflow": workflow_id, "node": node_id, **made["origin"], "revision": base,
+                "published": {"workflow": workflow_id, "node": node_id, **made["origin"], **values, "revision": base,
                               "published_at": mf.now_iso()}}
 
     def publish_datasets(self, workflow_id: str, run_id: str, items: Sequence[Dict[str, Any]],
@@ -329,7 +334,7 @@ class PublishedMixin:
                 if self.manifest is None or self._session_id != session:
                     raise ProjectError("no_project", "The project was closed", status_code=409)
                 new = self._new_datasets(workflow_id, items)
-                entries = self._write_published(workflow_id, run["revision"], items, made, new)
+                entries = self._write_published(workflow_id, run, items, made, new)
                 for dataset, item, entry in zip(new, items, entries):
                     dataset["source"] = ds.unique_alias(self.manifest, dataset["name"])
                     self.manifest["sources"][dataset["source"]] = entry
@@ -349,7 +354,7 @@ class PublishedMixin:
         finally:
             shutil.rmtree(part, ignore_errors=True)
 
-    def _write_published(self, workflow_id: str, base: str, items: Sequence[Dict[str, Any]],
+    def _write_published(self, workflow_id: str, run: Dict[str, Any], items: Sequence[Dict[str, Any]],
                          made: Sequence[Dict[str, Any]], new: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """The sources of new datasets, with their files in place. When one cannot be written the others go."""
         entries, written = [], []
@@ -360,7 +365,8 @@ class PublishedMixin:
                     relative = self._managed_path(dataset["name"], table)
                     if self._keep_managed(table, relative, last):
                         written.append(relative)
-                    entries.append(self._linked_entry(relative, table, workflow_id, item["node"], base))
+                    entries.append(self._linked_entry(relative, table, workflow_id, item["node"],
+                                                      run["revision"], run["given"]))
                 else:
                     relative = ds.copy_into_project(self.folder, Path(table["path"]), move=last,
                                                     name=f"{ds.slug(dataset['name'])}.parquet")
@@ -397,12 +403,13 @@ class PublishedMixin:
             if document is None:
                 document = self._workflow_document(self._workflow_entry(workflow_id))  # it says why it cannot be read
             self._refuse_cycles(workflow_id, [node_id])
-            run, session, folder = self._current_run(workflow_id, node_id), self._session_id, self.folder
+            given, session, folder = link.get("parameters"), self._session_id, self.folder
+            run = self._current_run(workflow_id, node_id, given)
             base = run["revision"] if run is not None else revision(document)
             part = folder / OWN_FOLDER / f"publish-{uuid.uuid4().hex}"
         try:
             made = self._from_result(workflow_id, node_id, document, run, session, engine,
-                                     lambda result: self._publish_table(result, node_id, part, True, True))
+                                     lambda result: self._publish_table(result, node_id, part, True, True), given)
             with self._lock:
                 if function_runner.cancelled():
                     raise ProjectError(core_adapter.CANCELLED, "The task was cancelled", status_code=409)
@@ -415,7 +422,7 @@ class PublishedMixin:
                 same = made["sha256"] == before["entry"].get("sha256")
                 relative = before["entry"]["path"] if same else self._managed_path(dataset["name"], made)
                 written = self._keep_managed(made, relative)
-                entry = {**before["entry"], **self._linked_entry(relative, made, workflow_id, node_id, base),
+                entry = {**before["entry"], **self._linked_entry(relative, made, workflow_id, node_id, base, given),
                          "read_options": before["entry"].get("read_options") or {}}
                 if same:
                     self.manifest["sources"][dataset["source"]] = entry

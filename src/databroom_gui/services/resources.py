@@ -9,13 +9,11 @@ another computer are not taken for good."""
 
 import json
 import math
-import os
 import secrets
-import tempfile
 import threading
 from typing import Any, Dict
 
-from databroom_gui.config import config_dir
+from databroom_gui.config import config_dir, write_config
 
 FILE_NAME = "resources.json"
 KEY_FILE = "cache.key"
@@ -47,7 +45,7 @@ def write(limits: Dict[str, Any]) -> Dict[str, Any]:
     """Keep the limits (already checked) and return them."""
     kept = {name: limits[name] for name in DEFAULTS}
     with _lock:
-        _replace(FILE_NAME, json.dumps({"version": 1, **kept}, indent=2).encode("utf-8"))
+        write_config(FILE_NAME, json.dumps({"version": 1, **kept}, indent=2).encode("utf-8"))
     return kept
 
 
@@ -64,7 +62,7 @@ def cache_key() -> bytes:
             pass
         _unkept = _unkept or secrets.token_bytes(32)
         try:
-            _replace(KEY_FILE, _unkept)
+            write_config(KEY_FILE, _unkept)
         except OSError:
             return _unkept
         made, _unkept = _unkept, b""
@@ -72,12 +70,3 @@ def cache_key() -> bytes:
 
 
 _unkept = b""
-
-
-def _replace(name: str, content: bytes) -> None:
-    folder = config_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=folder)
-    with os.fdopen(handle, "wb") as file:
-        file.write(content)
-    os.replace(temporary, folder / name)

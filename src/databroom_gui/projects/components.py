@@ -237,10 +237,13 @@ class ComponentsMixin:
                 refused.add(component_id)
         return {component_id: content for component_id, content in found.items() if component_id not in refused}
 
-    def _resolved(self, document: Dict[str, Any]) -> Dict[str, Any]:
-        """The workflow as it runs now: with the latest version in its live nodes."""
+    def _resolved(self, document: Dict[str, Any], given: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """The workflow as it runs now: with the latest version in its live nodes and, as the values of its parameters,
+        the ones it takes from the project or the computer. ``given``: those of one run."""
         followed = self._followed(document)
-        return core_adapter.resolve_components(document, followed) if followed else document
+        if followed:
+            document = core_adapter.resolve_components(document, followed)
+        return core_adapter.with_parameter_values(document, self._outer_parameters(), given)
 
     def _component_states(self, document: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         """Of each node made from a component: its ``name`` and its ``status``. ``current``: the node is at
@@ -262,7 +265,8 @@ class ComponentsMixin:
         return found
 
     def _graph(self, document: Dict[str, Any]) -> Dict[str, Any]:
-        return {**inspect(self._resolved(document)), "components": self._component_states(document)}
+        return {**inspect(self._resolved(document)), "components": self._component_states(document),
+                "parameters": core_adapter.parameter_values(document, self._outer_parameters())}
 
     def _as_shown(self, document: Dict[str, Any]) -> Dict[str, Any]:
         """The document as the interface gets it: its live nodes say what they run now."""
@@ -325,9 +329,10 @@ class ComponentsMixin:
         (``pinned``, ``live`` or ``embedded``: an independent copy). Nothing is changed.
 
         ``digest``: the version (without it the latest one or, for a copy, the one the node has). The answer has the
-        ``config`` and the ``component`` of the node; ``changes``: from the version it has, or that was reviewed, to
-        that one (``None``: that one is not kept); ``dropped``: the fields that had a value and are no longer there;
-        ``issues``: the problems the node would have, with all its connections."""
+        ``config``, the ``component`` and the ``bindings`` of the node; ``changes``: from the version it has, or that
+        was reviewed, to that one (``None``: that one is not kept); ``dropped``: the fields that had a value, and the
+        names that were given one, that are no longer there; ``issues``: the problems the node would have, with all its
+        connections."""
         with self._lock:
             self._require()
             document = self._checked(document)
@@ -364,7 +369,9 @@ class ComponentsMixin:
             shown = next(item for item in self._as_shown(made)["definition"]["nodes"] if item["id"] == node_id)
             before = (node["config"].get("kwargs") or {}).get("params") or {}
             after = (shown["config"].get("kwargs") or {}).get("params") or {}
-            return {"config": shown["config"], "component": shown.get("component"), "changes": changes,
-                    "dropped": [name for name in before if name not in after],
+            bindings, kept = node.get("bindings") or {}, shown.get("bindings") or {}
+            return {"config": shown["config"], "component": shown.get("component"), "bindings": kept,
+                    "changes": changes, "dropped": [name for name in (*before, *bindings)
+                                                    if name not in after and name not in kept],
                     "issues": [issue for issue in self._graph(made)["issues"] if issue["node_id"] == node_id],
                     "digest": version["digest"], "saved_at": version["saved_at"]}

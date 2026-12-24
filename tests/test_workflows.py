@@ -341,7 +341,8 @@ def test_a_workflow_path_outside_its_folder_is_refused(api, tmp_path, path):
 def test_the_catalog_has_the_node_kinds_and_every_operation(api):
     catalog = ok(api.get("/api/workflow-catalog"))
     kinds = {item["kind"]: item for item in catalog["nodes"]}
-    assert set(kinds) == {"source", "operation", "combine", "validation", "custom", "subpipeline", "output"}
+    assert set(kinds) == {"source", "operation", "combine", "validation", "custom", "subpipeline", "value",
+                          "output"}
     assert {item["name"] for item in catalog["port_types"]} >= {"dataset", "float", "date"}
     # parameters and texts are the ones of /api/operations: the catalog only adds what the graph needs, among it
     # which of those parameters a node is configured with (their names)
@@ -356,7 +357,8 @@ def test_the_catalog_has_the_node_kinds_and_every_operation(api):
 def test_a_workflow_that_cannot_run_is_saved_with_its_problems(api, tmp_path):
     new_project(api, tmp_path)
     workflow = create(api)
-    assert workflow["graph"] == {"issues": [], "ports": {}, "untrusted": [], "components": {}}
+    assert workflow["graph"] == {"issues": [], "ports": {}, "bindings": {}, "untrusted": [], "components": {},
+                                 "parameters": []}
     document = edited(workflow["document"])
     document["definition"]["edges"] = []
     saved = ok(update(api, workflow, document))["workflow"]
