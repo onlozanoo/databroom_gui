@@ -40,7 +40,8 @@ export function FailureSettings({ node, inputs, onChange, alternative }: {
   return (
     <fieldset className={styles.failure}>
       <legend className={forms.label}>{t("pipeline.ifFails")}</legend>
-      <label className={forms.field}>
+      {/* no table can take the place of a value */}
+      {node.kind !== "value" && <label className={forms.field}>
         <span className={forms.label}>{t("pipeline.fallback")}</span>
         <select
           className={forms.input}
@@ -55,7 +56,7 @@ export function FailureSettings({ node, inputs, onChange, alternative }: {
           )}
           <option value="connection">{t("pipeline.fallback_connection")}</option>
         </select>
-      </label>
+      </label>}
       {fallback === "connection" && alternative}
       {fallback !== "stop" && <p className={forms.hint}>{t("pipeline.fallbackHint")}</p>}
       <TextField

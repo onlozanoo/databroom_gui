@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { usePublishDatasets } from "../../api/published";
 import type { WorkflowRun } from "../../api/workflowRuns";
+import { usedText } from "../../parameters/values";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import { useOpenDataset } from "./Published";
@@ -22,6 +23,7 @@ export function useDatasets({ workflow, run, items, onClose }: {
   const { t } = useTranslation();
   const publish = usePublishDatasets(workflow);
   const dataset = useOpenDataset(onClose);
+  const given = (run.parameters ?? []).filter((item) => item.level === "run");
   const [wanted, setWanted] = useState<Record<string, Made>>(() => Object.fromEntries(
     // a step is there because it is selected: it is one more when there are results
     items.map(({ id, name, step }) => [id, { checked: !step || items.length === 1, name, linked: true }]),
@@ -76,6 +78,7 @@ export function useDatasets({ workflow, run, items, onClose }: {
           })}
         </ul>
         <p className={forms.hint}>{t("pipeline.linkedHint")}</p>
+        {given.length > 0 && <p className={forms.hint}>{t("parameters.linkedValues", { values: usedText(t, given) })}</p>}
         <p className={forms.hint}>{t("pipeline.independentHint")}</p>
       </>
     ),

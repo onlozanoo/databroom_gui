@@ -2,6 +2,7 @@
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 APP_DIR_NAME = "databroom"
@@ -22,6 +23,16 @@ def config_dir() -> Path:
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     return base / APP_DIR_NAME
+
+
+def write_config(name: str, content: bytes) -> None:
+    """Write a file of the user's configuration folder in one step."""
+    folder = config_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=folder)
+    with os.fdopen(handle, "wb") as file:
+        file.write(content)
+    os.replace(temporary, folder / name)
 
 
 def sessions_dir() -> Path:

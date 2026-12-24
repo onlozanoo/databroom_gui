@@ -103,6 +103,23 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
     fails with `workflow_unresolved_component`; its name is never looked for anywhere else.
   - An exported workflow follows nothing of the project: its live nodes are pinned at the version they have (`pinned` in
     the answer, their names).
+- **Parameters of a workflow:** what they are, how a node takes a value (`bindings`) and what a `value` node gives is in
+  Core's `docs/workflows.md`, *Parameters*. A run uses the value it was given, then the one the workflow has written, the
+  project's and this computer's, in that order; only those that the workflow declares, and never converted to another
+  type. The project's are in `settings.parameters` of its manifest (`PATCH /api/project` `{parameters: [...]}`, all of
+  them), and the computer's in `parameters.json` of the configuration folder (`GET` / `PUT /api/settings/parameters`).
+  One written wrong in those files is as if it was not there.
+  - `graph.parameters` of a workflow says what each one is worth now, `{id, type, value, level, code, message}` (`level`:
+    `workflow`, `project`, `global` or null; `code`: why it cannot be used), and `graph.bindings` what each node can take:
+    `params` (`{name, types}`) and the `names` of its expressions.
+  - `POST /api/workflows/{id}/run` takes `parameters: {id: value}`, only for that run and for what looks at it, which
+    keeps them. A run says in `parameters` what each one was worth and its `level` (`run` also), and each node, the
+    `values` it was given and the `value` it took. With other values it is not `stale` for that: it is when it would give
+    something else with the same ones. A snapshot is never taken from it. A linked dataset made from it keeps them
+    (`published.parameters`), and is updated with them.
+  - When a node of the run needs a parameter without a value nothing runs (`workflow_missing_parameter`).
+  - An exported workflow has as its own the values that came from the project or the computer (`inherited` in the answer:
+    their ids).
 - **Code in a workflow:** importing, drawing or checking a workflow never runs the functions it carries. Running it
   does, only when this computer has confirmed that exact code: otherwise the node fails with `untrusted_code`, also when
   an earlier run left results. What a function returns is not kept to be used again.
@@ -586,6 +603,18 @@ when the project is saved. Nothing is run from here yet.
   In the node and the panel a value is kept when its field is left (or with Enter), a box or a choice at once. A value
   that is not valid (not a number, an expression Core cannot read) is not saved: the field says why and keeps what was
   typed. Datasets are chosen by connecting them, and the result of a step is its node's output.
+- **Values from somewhere else:** **Parameters**, in the toolbar, are values of a fixed type (number, whole number, text, yes
+  or no, date) that the steps use by name. One is written once, with its limits or the values it allows, and is
+  changed in one place. It is of the workflow, of the project, or of this computer (also in **Home → Settings**): one of
+  the workflow without a value of its own takes the project's or, if it has none, the computer's. In the panel, the button beside a
+  field takes its value from a parameter, from an expression of parameters or from another step, and **Names in its
+  expressions** does the same with a name of an expression, which is a column otherwise. The node says each one and what
+  it is worth.
+  - **Values**, in the menus of the canvas, are steps that take one value out of a table: the highest of a column, its
+    mean, how many rows there are. A dotted line goes to the steps that use it; removing the line releases the name.
+  - **Run with other values…**, in the menu beside **Run**, is for one run: the workflow stays as it is, and the results,
+    the logs and the history say the values it had. When a value is missing, **Run** asks for it; what starts by itself
+    leaves out the steps that wait for one.
 - **My operations:** the node has the function or the macro at the version it has now, with the fields it asks for.
   One of the library is copied to the project. When the code has not been reviewed on this computer (an imported workflow, for example)
   the node says so and does not run; **Review code** in the panel shows it and lets you allow it.

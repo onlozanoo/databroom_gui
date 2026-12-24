@@ -457,6 +457,22 @@ class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistor
                 self._view = self._pipeline_view = None
             return self.state()
 
+    def set_parameters(self, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """The parameters of the project: values its workflows can take by their name (declared as those of a
+        workflow)."""
+        with self._lock:
+            settings = self._require().setdefault("settings", {})
+            try:
+                kept = core_adapter.check_parameters(items)
+            except CoreOperationError as exc:
+                raise ProjectError(exc.code, exc.message, status_code=422, details=exc.details) from exc
+            if kept != settings.get("parameters", []):
+                settings["parameters"] = kept
+                if not kept:
+                    settings.pop("parameters")
+                self.dirty = True
+            return self.state()
+
     def save(self) -> Dict[str, Any]:
         with self._lock:
             manifest = self._require()

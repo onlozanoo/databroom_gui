@@ -18,9 +18,11 @@ interface RunMenuProps {
   onPolicy: (policy: ErrorPolicy) => void;
   /** Open what it may use of this computer. */
   onResources: () => void;
+  /** Ask for values of its parameters only for a run, when it has any. */
+  onOther?: () => void;
 }
 
-export function RunMenu({ execution, selected, name, onMode, policy, onPolicy, onResources }: RunMenuProps) {
+export function RunMenu({ execution, selected, name, onMode, policy, onPolicy, onResources, onOther }: RunMenuProps) {
   const { t } = useTranslation();
   const { start, cancel, running, mode, runnable } = execution;
   const one = selected.length === 1;
@@ -68,6 +70,7 @@ export function RunMenu({ execution, selected, name, onMode, policy, onPolicy, o
         <DropdownMenu.Portal>
           <DropdownMenu.Content className={menu.menu} align="start" sideOffset={4} collisionPadding={8}>
             {item(t("pipeline.runAll"), all)}
+            {onOther && item(t("parameters.runItem"), onOther)}
             {item(one ? t("pipeline.runUntil", { name }) : t("pipeline.runSelection"),
               () => void start({ mode: "full", scope: one ? "until" : "selection", targets: selected }), can)}
             {item(one ? t("pipeline.runBranch", { name }) : t("pipeline.runBranches"),

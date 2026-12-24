@@ -373,8 +373,12 @@ The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files,
 6. To keep a result as it is now, press **Freeze the result** in the panel of its node: it gives that table whatever
    changes before it, says when it is outdated, and is taken again only when you ask. A source can also stay at an earlier
    step of its dataset.
-7. Notes, comments and groups document the graph; none of them change what is computed.
-8. Branches run two at a time, and what takes long is kept in the project's folder for the next time you open it. The
+7. **Parameters** are values with a name and a type, such as a lowest balance, that steps use in their fields and expressions
+   instead of a number written in each one. They are of the workflow, the project or your computer, and **Run with other
+   values…** changes them for one run only. A step can also take a value out of a table, such as the highest date, for others
+   to use.
+8. Notes, comments and groups document the graph; none of them change what is computed.
+9. Branches run two at a time, and what takes long is kept in the project's folder for the next time you open it. The
    memory and disk it may use, and how many steps run at once, are in **Settings** and, for one workflow, in the menu beside
    **Run**.
 
@@ -455,12 +459,12 @@ It also works the other way: a pipeline saved by the CLI or the Python API opens
 
 ## ⚙️ Configuration
 
-Language, theme, the engine selected when importing, the time limit of scripts, your own operations and pickle files, and the memory and disk of the workflows are in **Settings**. These environment variables are optional:
+Language, theme, the engine selected when importing, the time limit of scripts, your own operations and pickle files, and the parameters, the memory and the disk of the workflows are in **Settings**. These environment variables are optional:
 
 | Variable | Purpose | Default |
 |---|---|---|
 | `DATABROOM_GUI_PROJECTS_DIR` | Folder suggested for new projects | `Documents/Databroom` |
-| `DATABROOM_GUI_CONFIG_DIR` | Recent projects, your library of operations, the scripts and code you trust, and the limits of the workflows | The user's configuration folder |
+| `DATABROOM_GUI_CONFIG_DIR` | Recent projects, your library of operations, the scripts and code you trust, and the parameters and limits of the workflows | The user's configuration folder |
 | `DATABROOM_GUI_STATE_MEMORY_MB` | Memory for the earlier states of the active dataset (`0` keeps none) | `512` |
 | `DATABROOM_RSCRIPT` | Path to `Rscript`, if it is not found | Detected |
 

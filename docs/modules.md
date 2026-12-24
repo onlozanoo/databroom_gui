@@ -41,6 +41,7 @@ A module builds on what the shell shares. It never imports another module.
 |---|---|---|
 | API | `src/api/` | Every request to the server (React Query hooks): the project and its manifest (`projects.ts`), datasets, their tables and steps (`datasets.ts`), samples (`samples.ts`), code (`code.ts`), own operations (`custom.ts`), pipelines, scripts and runs, snapshots. `client.ts` sends them. `runTask` is for long work, which the status bar lists with Cancel (`tasks.ts`). |
 | Workspace | `src/workspace/` | The workspace panel and its sections (datasets, pipelines, operations, scripts, snapshots), the dialogs for importing, read options, rows, exporting and own operations (`useWorkspaceDialogs` in `store.ts`), the state of a dataset being shown (`historyView.ts`: `useHistoryView`, `useViewedStep`) and the text that describes a sample (`sampleDraft.ts`) |
+| Parameters | `src/parameters/` | The list and the form of the parameters of a workflow, a project or this computer, and the rules of a value that is typed |
 | Operations | `src/operations/` | Forms of Core operations from the registry (`ParamField`, `form.ts`), their translated titles and details, own operations and macros |
 | Code | `src/code/` | The code the modules show and run: scripts and drafts (`store.ts`), generated code (`useCode`), running functions (`RunningFunctions`), reviewing code before trusting it |
 | Interface | `src/ui/`, `src/theme/` | Dialog, code editor, buttons, forms and menus; the theme tokens of both themes |

@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Cpu, FilePlus2, FolderInput, FolderOutput, Redo2, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import { Cpu, FilePlus2, FolderInput, FolderOutput, Redo2, Trash2, TriangleAlert, Undo2, Variable, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 
 import { ApiError } from "../../api/client";
 import { useOwnOperations, useReadFunction, useReadMacro } from "../../api/custom";
+import { useComputerParameters, type Parameter } from "../../api/parameters";
 import { customKey, projectKey, useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import type { ProjectState } from "../../api/types";
@@ -14,10 +15,12 @@ import {
   useNodeInputs, useSnapshotStates, useWorkflowCatalog, workflowKey, type FollowMode, type NodeComponent, type NodeSnapshot,
   type SnapshotState, type Workflow, type WorkflowDocument, type WorkflowNode,
 } from "../../api/workflows";
+import { givenIn } from "../../api/workflowRuns";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import type { WorkflowPlace } from "../../workspace/links";
+import { takesOf, type NodeValues } from "./Bindings";
 import { Canvas, type CanvasConnection, type CanvasHandle, type Selection } from "./Canvas";
 import { copyItems, pasteItems, type Clip } from "./clipboard";
 import { DeleteWorkflowDialog, ExportWorkflowDialog, ImportWorkflowDialog, NewWorkflowDialog } from "./Dialogs";
@@ -25,7 +28,9 @@ import {
   applyGraphEdit, groupOf, groupsOf, isFrozen, itemBoxes, newId, notesOf, portsOf, type Point,
 } from "./graphAdapter";
 import { EngineDialog, useEngineLevels } from "./Engines";
-import { policyOf, useExecution, type ErrorPolicy, type ExecutionMode } from "./execution";
+import {
+  lackingParameters, policyOf, useExecution, type Asked, type ErrorPolicy, type Execution, type ExecutionMode,
+} from "./execution";
 import { NodePanel } from "./NodePanel";
 import {
   applyChange, carriedBy, carriedOperation, nodeOperation, parametersOf, quickParams, withParameters, type ConfigChange,
@@ -40,9 +45,12 @@ import { RunMenu } from "./RunMenu";
 import { QuickParameters, type NodeForm } from "./Parameters";
 import styles from "./PipelineBuilder.module.css";
 import { openWorkflow, useWorkflowEditor, useWorkflowStore } from "./store";
+import { measuresOf } from "./ValueSettings";
+import { ParametersOfWorkflow, RunValuesDialog } from "./WorkflowParameters";
 
 const NOTHING: Selection = { nodes: [], edges: [] };
 const NO_STATES: Record<string, SnapshotState> = {};
+const NO_PARAMETERS: Parameter[] = [];
 /** The room a node takes: one added where another is goes beside it. */
 const NODE = { width: 220, height: 80, below: 140 };
 /** How far a copy is put from what it copies. */
@@ -67,7 +75,7 @@ type Place = (
   config: Record<string, unknown>, label?: string, made?: { snapshot?: NodeSnapshot; component?: NodeComponent },
 ) => void;
 
-type DialogKind = "new" | "import" | "export" | "delete" | "engine" | "resources" | "publish" | null;
+type DialogKind = "new" | "import" | "export" | "delete" | "engine" | "resources" | "parameters" | "publish" | null;
 
 function Builder({ project }: { project: ProjectState }) {
   const { t, i18n } = useTranslation();
@@ -75,7 +83,9 @@ function Builder({ project }: { project: ProjectState }) {
   const entries = project.manifest.workflows ?? [];
   const asked = useWorkflowStore((state) => state.open[project.path]);
   const current = entries.find((entry) => entry.id === asked) ?? entries[0] ?? null;
+  const computer = useComputerParameters().data;
   const editor = useWorkflowEditor(project.path, current?.id ?? null, JSON.stringify([
+    computer,
     project.manifest.settings, project.manifest.datasets.map((dataset) => {
       const link = project.manifest.sources[dataset.source ?? ""]?.published;
       return [dataset.id, dataset.name, dataset.engine, link?.workflow, link?.node, link?.published_at];
@@ -92,8 +102,11 @@ function Builder({ project }: { project: ProjectState }) {
   const [listing, setListing] = useState(false);
 
   const { datasets, pipelines, operations: ownFiles } = project.manifest;
+  const ofProject = (project.manifest.settings as { parameters?: Parameter[] } | undefined)?.parameters ?? NO_PARAMETERS;
   /** What the results of a workflow come from, besides itself. */
-  const origins = useMemo(() => [datasets, pipelines, ownFiles], [datasets, pipelines, ownFiles]);
+  const origins = useMemo(
+    () => [datasets, pipelines, ownFiles, ofProject, computer], [datasets, pipelines, ownFiles, ofProject, computer],
+  );
   const { document, graph, edit, read } = editor;
   const engine = useEngineLevels(document, (project.manifest.settings as { engine?: unknown } | undefined)?.engine);
   const untrusted = graph?.untrusted;
@@ -191,6 +204,10 @@ function Builder({ project }: { project: ProjectState }) {
       });
     }
     if (item.kind === "subpipeline") return void copyPipeline(item.name, place);
+    if (item.kind === "value") {
+      const measure = catalog.data && measuresOf(catalog.data).find((other) => other.name === item.name);
+      return measure && place({ measure: measure.name, type: measure.types[0] });
+    }
     place({ operation: item.name, kwargs: {} });
   };
 
@@ -237,8 +254,8 @@ function Builder({ project }: { project: ProjectState }) {
       const made = await changeComponent(base, node, mode, digest);
       if (read() === base) return made; // else it changed meanwhile: from what it is now
     }
-  }, ({ config, component }) => edit((doc) => applyGraphEdit(doc, {
-    type: "component", node, config, component: component ?? undefined,
+  }, ({ config, component, bindings }) => edit((doc) => applyGraphEdit(doc, {
+    type: "component", node, config, component: component ?? undefined, bindings,
   })));
 
   /** The selected steps, or those of the selected groups, as one node; the frame left with only that node goes. */
@@ -350,6 +367,24 @@ function Builder({ project }: { project: ProjectState }) {
     return next;
   };
 
+  /** Keep a change once Core has read it and it brings no new problem to ``node``. */
+  const attempt = (change: (doc: WorkflowDocument) => WorkflowDocument, node?: string): Promise<string | null> => {
+    const next = configuring.current.then(async () => {
+      const base = read();
+      const candidate = base && change(base);
+      if (!candidate || candidate === base) return null;
+      const checked = await checkWorkflow(candidate);
+      const before = new Set(graph?.issues.map((issue) => issue.code + issue.message));
+      const refused = checked.issues.find((issue) => (issue.node_id === node || issue.code === "workflow_cycle")
+        && !before.has(issue.code + issue.message));
+      if (node && refused) return issueText(t, refused, candidate, describe);
+      edit(change);
+      return null;
+    }).catch((error: unknown) => errorText(t, error));
+    configuring.current = next;
+    return next;
+  };
+
   // the node whose parameters are shown: the only thing selected
   const selected = selection.nodes.length === 1 && !selection.edges.length
     ? document?.definition.nodes.find((node) => node.id === selection.nodes[0])
@@ -373,10 +408,25 @@ function Builder({ project }: { project: ProjectState }) {
     await configuring.current; // what was being typed
     return editor.settle();
   }, [editor.settle]);
-  const execution = useExecution({
+  const running = useExecution({
     project: project.path, id: current?.id ?? null, document, graph, revision: editor.saved?.revision ?? null, origins,
     unsent: editor.unsent, settle, engine: engine.general, selected: selected?.id ?? null,
   });
+  /** The run that waits for the values of its parameters. */
+  const [asking, setAsking] = useState<Asked | null>(null);
+  const lacking = useMemo(
+    () => (document && graph ? lackingParameters(document, graph) : []), [document, graph],
+  );
+  const declared = document?.definition.parameters ?? NO_PARAMETERS;
+  const execution: Execution = {
+    ...running,
+    start: async (what) => {
+      // what was asked with other values has them already, unless one is missing since
+      const missing = document && graph ? lackingParameters(document, graph, what).filter((id) => !(id in (what.parameters ?? {}))) : [];
+      if (missing.length) setAsking(what);
+      else await running.start(what);
+    },
+  };
   const frozen = Boolean(editor.saved?.document.definition.nodes.some(isFrozen));
   const snapshots = useSnapshotStates(project.path, current?.id ?? "", editor.saved?.revision ?? "", origins, frozen) ?? NO_STATES;
   /** The node whose table is being kept. */
@@ -401,7 +451,14 @@ function Builder({ project }: { project: ProjectState }) {
     const message = issueText(t, { ...problem, edge_id: null }, document, describe);
     return t("pipeline.columnsUnknown", { message });
   };
-  const form: NodeForm | null = selected && operation ? {
+  const values: NodeValues | null = selected && document && graph ? {
+    node: selected, document, takes: takesOf(graph, selected.id), worth: graph.parameters ?? [], describe, attempt,
+    columns: known && reaching.data && reaching.data.inputs.every((input) => input.columns)
+      ? reaching.data.inputs.flatMap((input) => input.columns!.map((column) => column.name)) : null,
+    onEdit: (change) => edit((doc) => applyGraphEdit(doc, change)),
+  } : null;
+  const form: NodeForm | null = selected && operation && values ? {
+    values,
     node: selected.id,
     operation,
     parameters: parametersOf(selected),
@@ -515,6 +572,27 @@ function Builder({ project }: { project: ProjectState }) {
       onClose={() => setDialog(null)}
     />
   );
+  const parametersDialog = dialog === "parameters" && document && graph && (
+    <ParametersOfWorkflow
+      document={document}
+      worth={graph.parameters ?? []}
+      project={ofProject}
+      describe={describe}
+      attempt={attempt}
+      onClose={() => setDialog(null)}
+    />
+  );
+  const runValuesDialog = asking && document && graph && (
+    <RunValuesDialog
+      parameters={declared}
+      worth={graph.parameters ?? []}
+      needed={lackingParameters(document, graph, asking)}
+      last={execution.runs.full ? givenIn(execution.runs.full) : {}}
+      asked={asking}
+      onRun={(what) => void running.start(what)}
+      onClose={() => setAsking(null)}
+    />
+  );
   const action = (kind: DialogKind, label: string, Icon: typeof FilePlus2, primary = false) => (
     <button type="button" className={primary ? buttons.primary : buttons.button} onClick={() => setDialog(kind)}>
       <Icon size={14} aria-hidden="true" />
@@ -578,6 +656,7 @@ function Builder({ project }: { project: ProjectState }) {
             policy={policyOf(document)}
             onPolicy={setPolicy}
             onResources={() => setDialog("resources")}
+            onOther={declared.length ? () => setAsking({ mode: "full", scope: "all", targets: [] }) : undefined}
           />
         )}
         {action("new", t("pipeline.new"), FilePlus2)}
@@ -585,6 +664,10 @@ function Builder({ project }: { project: ProjectState }) {
         {action("export", t("pipeline.export"), FolderOutput)}
         {action("delete", t("pipeline.delete"), Trash2)}
         {document && action("engine", t("pipeline.engineButton", { engine: t(`engine.${engine.current}`) }), Cpu)}
+        {document && graph && action(
+          "parameters", t(lacking.length ? "parameters.buttonLacking" : "parameters.button", { total: declared.length }),
+          lacking.length ? TriangleAlert : Variable,
+        )}
         {history("undo", Undo2)}
         {history("redo", Redo2)}
         {document && graph && (
@@ -661,6 +744,7 @@ function Builder({ project }: { project: ProjectState }) {
             />
             <NodePanel
               form={form}
+              values={values}
               engines={editor.engines}
               reaching={known ? reaching.data : undefined}
               document={document}
@@ -701,6 +785,8 @@ function Builder({ project }: { project: ProjectState }) {
       {dialogs}
       {engineDialog}
       {resourcesDialog}
+      {parametersDialog}
+      {runValuesDialog}
       {dialog === "publish" && execution.runs.full && (
         <PublishDialog
           project={project.path}

@@ -6,6 +6,7 @@ import { isLanguage, LANGUAGES, setLanguage } from "../i18n";
 import { SCALES, useScale } from "../theme/scale";
 import { useTheme, type ThemePreference } from "../theme/theme";
 import { ENGINES, useWorkspaceDialogs } from "../workspace/store";
+import { ComputerParameters } from "./ComputerParameters";
 import styles from "./PreferencesControls.module.css";
 import { ResourceSettings } from "./ResourceSettings";
 import { useScaleText } from "./scaleText";
@@ -104,6 +105,7 @@ export function PreferencesControls() {
           </label>
         ))}
       </fieldset>
+      <ComputerParameters />
       <ResourceSettings />
     </div>
   );

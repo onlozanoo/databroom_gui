@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 
 import type { TaskSummary } from "../api/client";
+import type { Parameter } from "../api/parameters";
 import type { CacheUsage, Resources } from "../api/resources";
 import { ownRoutes, readSource, type FakeOwn } from "./fakeOwn";
 import { noWorkflows, workflowRoutes, type FakeWorkflows } from "./fakeWorkflows";
@@ -92,6 +93,8 @@ interface FakeState {
   project: ProjectState | null;
   /** The general limits of the workflows, and what the open project keeps. */
   resources: Resources;
+  /** The parameters of this computer. */
+  parameters: Parameter[];
   cacheUsage: CacheUsage;
   /** Preview per dataset id; a missing one answers like a moved source file. */
   previews: Record<string, DatasetPreview>;
@@ -189,6 +192,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     own: { project: {}, library: {}, trusted: new Set(), runs: [], running: null },
     workflows: noWorkflows(),
     resources: { memory_mb: 512, disk_mb: 2048, parallel: 2 },
+    parameters: [],
     cacheUsage: { memory_bytes: 0, disk: { results: 0, bytes: 0 } },
     ...initial,
   };
@@ -264,6 +268,9 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
   const workflows = workflowRoutes(state.workflows, {
     json, fail,
     project: () => state.project,
+    parameters: () => [
+      (state.project?.manifest.settings as { parameters?: Parameter[] } | undefined)?.parameters ?? [], state.parameters,
+    ],
     untrusted: (text) => {
       const read = readSource(text);
       return read && !state.own.trusted.has(read.sha256) ? { name: read.name, source: text, sha256: read.sha256 } : null;
@@ -866,6 +873,11 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           return json(links());
         case "GET /api/settings/resources":
           return json(state.resources);
+        case "GET /api/settings/parameters":
+          return json({ parameters: state.parameters });
+        case "PUT /api/settings/parameters":
+          state.parameters = body.parameters;
+          return json({ parameters: state.parameters });
         case "PUT /api/settings/resources":
           state.resources = body;
           return json(state.resources);
@@ -1082,6 +1094,13 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           if (body.engine) {
             state.project.manifest = {
               ...state.project.manifest, settings: body.engine === "inherit" ? {} : { engine: body.engine },
+            };
+          }
+          if (body.parameters) {
+            const { parameters: _, ...settings } = state.project.manifest.settings as Record<string, unknown>;
+            state.project.manifest = {
+              ...state.project.manifest,
+              settings: { ...settings, ...(body.parameters.length ? { parameters: body.parameters } : {}) },
             };
           }
           return json(state.project);

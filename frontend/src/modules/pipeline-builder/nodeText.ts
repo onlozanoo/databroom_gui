@@ -14,8 +14,8 @@ export interface NodeText {
   warning?: string;
 }
 
-const KINDS = ["source", "operation", "combine", "validation", "custom", "subpipeline", "output"];
-const PORTS = ["input", "inputs", "left", "right", "result", "dataset", "fallback"];
+const KINDS = ["source", "operation", "combine", "validation", "custom", "subpipeline", "value", "output"];
+const PORTS = ["input", "inputs", "left", "right", "result", "dataset", "fallback", "value"];
 
 export const kindText = (t: TFunction, kind: string) => (KINDS.includes(kind) ? t(`pipeline.kind_${kind}`) : kind);
 
@@ -49,6 +49,12 @@ export function nodeText(
     return { title: name || t("pipeline.noDataset"), subtitle: kindText(t, node.kind), warning: isFrozen(node) ? undefined : warning };
   }
   if (node.kind === "output") return { title: String(node.config.name || t("pipeline.noName")), subtitle: kindText(t, node.kind) };
+  if (node.kind === "value") {
+    const { measure, column } = node.config as { measure?: string; column?: string };
+    const label = typeof node.label === "string" ? node.label.trim() : "";
+    const name = measure ? t(`pipeline.measure_${measure}`, { defaultValue: measure }) : kindText(t, node.kind);
+    return { title: label || (column ? t("pipeline.measureOf", { measure: name, column }) : name), subtitle: kindText(t, node.kind) };
+  }
   const id = node.kind === "custom" ? carriedName(node) : typeof node.config.operation === "string" ? node.config.operation : "";
   const label = typeof node.label === "string" ? node.label.trim() : "";
   const title = label || (operations.find((operation) => operation.name === id)?.title ?? (id || kindText(t, node.kind)));

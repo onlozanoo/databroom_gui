@@ -149,6 +149,7 @@ export function ExportWorkflowDialog({ id, name: initial, onClose }: { id: strin
         <p role="status">{t("pipeline.exported")}</p>
         <p className={`${forms.hint} ${forms.path}`}>{done.written}</p>
         {done.pinned?.length ? <p>{t("pipeline.exportedPinned", { names: done.pinned.join(", ") })}</p> : null}
+        {done.inherited?.length ? <p>{t("parameters.exported", { names: done.inherited.join(", ") })}</p> : null}
       </Dialog>
     );
   }

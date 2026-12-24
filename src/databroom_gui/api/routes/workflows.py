@@ -38,6 +38,7 @@ class RunBody(BaseModel):
     sample_rows: int = Field(1000, ge=1, le=100_000)
     automatic: bool = False  # nobody asked for it: refused when it would read too much
     engine: Optional[Engine] = None  # the general one: for a workflow and a project that set none
+    parameters: Dict[str, Any] = {}  # values of its parameters only for this run
 
 
 class OutputTarget(BaseModel):
@@ -138,7 +139,8 @@ def empty_cache(request: Request) -> Dict[str, Any]:
 @router.post("/workflows/check")
 def check(body: CheckBody, request: Request) -> Dict[str, Any]:
     """The problems and ports of a document that is being edited, without saving it: ``issues``, ``ports``, the code
-    to confirm (``untrusted``) and how the ``components`` of its nodes stand."""
+    to confirm (``untrusted``), what each node can take from somewhere else (``bindings``), what the ``parameters`` are
+    worth and how the ``components`` of its nodes stand."""
     return _session(request).check_document(body.document)
 
 
@@ -235,12 +237,13 @@ def export(workflow_id: str, body: ExportBody, request: Request) -> Dict[str, An
 
 @router.post("/workflows/{workflow_id}/run")
 def run(workflow_id: str, body: RunBody, request: Request):
-    """Run a workflow as it is at ``revision``: the run (status of every node, outputs, ``stale``), or a task. A new
-    one cancels the one of the same workflow and mode that is still running."""
+    """Run a workflow as it is at ``revision``: the run (status of every node, outputs, ``parameters`` with the
+    ``level`` of each value, ``stale``), or a task. 422 ``workflow_missing_parameter``: one has no value. A new one
+    cancels the one of the same workflow and mode that is still running."""
     session = _session(request)
     return as_task(request, "workflow", _name(request, workflow_id), None,
                    lambda: session.run_workflow(workflow_id, body.revision, body.scope, body.targets, body.mode,
-                                                body.sample_rows, body.engine, body.automatic),
+                                                body.sample_rows, body.engine, body.automatic, body.parameters),
                    key=f"{workflow_id} {body.mode}")
 
 

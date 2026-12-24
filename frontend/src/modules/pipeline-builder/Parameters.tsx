@@ -13,6 +13,7 @@ import { ParamField } from "../../operations/ParamField";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
+import { BindingDialog, BoundValue, TakeValue, type NodeValues } from "./Bindings";
 import { fieldChange, nodeValues, offeredColumns, quickParams, type ConfigChange, type Parameters } from "./nodeForm";
 import styles from "./PipelineBuilder.module.css";
 
@@ -28,7 +29,13 @@ export interface NodeForm {
   configure: (change: ConfigChange) => Promise<string | null>;
   /** A change refused after its field was gone. */
   onRefused: (message: string) => void;
+  /** The ones that come from somewhere else, or could. */
+  values: NodeValues;
 }
+
+/** The operation with only the parameters whose value is written in the node. */
+const written = ({ operation, values }: NodeForm): Operation =>
+  ({ ...operation, params: operation.params.filter((param) => !values.node.bindings?.[param.name]) });
 
 /** Fields that keep their value as soon as it is chosen; the others when they are left. */
 const AT_ONCE = new Set(["bool", "choice", "column", "columns"]);
@@ -113,7 +120,7 @@ function Field({ form, param, compact }: { form: NodeForm; param: OperationParam
 
 /** The few fields of the selected node, inside it. */
 export function QuickParameters({ form }: { form: NodeForm }) {
-  return <>{quickParams(form.operation).map((param) => <Field key={`${form.node} ${param.name}`} form={form} param={param} compact />)}</>;
+  return <>{quickParams(written(form)).map((param) => <Field key={`${form.node} ${param.name}`} form={form} param={param} compact />)}</>;
 }
 
 /** What a mapping or a list holds, in one line. */
@@ -126,32 +133,52 @@ function summary(value: FieldValue): string {
 export function PanelParameters({ form, title }: { form: NodeForm; title: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  /** The parameter whose value is being taken from somewhere else. */
+  const [taking, setTaking] = useState<string | null>(null);
   const values = nodeValues(form.operation, form.parameters);
+  const takes = new Set(form.values.takes.params.map((param) => param.name));
   if (!form.operation.params.length) return null;
   return (
     <div className={styles.fields}>
       {form.hint && <p className={forms.hint}>{form.hint}</p>}
-      {form.operation.params.map((param) => (param.kind === "mapping" || param.kind === "list" ? (
-        <div key={`${form.node} ${param.name}`} className={forms.field}>
-          <span className={forms.label}>{param.name}</span>
-          <span className={styles.summary}>{summary(values[param.name]) || t("pipeline.notSet")}</span>
-          <button type="button" className={buttons.button} onClick={() => setOpen(true)}>
-            {t("pipeline.editParameter", { name: param.name })}
-          </button>
-        </div>
-      ) : <Field key={`${form.node} ${param.name}`} form={form} param={param} />))}
+      {form.operation.params.map((param) => {
+        const key = `${form.node} ${param.name}`;
+        const source = form.values.node.bindings?.[param.name];
+        if (source) {
+          return <BoundValue key={key} values={form.values} target={param.name} source={source} onChange={() => setTaking(param.name)} />;
+        }
+        if (param.kind === "mapping" || param.kind === "list") {
+          return (
+            <div key={key} className={forms.field}>
+              <span className={forms.label}>{param.name}</span>
+              <span className={styles.summary}>{summary(values[param.name]) || t("pipeline.notSet")}</span>
+              <button type="button" className={buttons.button} onClick={() => setOpen(true)}>
+                {t("pipeline.editParameter", { name: param.name })}
+              </button>
+            </div>
+          );
+        }
+        return (
+          <div key={key} className={styles.linkable}>
+            <Field form={form} param={param} />
+            {takes.has(param.name) && <TakeValue name={param.name} onClick={() => setTaking(param.name)} />}
+          </div>
+        );
+      })}
       <button type="button" className={buttons.button} onClick={() => setOpen(true)}>
         <SlidersHorizontal size={14} aria-hidden="true" />
         {t("pipeline.configure")}
       </button>
+      {taking && <BindingDialog values={form.values} target={taking} onClose={() => setTaking(null)} />}
       {open && <ParametersDialog form={form} title={title} onClose={() => setOpen(false)} />}
     </div>
   );
 }
 
 /** The whole form of the operation: it asks for what is required and keeps nothing until it is saved. */
-function ParametersDialog({ form, title, onClose }: { form: NodeForm; title: string; onClose: () => void }) {
+function ParametersDialog({ form: whole, title, onClose }: { form: NodeForm; title: string; onClose: () => void }) {
   const { t } = useTranslation();
+  const [form] = useState(() => ({ ...whole, operation: written(whole) }));
   const [initial] = useState(() => nodeValues(form.operation, form.parameters));
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<Record<string, FieldError>>({});
@@ -160,14 +187,14 @@ function ParametersDialog({ form, title, onClose }: { form: NodeForm; title: str
   const body = useRef<HTMLFormElement>(null);
 
   const save = async () => {
-    const whole = buildKwargs(form.operation, values);
-    setErrors(whole.errors);
+    const all = buildKwargs(form.operation, values);
+    setErrors(all.errors);
     setRefused(null);
     const touched = form.operation.params
       .map((param) => param.name)
       .filter((name) => JSON.stringify(values[name]) !== JSON.stringify(initial[name]));
     const { change } = fieldChange(form.operation, values, touched);
-    if (!whole.kwargs || !change) return;
+    if (!all.kwargs || !change) return;
     setSaving(true);
     const message = await form.configure(change);
     setSaving(false);

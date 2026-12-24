@@ -145,6 +145,46 @@ def workflow_catalog() -> Dict[str, Any]:
     return _workflow(lambda core: {"port_types": core.port_types(), "nodes": core.describe_nodes()})
 
 
+# -- parameters: of the workflow, the project and the computer, and the values of one run --------------------------
+
+def check_parameters(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Declarations of parameters as Core reads them (CoreOperationError ``workflow_<code>``)."""
+    return _workflow(lambda core: core.parse_parameters(items))
+
+
+def usable_parameters(items: Any) -> List[Dict[str, Any]]:
+    """The declarations of a list that nobody checked that are right, the first one of each name."""
+    found: List[Dict[str, Any]] = []
+    for item in items if isinstance(items, list) else []:
+        try:
+            found = check_parameters([*found, item])
+        except CoreOperationError:
+            continue
+    return found
+
+
+def parameter_values(document: Dict[str, Any], outside: Dict[str, Any],
+                     given: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """What each parameter of a workflow is worth: ``id``, ``type``, ``value``, the ``level`` it comes from and, when
+    it cannot be used, ``code`` and ``message``. ``given``: the values of one run. ``outside``: ``project_parameters``
+    and ``global_parameters``."""
+    values = _workflow(lambda core: core.parameter_values(core.parse_workflow(document), parameters=given, **outside))
+    return [{**item.to_dict(), "code": item.code and f"workflow_{item.code}", "message": item.message}
+            for item in values]
+
+
+def with_parameter_values(document: Dict[str, Any], outside: Dict[str, Any],
+                          given: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The workflow with those values as its own. A parameter without a value that can be used stays as it is."""
+    if not document["definition"].get("parameters") and not given:
+        return document
+    values = {item["id"]: item["value"] for item in parameter_values(document, outside, given)
+              if item["level"] is not None and item["code"] is None}
+    declared = [{**item, "default": values[item["id"]]} if item["id"] in values else item
+                for item in document["definition"].get("parameters", [])]
+    return {**document, "definition": {**document["definition"], "parameters": declared}}
+
+
 def _node_steps(node: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The steps a node carries: what a custom node runs, a subpipeline's pipeline and a source's history."""
     config = node["config"]
@@ -312,20 +352,24 @@ def file_sha256(path: str) -> str:
 
 def inspect_workflow(document: Dict[str, Any]) -> Dict[str, Any]:
     """What stops the graph from running (``issues``, coded like the errors), the ports of each node that can tell
-    them (``ports``) and the users' functions its nodes carry that this computer does not trust (``untrusted``)."""
+    them (``ports``), what each one can take from somewhere else (``bindings``: ``params`` with their ``types``, and
+    ``names`` of its expressions) and the users' functions its nodes carry that this computer does not trust
+    (``untrusted``)."""
     def inspect(core):
         parsed = core.parse_workflow(document)
-        ports = {}
+        ports, bindings = {}, {}
         for node in parsed.nodes:
             try:
                 ports[node["id"]] = core.node_ports(node)
+                bindings[node["id"]] = core.node_bindings(node)
             except core.WorkflowError:  # check_graph reports it
                 pass
         issues = [{"code": f"workflow_{problem.code}", "message": problem.message, "node_id": problem.node_id,
                    "edge_id": problem.edge_id} for problem in core.check_graph(parsed)]
         untrusted = [{"node_id": node["id"], **code} for node in parsed.nodes if "snapshot" not in node  # not run
                      for code in untrusted_functions(_node_steps(node))]
-        return {"issues": issues, "ports": ports, "untrusted": untrusted}
+        taken = {node_id: item for node_id, item in bindings.items() if item["params"] or item["names"]}
+        return {"issues": issues, "ports": ports, "bindings": taken, "untrusted": untrusted}
 
     return _workflow(inspect)
 

@@ -4,10 +4,12 @@
  */
 import type { Edge, Node } from "@xyflow/react";
 
+import type { Binding, Parameter } from "../../api/parameters";
 import type {
   CanvasAnnotation, CanvasGroup, ErrorRule, GraphIssue, NodeComponent, NodePorts, NodeSnapshot, PortSpec, WorkflowCatalog,
   WorkflowDocument, WorkflowEdge, WorkflowGraph, WorkflowNode,
 } from "../../api/workflows";
+import { parametersOf, withParameters } from "./nodeForm";
 
 export interface Point {
   x: number;
@@ -82,13 +84,44 @@ export type GraphEdit =
   /** Freeze a node at a table, or let it be computed again. */
   | { type: "snapshot"; node: string; snapshot: NodeSnapshot | undefined }
   /** Another version of what a node was made from, or another way to follow it; without ``component``, a copy. */
-  | { type: "component"; node: string; config: Record<string, unknown>; component: NodeComponent | undefined }
+  | {
+      type: "component"; node: string; config: Record<string, unknown>; component: NodeComponent | undefined;
+      bindings?: Record<string, Binding>;
+    }
+  /** Where the value of ``target`` comes from. Without ``source`` it is written in the node again: ``value``, if any. */
+  | { type: "bind"; node: string; target: string; source: Binding; }
+  | { type: "unbind"; node: string; target: string; value?: unknown }
+  /** Every parameter of the workflow. */
+  | { type: "parameters"; parameters: Parameter[] }
   /** Another dataset for a source: what it kept of the one it had goes with it. */
   | { type: "source"; node: string; source: string }
   | { type: "reorder"; edge: string; by: 1 | -1 };
 
 /** The input of what is used when a node fails. */
 export const FALLBACK = "fallback";
+
+/** The kind of the nodes that take one value out of a table, and the port that gives it. */
+export const VALUE = "value";
+/** Where the values that other nodes give reach a node on the canvas. */
+export const VALUES_IN = "values-in";
+
+export const bindingsOf = (node: WorkflowNode): [string, Binding][] => Object.entries(node.bindings ?? {});
+
+/** The values that nodes take from others, as connections: they are drawn, but are not among those of the document. */
+export function valueLinks(document: WorkflowDocument): WorkflowEdge[] {
+  return document.definition.nodes.flatMap((node) => bindingsOf(node).flatMap(([target, source]) => ("node" in source ? [{
+    id: `value:${node.id}:${target}`, from: { node: source.node, port: VALUE }, to: { node: node.id, port: target },
+  }] : [])));
+}
+
+/** Whether a node takes a value from a parameter, by itself or in an expression. */
+export const usesParameter = (node: WorkflowNode, id: string): boolean => bindingsOf(node).some(([, source]) =>
+  ("parameter" in source ? source.parameter === id
+    : "expression" in source && new RegExp(`(^|[^\\w"'\`])${id}($|[^\\w"'\`])`).test(source.expression)));
+
+/** Everything that makes a node wait for another. */
+export const dependencies = (document: WorkflowDocument): WorkflowEdge[] =>
+  [...document.definition.edges, ...valueLinks(document)];
 
 /** Where a node without a saved position goes: a column of this width, a row of this height. */
 const COLUMN = 260;
@@ -128,7 +161,8 @@ export function portsOf(
 
 /** Rows by how far each node is from a source, for the nodes without a saved position. */
 function layout(document: WorkflowDocument, missing: WorkflowNode[]): Record<string, Point> {
-  const { nodes, edges } = document.definition;
+  const { nodes } = document.definition;
+  const edges = dependencies(document);
   const depth = new Map(nodes.map((node) => [node.id, 0]));
   // as many passes as nodes reach the longest path, and stop on a cycle
   for (let pass = 0; pass < nodes.length; pass++) {
@@ -146,7 +180,8 @@ function layout(document: WorkflowDocument, missing: WorkflowNode[]): Record<str
   const columns = new Map<number, number>();
   return Object.fromEntries(missing.map((node) => {
     const row = depth.get(node.id) ?? 0;
-    const column = columns.get(row) ?? 0;
+    // a value goes beside the flow of the tables
+    const column = Math.max(columns.get(row) ?? 0, node.kind === VALUE ? 1 : 0);
     columns.set(row, column + 1);
     return [node.id, { x: column * COLUMN, y: row * ROW }];
   }));
@@ -290,6 +325,16 @@ export function toFlow(
       } : {}),
     }];
   });
+  // dotted: one value, and not a table
+  for (const link of valueLinks(document)) {
+    const source = end(link.from.node, link.from.port, GROUP_OUT);
+    const target = end(link.to.node, VALUES_IN, GROUP_IN);
+    if (source.node === target.node || !taken.has(link.from.node)) continue;
+    edges.push({
+      id: link.id, source: source.node, sourceHandle: source.handle, target: target.node, targetHandle: target.handle,
+      label: link.to.port, style: { strokeDasharray: "2 4", ...(frozen.has(link.to.node) ? { opacity: 0.4 } : {}) },
+    });
+  }
   // later ones are drawn on top: a note never hides what runs
   return { nodes: [...drawnGroups, ...notes, ...steps], edges, viewport: document.presentation?.viewport };
 }
@@ -457,6 +502,10 @@ function remove(document: WorkflowDocument, ids: string[], links: string[]): Wor
   const keptEdges = edges.filter((edge) => !links.includes(edge.id) && !removed.has(edge.from.node) && !removed.has(edge.to.node));
   let next = document;
   if (removed.size || keptEdges.length !== edges.length) next = defined(document, { nodes: keptNodes, edges: keptEdges });
+  // a value from a node that goes stays asked for, and the graph says it: without it, a name would be taken for a column
+  for (const link of valueLinks(next)) {
+    if (links.includes(link.id)) next = applyGraphEdit(next, { type: "unbind", node: link.to.node, target: link.to.port });
+  }
   const saved = document.presentation?.positions;
   if (saved && Object.keys(saved).some((id) => removed.has(id))) {
     next = presented(next, { positions: Object.fromEntries(Object.entries(saved).filter(([id]) => !removed.has(id))) });
@@ -629,10 +678,36 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
     }
     case "component": {
       const node = nodes.find((item) => item.id === edit.node);
-      if (!node || (same(node.component, edit.component) && same(node.config, edit.config))) return document;
-      const { component: _, ...plain } = node;
-      const changed = { ...plain, config: edit.config, ...(edit.component ? { component: edit.component } : {}) } as WorkflowNode;
+      const bindings = edit.bindings ?? node?.bindings ?? {};
+      if (!node || (same(node.component, edit.component) && same(node.config, edit.config)
+        && same(node.bindings ?? {}, bindings))) return document;
+      const { component: _, bindings: __, ...plain } = node;
+      const changed = {
+        ...plain, config: edit.config, ...(edit.component ? { component: edit.component } : {}),
+        ...(Object.keys(bindings).length ? { bindings } : {}),
+      } as WorkflowNode;
       return defined(document, { nodes: nodes.map((item) => (item === node ? changed : item)) });
+    }
+    case "bind":
+    case "unbind": {
+      const node = nodes.find((item) => item.id === edit.node);
+      if (!node) return document;
+      const { [edit.target]: current, ...others } = node.bindings ?? {};
+      if (edit.type === "unbind" ? current === undefined : same(current, edit.source)) return document;
+      const bindings = edit.type === "bind" ? { ...node.bindings, [edit.target]: edit.source } : others;
+      const { [edit.target]: written, ...parameters } = parametersOf(node);
+      const { bindings: _, ...plain } = node;
+      const changed = { ...plain, ...(Object.keys(bindings).length ? { bindings } : {}) } as WorkflowNode;
+      // it is in one place only
+      if (edit.type === "bind" && written !== undefined) changed.config = withParameters(node, parameters);
+      if (edit.type === "unbind" && edit.value !== undefined) {
+        changed.config = withParameters(node, { ...parametersOf(node), [edit.target]: edit.value });
+      }
+      return defined(document, { nodes: nodes.map((item) => (item === node ? changed : item)) });
+    }
+    case "parameters": {
+      if (same(document.definition.parameters ?? [], edit.parameters)) return document;
+      return defined(document, { parameters: edit.parameters });
     }
     case "source": {
       const node = nodes.find((item) => item.id === edit.node);

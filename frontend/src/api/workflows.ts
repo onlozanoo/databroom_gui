@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 
 import { getJson, runTask, sendJson } from "./client";
 import { useProjectMutation, workflowsKey } from "./projects";
+import type { Binding, Parameter, ParameterType, ParameterValue } from "./parameters";
 import type { UntrustedFunction } from "./review";
 import type { Engine, EngineChoice, OwnOperation, ProjectState } from "./types";
 
@@ -12,7 +13,7 @@ export interface WorkflowDocument {
   version: number;
   id: string;
   name: string;
-  definition: { nodes: WorkflowNode[]; edges: WorkflowEdge[]; [key: string]: unknown };
+  definition: { nodes: WorkflowNode[]; edges: WorkflowEdge[]; parameters?: Parameter[]; [key: string]: unknown };
   execution?: { engine?: string; [key: string]: unknown };
   presentation?: {
     positions?: Record<string, { x: number; y: number }>;
@@ -61,7 +62,16 @@ export interface WorkflowNode {
   snapshot?: NodeSnapshot;
   /** What it was made from, and at which version. Without it, what it runs is a copy of its own. */
   component?: NodeComponent;
+  /** The values that come from somewhere else, by where they go: a parameter of its operation, or a name in its
+   *  expressions. */
+  bindings?: Record<string, Binding>;
   [key: string]: unknown;
+}
+
+/** What a node can take from somewhere else: parameters, with the types they take, and the names its expressions use. */
+export interface NodeBindings {
+  params: { name: string; types: ParameterType[] }[];
+  names: string[];
 }
 
 /** A saved pipeline, a function or a macro of the project a node was made from. */
@@ -152,6 +162,10 @@ export interface WorkflowGraph {
   untrusted: (UntrustedFunction & { node_id: string })[];
   /** Of each node made from something of the project. */
   components?: Record<string, ComponentState>;
+  /** Of each node that can take values from somewhere else. */
+  bindings?: Record<string, NodeBindings>;
+  /** What each parameter of the workflow is worth now. */
+  parameters?: ParameterValue[];
 }
 
 export interface Workflow {
@@ -189,6 +203,8 @@ export interface WorkflowCatalog {
     operations?: ({ name: string; params: string[] } & NodePorts)[];
     inputs?: PortSpec[];
     outputs?: PortSpec[];
+    /** The ones of a node that takes one value out of a table. ``column``: it is of a column. */
+    measures?: { name: string; types: ParameterType[]; column: boolean }[];
   }[];
 }
 
@@ -318,6 +334,8 @@ type NamesChange = Record<"added" | "removed" | "changed", string[]>;
 export interface ComponentChange {
   config: Record<string, unknown>;
   component: NodeComponent | null;
+  /** Those that still have a place in it. */
+  bindings?: Record<string, Binding>;
   /** Null: the version it is compared with is not kept. */
   changes: {
     same: boolean;
@@ -371,9 +389,10 @@ export const useRemoveWorkflow = () =>
   useProjectMutation((v: { id: string }) =>
     sendJson<ProjectState>("DELETE", `/workflows/${encodeURIComponent(v.id)}`),
   );
-/** ``pinned``: the names of what the workflow followed, which stays in the file at the version it has now. */
+/** ``pinned``: the names of what the workflow followed, which stays in the file at the version it has now. ``inherited``:
+ *  the parameters whose value came from the project or this computer, which the file has now as its own. */
 export const exportWorkflow = (v: { id: string; folder: string; name: string; overwrite: boolean }) =>
-  sendJson<{ written: string; pinned?: string[] }>("POST", `/workflows/${encodeURIComponent(v.id)}/export`, {
+  sendJson<{ written: string; pinned?: string[]; inherited?: string[] }>("POST", `/workflows/${encodeURIComponent(v.id)}/export`, {
     folder: v.folder,
     name: v.name,
     overwrite: v.overwrite,

@@ -6,10 +6,11 @@ import { ChevronDown, ChevronUp, FileDown, LoaderCircle, X } from "lucide-react"
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useRunProfile, useRunRows, type NodeRun, type RunMode, type WorkflowRun } from "../../api/workflowRuns";
+import { givenIn, useRunProfile, useRunRows, type NodeRun, type RunMode, type WorkflowRun } from "../../api/workflowRuns";
 import { ApiError } from "../../api/client";
 import type { WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { errorText, issueText as failureText } from "../../i18n/errors";
+import { usedText, valueText } from "../../parameters/values";
 import { useScale } from "../../theme/scale";
 import buttons from "../../ui/buttons.module.css";
 import { formatMoment, formatSize } from "../../ui/format";
@@ -103,7 +104,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
     const again = running[run.mode] ? <Waiting text={t("pipeline.state_running")} /> : (
       <NotKept
         rows={result.rows}
-        onAgain={() => void start({ mode: run.mode, scope: others.length ? "selection" : "until", targets: [...others, node.id] })}
+        onAgain={() => void start({ mode: run.mode, scope: others.length ? "selection" : "until", targets: [...others, node.id], parameters: givenIn(run) })}
       />
     );
     if (result.kept === null) return again;
@@ -218,6 +219,7 @@ const newest = (one?: WorkflowRun, other?: WorkflowRun) =>
 
 function Badges({ result, run }: { result: NodeRun; run: WorkflowRun }) {
   const { t, i18n } = useTranslation();
+  const given = (run.parameters ?? []).filter((item) => item.level === "run");
   const kind = run.mode === "full" ? "complete" : !result.sample ? "allRows" : result.approximate ? "approximate" : "sample";
   return (
     <span className={styles.badges}>
@@ -226,6 +228,9 @@ function Badges({ result, run }: { result: NodeRun; run: WorkflowRun }) {
         <span className={styles.badge} data-kind={kind} title={t(`pipeline.badgeHelp_${kind}`)}>
           {t(`pipeline.badge_${kind}`, { total: new Intl.NumberFormat(i18n.language).format(run.sample_rows) })}
         </span>
+      )}
+      {given.length > 0 && (
+        <span className={styles.badge} title={usedText(t, given)}>{t("parameters.otherValues")}</span>
       )}
       {result.engine && <span className={styles.badge}>{t(`engine.${result.engine}`)}</span>}
       {result.snapshot && (
@@ -367,6 +372,7 @@ function Logs({ run, document, describe, onSelect }: {
   };
   const notes = (node: NodeRun) => [
     ...(node.snapshot ? [t("pipeline.fromSnapshot", { date: formatMoment(node.snapshot.taken_at, i18n.language) })] : []),
+    ...Object.entries(node.values ?? {}).map(([target, value]) => `${target} = ${valueText(t, value)}`),
     ...(node.cached ? [t(`pipeline.fromCache_${node.cached_in ?? "known"}`)] : []),
     ...(node.kept === "disk" ? [t("pipeline.keptOnDisk")] : node.status === "success" && node.kept === null ? [t("pipeline.notKeptShort")] : []),
     ...node.conversions.map((item) => t(item.node ? "pipeline.converted" : "pipeline.convertedSource", {
@@ -386,6 +392,7 @@ function Logs({ run, document, describe, onSelect }: {
           time: new Date(run.started_at).toLocaleTimeString(i18n.language), seconds: time(run.seconds),
         })}
         {run.stale && ` ${t("pipeline.runOld")}`}
+        {run.parameters?.length ? ` ${t("parameters.ranWith", { values: usedText(t, run.parameters) })}` : ""}
       </p>
       <div className={styles.scroll} tabIndex={0} role="region" aria-label={t("pipeline.logsTable")}>
         <table className={`${styles.table} ${styles.logs}`}>

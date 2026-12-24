@@ -21,7 +21,7 @@ from databroom_gui.projects.manifest import now_iso
 from databroom_gui.projects.published import is_managed, named
 from databroom_gui.projects.workflows import _error
 from databroom_gui.projects.recovery import FOLDER
-from databroom_gui.services import core_adapter, function_runner, resources
+from databroom_gui.services import core_adapter, function_runner, parameters, resources
 from databroom_gui.services.core_adapter import CoreOperationError
 
 
@@ -170,6 +170,11 @@ class WorkflowRunsMixin:
         """The engine the project sets, if it does."""
         return self._require().get("settings", {}).get("engine")
 
+    def _outer_parameters(self) -> Dict[str, Any]:
+        """The parameters of the project and of this computer, as Core takes them."""
+        own = (self.manifest or {}).get("settings", {}).get("parameters")
+        return {"project_parameters": core_adapter.usable_parameters(own), "global_parameters": parameters.read()}
+
     def workflow_engines(self, document: Dict[str, Any]) -> Dict[str, Dict[str, Optional[str]]]:
         """The engine set for each node and its ``level``: ``node``, ``dataset``, ``workflow``, ``project`` or
         ``general`` (the project sets none: the one of the interface's settings)."""
@@ -189,13 +194,13 @@ class WorkflowRunsMixin:
 
     def run_workflow(self, workflow_id: str, base: str, scope: str = "all", targets: Sequence[str] = (),
                      mode: str = "full", sample_rows: int = 1000, engine: Optional[str] = None,
-                     automatic: bool = False) -> Dict[str, Any]:
+                     automatic: bool = False, given: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Run a workflow as it is (``base``: the revision the interface shows). ``engine``: the general one, used
         when neither the workflow nor the project sets one. ``automatic``: nobody asked for it, so it is refused when
-        it would read too much (``automatic_limit``)."""
+        it would read too much (``automatic_limit``). ``given``: values of its parameters only for this run."""
         with self._lock:
             document = self._workflow_at(workflow_id, base)[1]
-            ready = self._ready(workflow_id, document, scope, targets, engine)
+            ready = self._ready(workflow_id, document, scope, targets, engine, given)
             if automatic:
                 self._check_automatic(ready, mode)
             engines, session = self.workflow_engines(document), self._session_id
@@ -218,7 +223,7 @@ class WorkflowRunsMixin:
         known = {path for source in inputs.values()  # their changes are in ``states``
                  for path in (source["path"], *(item["path"] for item in source["datasets"].values()))}
         run = {"result": result, "revision": base, "started_at": started, "document": document, "states": states,
-               "asked": {"sample_rows": sample_rows, "engine": engine}, "about": about,
+               "asked": {"sample_rows": sample_rows, "engine": engine}, "given": given or {}, "about": about,
                "engines": engines, "digests": core_adapter.workflow_node_digests(ready["resolved"]),
                "files": {path: _stamp(path) for path in core_adapter.run_files(result) if path not in known}}
         with self._lock:
@@ -231,19 +236,21 @@ class WorkflowRunsMixin:
             return self._described_run(workflow_id, run)
 
     def _ready(self, workflow_id: str, document: Dict[str, Any], scope: str, targets: Sequence[str],
-               engine: Optional[str]) -> Dict[str, Any]:
+               engine: Optional[str], given: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """What a run of ``document`` takes from the project, so that it needs nothing else of it (nor the lock)."""
         try:
             planned = core_adapter.plan_workflow(document, scope, targets)
+            resolved = self._resolved(document, given)
         except CoreOperationError as exc:
             raise _error(exc) from exc
         self._refuse_cycles(workflow_id, planned)
         inputs, states = self._workflow_inputs(document, planned)
         followed = self._followed(document)
         return {"document": document, "planned": planned, "inputs": inputs, "states": states,
-                "resolved": core_adapter.resolve_components(document, followed) if followed else document,
+                "resolved": resolved,
                 "options": {"scope": scope, "targets": list(targets), "cache": self._cache(), "components": followed,
                             "default_engine": self._project_engine() or engine,
+                            "parameters": given or {}, **self._outer_parameters(),
                             "base_dir": str(self.folder / "workflows")}}
 
     @staticmethod
@@ -276,7 +283,7 @@ class WorkflowRunsMixin:
             if not edges:
                 return {"inputs": [], "problem": None, "engine": None}
             cache, folder, followed = self._cache(), self.folder, self._followed(document)
-            default = self._project_engine() or engine
+            default, outer = self._project_engine() or engine, self._outer_parameters()
             chosen = self.workflow_engines(document).get(node_id)
         origins = list(dict.fromkeys(edge["from"]["node"] for edge in edges))
         columns: Dict[str, Any] = {}
@@ -289,7 +296,7 @@ class WorkflowRunsMixin:
             result = core_adapter.run_workflow(
                 document, inputs=sources, scope="until", targets=origins, mode="preview",
                 sample_rows=INPUT_SAMPLE_ROWS, default_engine=default, cache=cache,
-                default_limits=resources.read(), base_dir=str(folder / "workflows"), components=followed)
+                default_limits=resources.read(), base_dir=str(folder / "workflows"), components=followed, **outer)
         except CoreOperationError as exc:
             gone = _missing(exc, sources)
             problem = _problem(gone.code if gone else exc.code, gone.message if gone else exc.message,
@@ -344,12 +351,15 @@ class WorkflowRunsMixin:
             if core_adapter.read_as_it_is(run["result"], node_id):
                 run["states"][node_id] = now[node_id]
 
-    def _stale_nodes(self, workflow_id: str, run: Dict[str, Any]) -> List[str]:
-        """The nodes of a run whose results are old: they, or something they depend on, changed since."""
+    def _stale_nodes(self, workflow_id: str, run: Dict[str, Any],
+                     given: Optional[Dict[str, Any]] = None) -> List[str]:
+        """The nodes of a run whose results are old: they, or something they depend on, changed since. The values that
+        were given to the run are not a change, unless it is compared with a run with others (``given``)."""
         ran = list(run["result"].nodes)
         try:
             document = self._workflow_document(self._workflow_entry(workflow_id))
-            digests = core_adapter.workflow_node_digests(self._resolved(document))
+            resolved = self._resolved(document, run["given"] if given is None else given)
+            digests = core_adapter.workflow_node_digests(resolved)
             engines = self.workflow_engines(document)
         except (ProjectError, CoreOperationError):
             return ran
@@ -390,11 +400,13 @@ class WorkflowRunsMixin:
                 return run
         raise ProjectError("run_not_found", "The results of that run are no longer kept", status_code=404)
 
-    def _current_run(self, workflow_id: str, node_id: str) -> Optional[Dict[str, Any]]:
-        """The last full run, if what it says of a node is what the node gives now."""
+    def _current_run(self, workflow_id: str, node_id: str,
+                     given: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        """The last full run, if what it says of a node is what the node gives now, with the values the workflow has or
+        with those ``given``."""
         run = self._runs.get(workflow_id, {}).get("full")
-        current = run is not None and node_id in run["result"].nodes and node_id not in self._stale_nodes(workflow_id,
-                                                                                                         run)
+        current = run is not None and node_id in run["result"].nodes and \
+            node_id not in self._stale_nodes(workflow_id, run, given or {})
         return run if current else None
 
     def _check_publishable(self, workflow_id: str, run: Dict[str, Any], nodes: Sequence[str],
