@@ -355,6 +355,10 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   desactualizado, tomarlo de nuevo, descongelarlo y deshacer, reabrir el proyecto con él, una fuente que se queda en un
   paso de su dataset y un snapshot de Data Cleaning como fuente. En Vitest, `Snapshots.test.tsx`; en Python,
   `test_workflow_snapshots.py`.
+- **Datasets publicados** (`published.spec.ts`): guardar un resultado y un paso como datasets, vinculado e independiente;
+  que el vinculado avise al cambiar su origen, se actualice con sus propios pasos y se deshaga; ir a su nodo, el problema
+  de un dataset que sale de sí mismo, reabrir el proyecto, desvincular y los archivos que se borran al cerrar. En Vitest,
+  `Published.test.tsx`; en Python, `test_published_datasets.py`.
 - **El espacio de trabajo** (`layout.spec.ts`, 5 recorridos): el tamaño de la interfaz en una pantalla de 1280×720 y su
   ajuste, el ancho del panel (ratón y teclado), el menú de módulos y los avisos del borde derecho, que se abren sin
   mover la tabla.
