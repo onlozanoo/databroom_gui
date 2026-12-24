@@ -1,19 +1,20 @@
 /** What can be put on the canvas, in the families of the menus over it and of its context menu. */
 import type { TFunction } from "i18next";
 import {
-  CircleCheckBig, Database, ListOrdered, LogOut, Merge, SlidersHorizontal, StickyNote, UserRound, type LucideIcon,
+  CircleCheckBig, Database, ListOrdered, LogOut, Merge, SlidersHorizontal, StickyNote, UserRound, Variable, type LucideIcon,
 } from "lucide-react";
 
 import type { Operation, OwnOperation, OwnOperations, ProjectManifest } from "../../api/types";
 import type { WorkflowCatalog } from "../../api/workflows";
 import { hasForm, isOffered } from "../../operations/form";
 import { definitionOf } from "../../operations/own";
+import { measuresOf } from "./ValueSettings";
 
 export interface PaletteItem {
   /** ``note``, ``markdown`` and ``group`` document the workflow: they compute nothing. ``snapshot``: a source with the
    *  data of one of the project's. */
-  kind: "source" | "snapshot" | "operation" | "combine" | "validation" | "custom" | "subpipeline" | "output" | "note" | "markdown" | "group";
-  /** The dataset of a source, the id of a snapshot, the operation of a step, ``<scope>:<type>:<name>`` of one of the user's, or what a
+  kind: "source" | "snapshot" | "operation" | "combine" | "validation" | "custom" | "subpipeline" | "value" | "output" | "note" | "markdown" | "group";
+  /** The dataset of a source, the id of a snapshot, the operation of a step, the measure of a value, ``<scope>:<type>:<name>`` of one of the user's, or what a
    *  subpipeline is made from: ``pipeline:<id>`` or ``dataset:<id>``. */
   name: string;
 }
@@ -24,7 +25,7 @@ export interface Entry extends PaletteItem {
 }
 
 export interface Family {
-  id: "source" | "operation" | "combine" | "validation" | "custom" | "subpipeline" | "output" | "document";
+  id: "source" | "operation" | "combine" | "validation" | "custom" | "subpipeline" | "value" | "output" | "document";
   title: string;
   help: string;
   icon: LucideIcon;
@@ -95,6 +96,12 @@ export function nodeFamilies(t: TFunction, { catalog, operations, manifest, own 
       id: "subpipeline", title: t("pipeline.groupSubpipelines"), help: t("pipeline.helpSubpipelines"), icon: ListOrdered,
       entries: [...pipelines, ...histories],
       empty: { long: t("pipeline.noSubpipelines"), short: t("pipeline.noSubpipelinesShort") },
+    },
+    {
+      id: "value", title: t("pipeline.groupValues"), help: t("pipeline.helpValues"), icon: Variable,
+      entries: measuresOf(catalog).map(({ name }) => ({
+        kind: "value", name, label: t(`pipeline.measure_${name}`), hint: t(`pipeline.measureHelp_${name}`),
+      })),
     },
     {
       id: "output", title: t("pipeline.groupOutput"), help: t("pipeline.helpOutput"), icon: LogOut,

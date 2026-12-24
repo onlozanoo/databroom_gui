@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { valueText } from "../../parameters/values";
 import type { NodeInfo, NodeState } from "./execution";
 import styles from "./Results.module.css";
 
@@ -16,12 +17,14 @@ export function NodeStatus({ info }: { info: NodeInfo }) {
   const { t, i18n } = useTranslation();
   const Icon = ICONS[info.state];
   const { run } = info;
-  const rows = run?.rows ?? null;
+  const value = run?.status === "success" ? run.value ?? null : null;
+  const rows = value === null ? run?.rows ?? null : null;
   return (
     <span className={styles.status} data-state={info.state}>
       <Icon size={12} aria-hidden="true" />
       <span>
         {t(`pipeline.state_${info.state}`)}
+        {value !== null && ` · ${valueText(t, value)}`}
         {rows !== null && ` · ${t(run!.sample ? "pipeline.sampleRowCount" : "pipeline.rowCount", {
           count: rows, total: new Intl.NumberFormat(i18n.language).format(rows),
         })}`}

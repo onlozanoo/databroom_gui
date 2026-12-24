@@ -209,6 +209,58 @@
   margin-bottom: var(--space-4);
 }
 
+/* a value that comes from somewhere else, in the place of its field */
+.bound {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
+
+.bound > span {
+  display: grid;
+}
+
+.names {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.names > p {
+  margin: 0;
+}
+
+.names > button {
+  justify-self: start;
+}
+
+.boundName {
+  font: var(--text-mono);
+}
+
+/* a field and the button that gives it a value from somewhere else, at the height of its label */
+.linkable {
+  position: relative;
+}
+
+.take {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin: var(--space-1) 0;
+}
+
 .explained > label:last-of-type {
   margin-bottom: var(--space-1);
 }

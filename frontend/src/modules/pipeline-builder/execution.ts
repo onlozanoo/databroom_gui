@@ -21,7 +21,8 @@ import {
   type RunScope, type WorkflowRun,
 } from "../../api/workflowRuns";
 import type { WorkflowDocument, WorkflowGraph } from "../../api/workflows";
-import { isFrozen } from "./graphAdapter";
+import type { Scalar } from "../../api/parameters";
+import { dependencies, isFrozen, usesParameter } from "./graphAdapter";
 
 export const EXECUTION_MODES = ["manual", "hybrid", "reactive"] as const;
 export type ExecutionMode = (typeof EXECUTION_MODES)[number];
@@ -84,7 +85,8 @@ export const useResults = create<ResultsState>((set, get) => ({
 
 /** The nodes that only feed frozen ones: a complete run leaves them out, as nothing uses what they give. */
 export function idleNodes(document: WorkflowDocument): Set<string> {
-  const { nodes, edges } = document.definition;
+  const { nodes } = document.definition;
+  const edges = dependencies(document);
   const frozen = new Set(nodes.filter(isFrozen).map((node) => node.id));
   const idle = new Set<string>();
   for (let grown = frozen.size > 0; grown;) {
@@ -103,21 +105,51 @@ export function idleNodes(document: WorkflowDocument): Set<string> {
 /** The nodes that can run: neither they nor anything they depend on has a problem. A frozen one depends on nothing. */
 export function runnableNodes(document: WorkflowDocument, graph: WorkflowGraph): Set<string> {
   const { nodes } = document.definition;
-  const frozen = new Set(nodes.filter(isFrozen).map((node) => node.id));
-  const edges = document.definition.edges.filter((edge) => !frozen.has(edge.to.node));
-  const broken = new Set(graph.issues.flatMap((issue) =>
+  const broken = around(document, graph.issues.flatMap((issue) =>
     issue.node_id ?? document.definition.edges.find((edge) => edge.id === issue.edge_id)?.to.node ?? []));
-  const pending = [...broken];
+  return new Set(nodes.filter((node) => !broken.has(node.id)).map((node) => node.id));
+}
+
+/** ``ids`` and the nodes that depend on them, or with ``before`` those they depend on. A frozen one depends on nothing. */
+function around(document: WorkflowDocument, ids: string[], before = false): Set<string> {
+  const frozen = new Set(document.definition.nodes.filter(isFrozen).map((node) => node.id));
+  const edges = dependencies(document).filter((edge) => !frozen.has(edge.to.node))
+    .map(({ from, to }) => (before ? [to.node, from.node] : [from.node, to.node]));
+  const found = new Set(ids);
+  const pending = [...found];
   while (pending.length) {
-    const from = pending.pop();
-    for (const edge of edges) {
-      if (edge.from.node === from && !broken.has(edge.to.node)) {
-        broken.add(edge.to.node);
-        pending.push(edge.to.node);
+    const at = pending.pop();
+    for (const [from, to] of edges) {
+      if (from === at && !found.has(to)) {
+        found.add(to);
+        pending.push(to);
       }
     }
   }
-  return new Set(nodes.filter((node) => !broken.has(node.id)).map((node) => node.id));
+  return found;
+}
+
+/** The ids of the parameters that some node needs and have no value that can be used; with ``what``, only of what that
+ *  would run. */
+export function lackingParameters(
+  document: WorkflowDocument, graph: WorkflowGraph, what?: Pick<Asked, "scope" | "targets">,
+): string[] {
+  const lacking = (graph.parameters ?? []).filter((item) => item.code !== null);
+  if (!lacking.length) return [];
+  const { nodes } = document.definition;
+  const idle = idleNodes(document);
+  const wanted = !what || what.scope === "all" ? nodes.filter((node) => !idle.has(node.id)).map((node) => node.id)
+    : what.scope === "branch" ? [...around(document, what.targets)] : what.targets;
+  const planned = around(document, wanted, true);
+  const users = nodes.filter((node) => planned.has(node.id) && !isFrozen(node));
+  return lacking.filter(({ id }) => users.some((node) => usesParameter(node, id))).map((item) => item.id);
+}
+
+/** The nodes that cannot run until a parameter is given a value: nothing starts by itself for them. */
+export function waitingNodes(document: WorkflowDocument, graph: WorkflowGraph): Set<string> {
+  const lacking = (graph.parameters ?? []).filter((item) => item.code !== null);
+  return around(document, document.definition.nodes
+    .filter((node) => !isFrozen(node) && lacking.some(({ id }) => usesParameter(node, id))).map((node) => node.id));
 }
 
 export type NodeState =
@@ -163,10 +195,12 @@ export function nodeStates(
   }));
 }
 
-interface Asked {
+export interface Asked {
   scope: RunScope;
   targets: string[];
   mode: RunMode;
+  /** Values of parameters only for this run. */
+  parameters?: Record<string, Scalar>;
 }
 
 interface Under {
@@ -290,7 +324,10 @@ export function useExecution({ project, id, document, graph, revision, origins, 
   }, [id, give]);
 
   const calm = revision !== null && !unsent && query.isSuccess;
-  const shown = selected !== null && runnable.has(selected) ? selected : null;
+  const waiting = useMemo(
+    () => (document && graph ? waitingNodes(document, graph) : new Set<string>()), [document, graph],
+  );
+  const shown = selected !== null && runnable.has(selected) && !waiting.has(selected) ? selected : null;
   const seen = shown === null ? undefined : nodeOf(runs.preview, shown);
   const previewed = Boolean(seen && !seen.stale && runs.preview!.sample_rows === sampleRows && runs.preview!.engine === engine);
   const complete = shown === null ? undefined : nodeOf(runs.full, shown);
@@ -309,7 +346,7 @@ export function useExecution({ project, id, document, graph, revision, origins, 
   }, [wantsPreview, previewFor, shown, start]);
 
   const idle = useMemo(() => (document ? idleNodes(document) : new Set<string>()), [document]);
-  const targets = [...runnable].filter((node) => !idle.has(node));
+  const targets = [...runnable].filter((node) => !idle.has(node) && !waiting.has(node));
   const missing = targets.filter((node) => {
     const result = nodeOf(runs.full, node);
     return !result || result.stale;

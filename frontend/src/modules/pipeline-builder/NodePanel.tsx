@@ -13,11 +13,12 @@ import { Breakable } from "./Breakable";
 import type { CanvasConnection, Selection } from "./Canvas";
 import { NodeComponentField, type Follow } from "./Components";
 import { NodeEngineField } from "./Engines";
+import { NameValues, type NodeValues } from "./Bindings";
 import { FailureSettings } from "./Failure";
 import { NodeCacheField } from "./Resources";
 import { InspectorResizer } from "./InspectorResizer";
 import { useInspector } from "./inspectorSize";
-import { annotationsOf, commentOf, FALLBACK, groupsOf, notesOf, portsOf, siblings, type GraphEdit } from "./graphAdapter";
+import { annotationsOf, commentOf, FALLBACK, groupsOf, notesOf, portsOf, siblings, VALUE, valueLinks, type GraphEdit } from "./graphAdapter";
 import { Comment, GroupChoice, GroupSettings, NoteSettings } from "./ItemPanel";
 import { parametersOf } from "./nodeForm";
 import { issueText, kindText, portText, type NodeText } from "./nodeText";
@@ -27,6 +28,7 @@ import styles from "./PipelineBuilder.module.css";
 import { NodeSnapshotField, SourceState, type Freezing } from "./Snapshots";
 import { StepList } from "./StepList";
 import { TextField } from "../../ui/TextField";
+import { ValueSettings } from "./ValueSettings";
 
 interface NodePanelProps {
   /** The fields of the selected node, when its operation has them. */
@@ -43,6 +45,8 @@ interface NodePanelProps {
   datasets: DatasetEntry[];
   /** The id of the workflow. */
   workflow: string;
+  /** What the values of the selected node can be. */
+  values: NodeValues | null;
   /** Freezing the selected node. */
   freezing: Freezing;
   onFollow: Follow;
@@ -67,7 +71,7 @@ export function NodePanel(props: NodePanelProps) {
   const chosen = nodes.filter((node) => selection.nodes.includes(node.id));
   const notes = notesOf(document).filter((note) => selection.nodes.includes(note.id));
   const groups = groupsOf(document).filter((group) => selection.nodes.includes(group.id));
-  const links = edges.filter((edge) => selection.edges.includes(edge.id));
+  const links = [...edges, ...valueLinks(document)].filter((edge) => selection.edges.includes(edge.id));
   const things = chosen.length + notes.length + groups.length;
   const total = things + links.length;
   if (!total) return null;
@@ -145,7 +149,7 @@ export function NodePanel(props: NodePanelProps) {
 }
 
 function Node({
-  node, titleOf, form, engines, reaching, document, graph, catalog, operations, datasets, workflow, freezing, onFollow, describe, onEdit,
+  node, titleOf, form, values, engines, reaching, document, graph, catalog, operations, datasets, workflow, freezing, onFollow, describe, onEdit,
   onConnect,
 }: NodePanelProps & { node: WorkflowNode; titleOf: (id: string) => string }) {
   const { t } = useTranslation();
@@ -157,7 +161,7 @@ function Node({
   const dataset = node.kind === "source" ? datasets.find((item) => item.name === node.config.source) : undefined;
   // every other node that gives something
   const givers = document.definition.nodes
-    .filter((item) => item.id !== node.id)
+    .filter((item) => item.id !== node.id && item.kind !== VALUE) // a value does not go through a connection
     .flatMap((item) => portsOf(document, item, graph, catalog).outputs.map((port) => ({ node: item.id, port: port.name })));
   const connect = (value: string, port: string, replaces?: string) => {
     const giver = givers.find((item) => `${item.node} ${item.port}` === value);
@@ -290,7 +294,16 @@ function Node({
           </div>
         );
       })}
+      {node.kind === VALUE && (
+        <ValueSettings
+          node={node}
+          catalog={catalog}
+          inputs={reaching?.inputs ?? []}
+          onChange={(config) => onEdit({ type: "config", node: node.id, config })}
+        />
+      )}
       {form && <PanelParameters form={form} title={text.title} />}
+      {values && <NameValues key={`names ${node.id}`} values={values} />}
       {!form && Object.keys(parameters).length > 0 && (
         <div className={forms.field}>
           <span className={forms.label}>{t("pipeline.parameters")}</span>

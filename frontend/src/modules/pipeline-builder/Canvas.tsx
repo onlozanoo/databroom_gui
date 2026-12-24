@@ -25,7 +25,8 @@ import {
 import { CanvasMenu, insertsAt } from "./CanvasMenu";
 import type { NodeInfo } from "./execution";
 import type { Family, PaletteItem } from "./families";
-import { isFrozen, toFlow, type Box, type GraphEdit, type Point } from "./graphAdapter";
+import { sourceText } from "./Bindings";
+import { bindingsOf, isFrozen, toFlow, type Box, type GraphEdit, type Point } from "./graphAdapter";
 import type { NodeText } from "./nodeText";
 
 /** What a palette item carries while it is dragged. */
@@ -110,8 +111,13 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
       if (isFrozen(node.data.node)) label = t("pipeline.nodeWithSnapshot", { name: label });
       const mark = componentMark(node.data.node, graph.components?.[node.id]);
       if (mark) label = t("pipeline.nodeWithMark", { name: label, mark: t(`pipeline.componentMark_${mark}`) });
+      const values = bindingsOf(node.data.node).map(([target, source]) => (
+        { target, ...sourceText(t, { document, worth: graph.parameters ?? [], describe }, source) }));
+      if (values.length) {
+        label = t("pipeline.nodeWithValues", { name: label, values: values.map((item) => `${item.target} ← ${item.text}`).join("; ") });
+      }
       if (node.data.comment) label = t("pipeline.nodeWithComment", { name: label });
-      return { ...node, ariaLabel: label, data: { ...node.data, text, mark } };
+      return { ...node, ariaLabel: label, data: { ...node.data, text, mark, values } };
     });
     return { nodes: described, edges, viewport };
   }, [document, graph, catalog, describe, t]);

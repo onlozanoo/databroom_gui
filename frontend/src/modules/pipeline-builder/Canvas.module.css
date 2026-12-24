@@ -103,6 +103,12 @@
   flex: none;
 }
 
+.value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .frozen[data-mark="outdated"],
 .frozen[data-mark="missing"] {
   color: var(--warn);

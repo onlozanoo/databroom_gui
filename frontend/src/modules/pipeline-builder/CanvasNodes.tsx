@@ -1,6 +1,6 @@
 /** What the canvas draws for each thing of a workflow: a step, a group and a note. */
 import { Handle, NodeResizer, Position, type NodeProps, type ResizeParams } from "@xyflow/react";
-import { Camera, ChevronDown, ChevronRight, MessageSquare, Pin, Radio, TriangleAlert } from "lucide-react";
+import { Camera, ChevronDown, ChevronRight, MessageSquare, Pin, Radio, TriangleAlert, Variable } from "lucide-react";
 import { createContext, useCallback, useContext, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -10,12 +10,19 @@ import { Breakable } from "./Breakable";
 import styles from "./Canvas.module.css";
 import type { NodeInfo } from "./execution";
 import {
-  GROUP_IN, GROUP_OUT, isFrozen, SIZE, type Box, type GroupFlowNode, type NoteFlowNode, type StepFlowNode,
+  bindingsOf, GROUP_IN, GROUP_OUT, isFrozen, SIZE, VALUES_IN, type Box, type GroupFlowNode, type NoteFlowNode, type StepFlowNode,
 } from "./graphAdapter";
 import { NodeStatus } from "./NodeStatus";
 import { portText, type NodeText } from "./nodeText";
 
-export type StepNode = StepFlowNode & { data: StepFlowNode["data"] & { text: NodeText; mark?: ComponentMark | null } };
+export type StepNode = StepFlowNode & { data: StepFlowNode["data"] & { text: NodeText; mark?: ComponentMark | null; values?: BoundText[] } };
+/** A value of a node that comes from somewhere else, in words. */
+export interface BoundText {
+  target: string;
+  text: string;
+  warns: boolean;
+}
+
 export type AnyNode = StepNode | GroupFlowNode | NoteFlowNode;
 
 export interface NodeActions {
@@ -88,7 +95,7 @@ function useResize(id: string) {
 
 export function StepView({ data }: NodeProps<StepNode>) {
   const { t } = useTranslation();
-  const { ports, text, issues, comment, mark } = data;
+  const { ports, text, issues, comment, mark, values = [] } = data;
   const quick = useContext(Quick);
   const state = useContext(States)[data.node.id];
   const problem = issues.length > 0 || Boolean(text.warning);
@@ -107,6 +114,9 @@ export function StepView({ data }: NodeProps<StepNode>) {
           aria-label={t("pipeline.inputHandle", { port: portText(t, port.name), node: text.title })}
         />
       ))}
+      {bindingsOf(data.node).some(([, source]) => "node" in source) && (
+        <Handle id={VALUES_IN} type="target" position={Position.Right} className={styles.handle} isConnectable={false} />
+      )}
       {ports.inputs.length > 1 && (
         <div className={styles.ports} aria-hidden="true">
           {ports.inputs.map((port) => <span key={port.name}>{portText(t, port.name)}</span>)}
@@ -118,6 +128,12 @@ export function StepView({ data }: NodeProps<StepNode>) {
         {comment && <span className={styles.comment} title={comment}><MessageSquare size={14} aria-hidden="true" /></span>}
       </div>
       <div className={styles.subtitle}>{text.subtitle}</div>
+      {values.map(({ target, text: from, warns }) => (
+        <div key={target} className={styles.frozen} data-mark={warns ? "outdated" : "kept"}>
+          <Variable size={12} aria-hidden="true" />
+          <span className={styles.value}>{target} ← {from}</span>
+        </div>
+      ))}
       {mark && <Version mark={mark} />}
       {isFrozen(data.node) && <Frozen id={data.node.id} />}
       {state && <NodeStatus info={state} />}

@@ -10,6 +10,8 @@ import type {
 import type { DatasetLink } from "../api/published";
 import type { DataSource, DatasetEntry, Engine, EngineChoice, OwnOperation, ProjectState } from "../api/types";
 import type { NewDataset } from "../api/published";
+import type { Parameter } from "../api/parameters";
+import { lackingIn, MEASURES, takesOf, usedIn, valueIssues, valuesIn, worthOf } from "./fakeParameters";
 import { NODE_PARAMS } from "./workflowOperations";
 
 const port = (name: string, extra: Partial<{ variadic: boolean; min: number }> = {}) =>
@@ -34,6 +36,10 @@ export const WORKFLOW_CATALOG: WorkflowCatalog = {
     { kind: "validation", operations: [step("validate"), step("reconcile", [port("left"), port("right")])] },
     { kind: "custom", inputs: [port("input")], outputs: [port("result")] },
     { kind: "subpipeline", inputs: [port("input")], outputs: [port("result")] },
+    {
+      kind: "value", inputs: [port("input")], outputs: [{ ...port("value"), type: "float" }],
+      measures: MEASURES.map((item) => ({ ...item, types: [...item.types] })),
+    },
     { kind: "output", inputs: [port("input")], outputs: [] },
   ],
 };
@@ -93,7 +99,11 @@ function check(document: WorkflowDocument, untrusted: Server["untrusted"]): Work
     const found = node.kind === "custom" && typeof source === "string" ? untrusted(source) : null;
     return found ? [{ ...found, node_id: node.id }] : [];
   });
-  return { issues, ports: {}, untrusted: code };
+  const bindings = Object.fromEntries(nodes.flatMap((node) => {
+    const takes = takesOf(node);
+    return takes ? [[node.id, takes]] : [];
+  }));
+  return { issues: [...issues, ...valueIssues(document)], ports: {}, untrusted: code, bindings };
 }
 
 export interface FakeWorkflows {
@@ -165,6 +175,8 @@ interface Server {
   json: (body: unknown, status?: number) => Response;
   fail: (code: string, status?: number, details?: unknown) => Response;
   project: () => ProjectState | null;
+  /** The parameters of the project and those of the computer. */
+  parameters: () => [Parameter[], Parameter[]];
   /** One of the user's operations, and what a step that runs it has; ``state``: of the project, when it was copied from the library. */
   operation: (name: string, type: OwnOperation["type"], scope: OwnOperation["scope"]) =>
     { title: string; config: Record<string, unknown>; state: ProjectState | null } | null;
@@ -201,7 +213,10 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     },
   });
   const checked = (document: WorkflowDocument): WorkflowGraph =>
-    ({ ...check(document, server.untrusted), components: componentsOf(document) });
+    ({
+      ...check(document, server.untrusted), components: componentsOf(document),
+      parameters: worthOf(document, ...server.parameters()),
+    });
   const change = (document: WorkflowDocument, id: string, mode: FollowMode, digest: string | null) => {
     const { component, config } = document.definition.nodes.find((node) => node.id === id)!;
     if (!component) return server.fail("not_component", 409);
@@ -319,9 +334,11 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
   const around = (document: WorkflowDocument, ids: string[], way: "before" | "after"): Set<string> => {
     const found = new Set(ids);
     const frozen = document.definition.nodes.filter((node) => node.snapshot).map((node) => node.id);
+    const values = document.definition.nodes.flatMap((node) => Object.entries(node.bindings ?? {}).flatMap(([port, source]) =>
+      ("node" in source ? [{ from: { node: source.node, port: "value" }, to: { node: node.id, port } }] : [])));
     for (let grown = true; grown;) {
       grown = false;
-      for (const { from, to } of document.definition.edges.filter((edge) => !frozen.includes(edge.to.node))) {
+      for (const { from, to } of [...document.definition.edges, ...values].filter((edge) => !frozen.includes(edge.to.node))) {
         const [near, next] = way === "before" ? [to.node, from.node] : [from.node, to.node];
         if (found.has(near) && !found.has(next)) grown = Boolean(found.add(next));
       }
@@ -345,6 +362,7 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       return wrong.includes(node) && from ? { kind: ruleOf(node)!, node: from.from.node } : null;
     };
     const lost = around(document, failing, "after");
+    const worth = worthOf(document, ...server.parameters(), body.parameters);
     const preview = body.mode === "preview";
     const outputs = nodes.filter((node) => node.kind === "output" && planned.has(node.id) && !lost.has(node.id));
     const partial = document.execution?.error_policy === "fail_branch" && outputs.length > 0;
@@ -354,12 +372,14 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       seconds: 0.5, started_at: `2026-12-23T10:00:${String(ran).padStart(2, "0")}+00:00`, revision: body.revision,
       sample_rows: body.sample_rows, engine: body.engine, stale: false,
       outputs: failing.length && !partial ? {} : Object.fromEntries(outputs.map((node) => [node.id, String(node.config.name)])),
+      parameters: usedIn(worth),
       nodes: nodes.filter((node) => planned.has(node.id)).map((node) => {
         const failed = failing.includes(node.id);
         const good = !lost.has(node.id);
         return {
           node_id: node.id, status: good ? "success" : failed ? "failed" : "blocked", rows: good ? (preview ? 2 : 250) : null,
           columns: null, sample: good && preview, approximate: good && preview && node.kind === "combine", cached: false, cached_in: null,
+          values: valuesIn(node, worth), ...(node.kind === "value" && good ? { value: 42 } : {}),
           kept: !good ? null : node.kind === "output" || body.targets.includes(node.id) ? "result"
             : state.lost.includes(node.id) ? null : "memory",
           engine: good ? "pandas" : null, conversions: [], seconds: 0.1, code: failed ? "workflow_execution_failed" : null,
@@ -391,7 +411,14 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     };
     const other = ({ component }: WorkflowRun["nodes"][0]) =>
       component?.mode === "live" && latest(component.id)?.digest !== component.digest;
-    const changed = run.nodes.filter((node) => other(node) || config(document, node.node_id) !== config(now, node.node_id));
+    const worth = worthOf(now, ...server.parameters(), Object.fromEntries(
+      (run.parameters ?? []).filter((item) => item.level === "run").map((item) => [item.id, item.value])));
+    const revalued = (id: string) => {
+      const node = now.definition.nodes.find((item) => item.id === id);
+      return JSON.stringify(run.nodes.find((item) => item.node_id === id)?.values ?? {})
+        !== JSON.stringify(node && !lackingIn([node], worth) ? valuesIn(node, worth) : {});
+    };
+    const changed = run.nodes.filter((node) => other(node) || revalued(node.node_id) || config(document, node.node_id) !== config(now, node.node_id));
     const old = around(document, changed.map((node) => node.node_id), "after");
     return { ...run, stale: old.size > 0, nodes: run.nodes.map((node) => ({ ...node, stale: old.has(node.node_id) })) };
   });
@@ -404,7 +431,11 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     if (rest === "progress") return server.json({ full: null, preview: null });
     if (rest === "run") {
       const answer = () => {
-        const refused = state.refuseRun?.(body);
+        const document = state.documents[id];
+        const wanted = document.definition.nodes.filter((node) => body.scope === "all"
+          || around(document, body.targets, "before").has(node.id));
+        const refused = state.refuseRun?.(body)
+          ?? (lackingIn(wanted, worthOf(document, ...server.parameters(), body.parameters)) ? { code: "workflow_missing_parameter" } : null);
         return refused ? server.fail(refused.code, 409, refused.details) : server.json(runNow(id, body));
       };
       return state.holdRun ? state.holdRun(body).then(answer) : answer();
@@ -529,7 +560,9 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       if (state.exported.includes(target) && !body.overwrite) return server.fail("file_exists", 409);
       state.exported.push(target);
       const followed = state.documents[id].definition.nodes.filter((node) => node.component?.mode === "live");
-      return server.json({ written: target, pinned: [...new Set(followed.map((node) => String(node.component!.name)))] });
+      const inherited = worthOf(state.documents[id], ...server.parameters())
+        .filter((item) => item.level === "project" || item.level === "global").map((item) => item.id);
+      return server.json({ written: target, inherited, pinned: [...new Set(followed.map((node) => String(node.component!.name)))] });
     }
     if (method === "DELETE") {
       delete state.documents[id];

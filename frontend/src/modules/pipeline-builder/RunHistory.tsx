@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useForgetHistory, useRunHistory, type RunRecord } from "../../api/workflowRuns";
 import type { WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { errorText } from "../../i18n/errors";
+import { usedText } from "../../parameters/values";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import { formatSize } from "../../ui/format";
@@ -93,7 +94,10 @@ export function RunHistory({ project, workflow, document, describe }: {
                     </div>
                   ))}
                 </td>
-                <td>{[...details(run), ...versions(run)].map((line, index) => <div key={index}>{line}</div>)}</td>
+                <td>{[
+                  ...details(run), ...versions(run),
+                  ...(run.parameters?.length ? [t("parameters.ranWith", { values: usedText(t, run.parameters) })] : []),
+                ].map((line, index) => <div key={index}>{line}</div>)}</td>
               </tr>
             ))}
           </tbody>

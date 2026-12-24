@@ -2,9 +2,11 @@
  * Copying and pasting on the canvas. A copy is a piece of a document: nodes, the connections among them, notes,
  * comments and groups. Pasting puts it in a document under new ids.
  */
+import type { Parameter } from "../../api/parameters";
 import type { CanvasAnnotation, CanvasGroup, WorkflowDocument, WorkflowEdge, WorkflowNode } from "../../api/workflows";
 import {
-  annotationsOf, applyGraphEdit, groupBox, groupOf, groupsOf, itemBoxes, newId, notesOf, type Box, type Point,
+  annotationsOf, applyGraphEdit, bindingsOf, groupBox, groupOf, groupsOf, itemBoxes, newId, notesOf, usesParameter, type Box,
+  type Point,
 } from "./graphAdapter";
 
 export interface Clip {
@@ -13,6 +15,8 @@ export interface Clip {
   /** Notes and the comments of the copied nodes. */
   annotations: CanvasAnnotation[];
   groups: CanvasGroup[];
+  /** The parameters its nodes take their values from. */
+  parameters: Parameter[];
   /** Where each node, note and group was. */
   places: Record<string, Box>;
 }
@@ -38,6 +42,7 @@ export function copyItems(document: WorkflowDocument, ids: string[]): Clip | nul
     edges: document.definition.edges.filter((edge) => copied.has(edge.from.node) && copied.has(edge.to.node)),
     annotations: [...notes, ...comments],
     groups,
+    parameters: (document.definition.parameters ?? []).filter((item) => nodes.some((node) => usesParameter(node, item.id))),
     places,
   });
 }
@@ -63,6 +68,10 @@ export function pasteItems(document: WorkflowDocument, clip: Clip, offset: Point
   const taken = new Set<unknown>(document.definition.nodes.filter((node) => node.kind === "output").map((node) => node.config.name));
   const nodes = clip.nodes.map((node) => {
     const made = { ...copy(node), id: names.get(node.id)! };
+    for (const [target, source] of bindingsOf(made)) {
+      // the value of a node that was not copied is still that of the one there
+      if ("node" in source) made.bindings![target] = { node: names.get(source.node) ?? source.node };
+    }
     if (node.kind === "output") {
       made.config.name = free(taken, node.config.name);
       taken.add(made.config.name);
@@ -89,12 +98,17 @@ export function pasteItems(document: WorkflowDocument, clip: Clip, offset: Point
     return made;
   });
 
+  // in another workflow, those it does not have
+  const declared = document.definition.parameters ?? [];
+  const added = copy(clip.parameters.filter((item) => !declared.some((other) => other.id === item.id)));
+
   let result: WorkflowDocument = {
     ...document,
     definition: {
       ...document.definition,
       nodes: [...document.definition.nodes, ...nodes],
       edges: [...document.definition.edges, ...edges],
+      ...(added.length ? { parameters: [...declared, ...added] } : {}),
     },
     presentation: {
       ...document.presentation,

@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { getJson, runTask, sendJson } from "./client";
+import type { Scalar, UsedParameter } from "./parameters";
 import { runsOf } from "./projects";
 import type { CellValue, DatasetProfile, Engine, EngineChoice } from "./types";
 import { workflowKey } from "./workflows";
@@ -46,6 +47,10 @@ export interface NodeRun {
   snapshot: { path: string; sha256: string; taken_at: string | null } | null;
   /** What it was made from and the version it used (missing in older records). */
   component?: { id: string; name: string | null; mode: "pinned" | "live"; digest: string } | null;
+  /** The values it was given from somewhere else, by where they went (missing in older records). */
+  values?: Record<string, Scalar>;
+  /** The one it took out of its table. */
+  value?: Scalar;
   details?: Record<string, unknown> | null;
   /** What made it changed since. */
   stale: boolean;
@@ -70,6 +75,8 @@ export interface WorkflowRun {
   stale: boolean;
   /** The results that can be written to files: node id -> name. */
   outputs: Record<string, string>;
+  /** What each parameter was worth, and where that came from. */
+  parameters?: UsedParameter[];
   nodes: NodeRun[];
 }
 
@@ -82,7 +89,14 @@ export interface RunRequest {
   engine: EngineChoice;
   /** Nobody asked for it: the server refuses it when it would read too much. */
   automatic: boolean;
+  /** Values of parameters only for this run. */
+  parameters?: Record<string, Scalar>;
 }
+
+/** The values that were only for a run, to have it again. */
+export const givenIn = (run: Pick<WorkflowRun, "parameters">): Record<string, Scalar> => Object.fromEntries(
+  (run.parameters ?? []).filter((item) => item.level === "run").map((item) => [item.id, item.value]),
+);
 
 const url = (id: string, rest: string) => `/workflows/${encodeURIComponent(id)}/${rest}`;
 
@@ -170,6 +184,8 @@ export interface RunRecord {
   sources: Record<string, { files: { path: string; bytes: number | null; modified: string | null }[]; steps: number }>;
   /** The files written with its results, and the datasets made from them (``dataset``). */
   artifacts: { node_id: string; name: string; path: string; written_at: string; dataset?: { id: string; linked: boolean } }[];
+  /** Missing in older records. */
+  parameters?: UsedParameter[];
   nodes: Omit<NodeRun, "columns" | "stale" | "kept">[];
 }
 
