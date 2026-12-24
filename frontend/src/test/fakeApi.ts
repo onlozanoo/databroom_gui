@@ -272,7 +272,43 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       state.project = { ...state.project!, dirty: true, manifest: { ...state.project!.manifest, workflows: entries } };
       return state.project;
     },
+    addDataset: (name, source) => {
+      const { manifest } = state.project!;
+      const id = `ds_new${manifest.datasets.length}`;
+      const dataset = { id, name, source: id, steps: [] };
+      state.previews[id] = makePreview(id);
+      state.project = {
+        ...state.project!, dirty: true,
+        manifest: { ...manifest, sources: { ...manifest.sources, [id]: source }, datasets: [...manifest.datasets, dataset] },
+      };
+      return dataset;
+    },
   });
+
+  /** The datasets linked to a workflow, up to date unless the test says something else. */
+  const links = () => Object.fromEntries((state.project?.manifest.datasets ?? []).flatMap(({ id, source }) => {
+    const link = state.project!.manifest.sources[source ?? ""]?.published;
+    return link ? [[id, {
+      workflow: link.workflow, node: link.node, label: null, outdated: false, missing: null, before: [], cycle: false,
+      ...state.workflows.links[id],
+    }]] : [];
+  }));
+  /** Update a linked dataset, or unlink it. */
+  const changeLink = (id: string, unlink: boolean) => {
+    const { refuseDatasets: refused } = state.workflows;
+    if (refused) return fail(refused.code, refused.status, refused.details);
+    const { manifest } = state.project!;
+    const source = manifest.datasets.find((item) => item.id === id)!.source!;
+    const { published, ...rest } = manifest.sources[source];
+    const changed = Boolean(state.workflows.links[id]?.outdated);
+    state.workflows.links[id] = { ...state.workflows.links[id], outdated: false };
+    const now = { ...published!, published_at: "2026-12-23T11:00:00+00:00" };
+    state.project = {
+      ...state.project!, dirty: true,
+      manifest: { ...manifest, sources: { ...manifest.sources, [source]: unlink ? rest : { ...rest, published: now } } },
+    };
+    return json(unlink ? state.project : { ...state.project, refreshed: { changed } });
+  };
 
   vi.stubGlobal(
     "fetch",
@@ -288,6 +324,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       if (answer) return answer;
       const workflow = path.startsWith("/api/workflow") ? workflows(method, path, body, query) : null;
       if (workflow) return workflow;
+      const linked = path.match(/^\/api\/datasets\/([^/]+)\/(refresh|link)$/);
+      if (linked) return changeLink(linked[1], linked[2] === "link");
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
@@ -809,6 +847,8 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         }
         case "GET /api/health":
           return json(HEALTH);
+        case "GET /api/dataset-links":
+          return json(links());
         case "GET /api/settings/resources":
           return json(state.resources);
         case "PUT /api/settings/resources":

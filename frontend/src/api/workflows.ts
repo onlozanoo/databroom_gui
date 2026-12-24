@@ -113,12 +113,13 @@ export interface NodePorts {
   outputs: PortSpec[];
 }
 
-/** A problem of the graph, as Core says it: ``code`` is ``workflow_<code>``. */
+/** A problem of the graph, as Core says it (``code`` is ``workflow_<code>``), or that only the project can tell. */
 export interface GraphIssue {
   code: string;
   message: string;
   node_id: string | null;
   edge_id: string | null;
+  details?: Record<string, unknown>;
 }
 
 export interface WorkflowGraph {

@@ -24,6 +24,7 @@ import profileStyles from "../../ui/Profile.module.css";
 import { ProfileView, SchemaView } from "./ProfileViews";
 import edgeStyles from "./EdgeNotice.module.css";
 import { FallbackNotice } from "./FallbackNotice";
+import { LinkNotice } from "./LinkNotice";
 import { SampleNotice } from "./SampleNotice";
 import { CommentDialog } from "./CommentDialog";
 import { useBranchDialog, useCommentDialog, useStepEditor } from "./history";
@@ -387,6 +388,7 @@ export function DataCleaningModule() {
         <div className={edgeStyles.notices}>
           <SampleNotice key={dataset.id} dataset={dataset} />
           <FallbackNotice key={`fallback-${dataset.id}`} dataset={dataset} />
+          <LinkNotice key={`link-${dataset.id}`} dataset={dataset} />
         </div>
       </div>
       {viewing && (

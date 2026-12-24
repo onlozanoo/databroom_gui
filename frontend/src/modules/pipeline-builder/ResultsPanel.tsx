@@ -12,7 +12,7 @@ import type { WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { errorText, issueText as failureText } from "../../i18n/errors";
 import { useScale } from "../../theme/scale";
 import buttons from "../../ui/buttons.module.css";
-import { formatSize } from "../../ui/format";
+import { formatMoment, formatSize } from "../../ui/format";
 import forms from "../../ui/forms.module.css";
 import { ProfileTables, SchemaTable } from "../../ui/ProfileTables";
 import {
@@ -20,8 +20,8 @@ import {
 } from "./execution";
 import { NodeStatus } from "./NodeStatus";
 import type { NodeText } from "./nodeText";
+import { publishableNodes } from "./publishable";
 import { RunHistory } from "./RunHistory";
-import { moment } from "./Snapshots";
 import styles from "./Results.module.css";
 
 const TABS = ["preview", "schema", "profile", "logs", "history"] as const;
@@ -60,8 +60,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
   const run = mode ? runs[mode] : undefined;
   const result = mode ? resultIn(mode) : undefined;
   const logged = run ?? newest(runs.full, runs.preview);
-  const publishable = runs.full && Object.keys(runs.full.outputs).some((output) =>
-    runs.full!.nodes.some((item) => item.node_id === output && item.status === "success" && !item.stale));
+  const publishable = runs.full && publishableNodes(runs.full, selected).length > 0;
 
   const onTabKey = (event: KeyboardEvent) => {
     const at = TABS.indexOf(tab);
@@ -230,7 +229,7 @@ function Badges({ result, run }: { result: NodeRun; run: WorkflowRun }) {
       )}
       {result.engine && <span className={styles.badge}>{t(`engine.${result.engine}`)}</span>}
       {result.snapshot && (
-        <span className={styles.badge} title={t("pipeline.fromSnapshot", { date: moment(result.snapshot.taken_at, i18n.language) })}>
+        <span className={styles.badge} title={t("pipeline.fromSnapshot", { date: formatMoment(result.snapshot.taken_at, i18n.language) })}>
           {t("pipeline.snapshot_kept")}
         </span>
       )}
@@ -367,7 +366,7 @@ function Logs({ run, document, describe, onSelect }: {
     return node ? describe(node).title : id;
   };
   const notes = (node: NodeRun) => [
-    ...(node.snapshot ? [t("pipeline.fromSnapshot", { date: moment(node.snapshot.taken_at, i18n.language) })] : []),
+    ...(node.snapshot ? [t("pipeline.fromSnapshot", { date: formatMoment(node.snapshot.taken_at, i18n.language) })] : []),
     ...(node.cached ? [t(`pipeline.fromCache_${node.cached_in ?? "known"}`)] : []),
     ...(node.kept === "disk" ? [t("pipeline.keptOnDisk")] : node.status === "success" && node.kept === null ? [t("pipeline.notKeptShort")] : []),
     ...node.conversions.map((item) => t(item.node ? "pipeline.converted" : "pipeline.convertedSource", {

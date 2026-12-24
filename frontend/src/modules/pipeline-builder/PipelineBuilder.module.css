@@ -217,6 +217,46 @@
   margin: 0;
 }
 
+/* the datasets of the project a node makes */
+.made {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.made li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.made p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.madeName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.madeName svg {
+  flex: none;
+}
+
 .snapshotActions {
   display: flex;
   flex-wrap: wrap;

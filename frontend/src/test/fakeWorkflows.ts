@@ -6,7 +6,9 @@ import type { RunMode, RunRecord, RunRequest, WorkflowRun } from "../api/workflo
 import type {
   GraphIssue, NodeEngine, NodeSnapshot, SnapshotState, SubpipelineSource, Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph,
 } from "../api/workflows";
-import type { Engine, EngineChoice, ProjectState } from "../api/types";
+import type { DatasetLink } from "../api/published";
+import type { DataSource, DatasetEntry, Engine, EngineChoice, ProjectState } from "../api/types";
+import type { NewDataset } from "../api/published";
 import { NODE_PARAMS } from "./workflowOperations";
 
 const port = (name: string, extra: Partial<{ variadic: boolean; min: number }> = {}) =>
@@ -125,6 +127,12 @@ export interface FakeWorkflows {
   published: string[];
   /** How the snapshots of the nodes stand, over being up to date. */
   snapshots: Record<string, Partial<SnapshotState>>;
+  /** How the datasets linked to a workflow stand, by id, over being up to date. */
+  links: Record<string, Partial<DatasetLink>>;
+  /** Answer what is asked of datasets made from a workflow with this error. */
+  refuseDatasets: { code: string; status: number; details?: Record<string, unknown> } | null;
+  /** Problems only the project can tell, of any workflow. */
+  issues: GraphIssue[];
   /** Answer the next snapshots with this error. */
   refuseSnapshot: { code: string; message: string } | null;
 }
@@ -137,7 +145,8 @@ export const fakeSnapshot = (taken: number): NodeSnapshot => ({
 
 export const noWorkflows = (): FakeWorkflows => ({
   documents: {}, refuse: null, exported: [], files: {}, columns: {}, engines: {}, subpipelines: {},
-  runs: {}, history: {}, failing: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [], snapshots: {}, refuseSnapshot: null,
+  runs: {}, history: {}, failing: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [], snapshots: {}, links: {},
+  refuseDatasets: null, issues: [], refuseSnapshot: null,
 });
 
 interface Server {
@@ -148,6 +157,8 @@ interface Server {
   untrusted: (source: string) => Omit<WorkflowGraph["untrusted"][0], "node_id"> | null;
   /** The project with its workflows changed; marked unsaved. */
   list: (entries: NonNullable<ProjectState["manifest"]["workflows"]>) => ProjectState;
+  /** The project with one more dataset; marked unsaved. */
+  addDataset: (name: string, source: DataSource) => DatasetEntry;
 }
 
 export function workflowRoutes(state: FakeWorkflows, server: Server) {
@@ -159,7 +170,8 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
   const entry = (id: string, name: string) => ({ id, name, path: `workflows/${id}.json`, updated_at: "2026-12-22T00:00:00Z" });
   const listed = () => server.project()?.manifest.workflows ?? [];
   const described = (id: string): Workflow => ({
-    id, revision: `r${revisions[id] ?? 0}`, document: state.documents[id], graph: checked(state.documents[id]),
+    id, revision: `r${revisions[id] ?? 0}`, document: state.documents[id],
+    graph: { ...checked(state.documents[id]), issues: [...checked(state.documents[id]).issues, ...state.issues] },
     engines: enginesOf(state.documents[id]),
     history: {
       undo: stacks.undo[id]?.length ?? 0,
@@ -352,6 +364,23 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
         ...Object.entries(written).map(([node, path]) => ({ node_id: node, name: node, path, written_at: "2026-12-23T10:01:00+00:00" })),
       );
       return server.json({ written });
+    }
+    if (what === "datasets" && method === "POST") {
+      const { datasets, allow_partial: partial } = body as unknown as { datasets: NewDataset[]; allow_partial: boolean };
+      if (run.status === "partial" && !partial) return server.fail("run_partial", 409);
+      if (state.refuseDatasets) return server.fail(state.refuseDatasets.code, state.refuseDatasets.status, state.refuseDatasets.details);
+      const made = datasets.map(({ node, name, linked }) => {
+        const path = `datasets/${linked ? "published/" : ""}${name}${linked ? "_0123456789ab" : ""}.parquet`;
+        const dataset = server.addDataset(name, {
+          path, storage: "copied", file_type: "parquet",
+          ...(linked ? { published: { workflow: id, node, published_at: "2026-12-23T10:01:00+00:00" } } : {}),
+        });
+        state.history[id].find((item) => item.run_id === runId)?.artifacts.push({
+          node_id: node, name: dataset.name, path, written_at: "2026-12-23T10:01:00+00:00", dataset: { id: dataset.id, linked },
+        });
+        return dataset.id;
+      });
+      return server.json({ ...server.project(), published: made });
     }
     const node = run.nodes.find((item) => item.node_id === query.get("node"))!;
     if (state.gone.includes(node.node_id)) return server.fail("workflow_not_kept", 409);

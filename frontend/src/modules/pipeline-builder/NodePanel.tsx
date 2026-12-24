@@ -21,6 +21,7 @@ import { Comment, GroupChoice, GroupSettings, NoteSettings } from "./ItemPanel";
 import { parametersOf } from "./nodeForm";
 import { issueText, kindText, portText, type NodeText } from "./nodeText";
 import { PanelParameters, type NodeForm } from "./Parameters";
+import { NodeDatasets } from "./Published";
 import styles from "./PipelineBuilder.module.css";
 import { NodeSnapshotField, SourceState, type Freezing } from "./Snapshots";
 import { StepList } from "./StepList";
@@ -39,6 +40,8 @@ interface NodePanelProps {
   operations: Operation[];
   selection: Selection;
   datasets: DatasetEntry[];
+  /** The id of the workflow. */
+  workflow: string;
   /** Freezing the selected node. */
   freezing: Freezing;
   describe: (node: WorkflowNode) => NodeText;
@@ -140,7 +143,7 @@ export function NodePanel(props: NodePanelProps) {
 }
 
 function Node({
-  node, titleOf, form, engines, reaching, document, graph, catalog, operations, datasets, freezing, describe, onEdit, onConnect,
+  node, titleOf, form, engines, reaching, document, graph, catalog, operations, datasets, workflow, freezing, describe, onEdit, onConnect,
 }: NodePanelProps & { node: WorkflowNode; titleOf: (id: string) => string }) {
   const { t } = useTranslation();
   const text = describe(node);
@@ -287,6 +290,7 @@ function Node({
           </dl>
         </div>
       )}
+      <NodeDatasets workflow={workflow} node={node.id} reads={dataset} datasets={datasets} />
       {node.kind !== "output" && (
         <NodeSnapshotField
           node={node}

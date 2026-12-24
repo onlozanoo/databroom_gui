@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { getJson, runTask, sendJson } from "./client";
+import { runsOf } from "./projects";
 import type { CellValue, DatasetProfile, Engine, EngineChoice } from "./types";
 import { workflowKey } from "./workflows";
 
@@ -83,7 +84,7 @@ export interface RunRequest {
 
 const url = (id: string, rest: string) => `/workflows/${encodeURIComponent(id)}/${rest}`;
 
-export const runsKey = (project: string, id: string) => [...workflowKey(project, id), "runs"] as const;
+export const runsKey = runsOf;
 
 /** The last complete run and the last preview. */
 export function useWorkflowRuns(project: string, id: string | null) {
@@ -165,7 +166,8 @@ export interface RunRecord {
   started_at: string;
   automatic: boolean;
   sources: Record<string, { files: { path: string; bytes: number | null; modified: string | null }[]; steps: number }>;
-  artifacts: { node_id: string; name: string; path: string; written_at: string }[];
+  /** The files written with its results, and the datasets made from them (``dataset``). */
+  artifacts: { node_id: string; name: string; path: string; written_at: string; dataset?: { id: string; linked: boolean } }[];
   nodes: Omit<NodeRun, "columns" | "stale" | "kept">[];
 }
 

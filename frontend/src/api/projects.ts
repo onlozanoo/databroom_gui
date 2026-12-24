@@ -54,6 +54,10 @@ export function useFolders(path: string | null, files = false, kind: FileKind = 
 export const workflowsKey = ["workflows"] as const;
 /** Cached dataset previews; dropped whenever another project (or session) is loaded. */
 export const datasetsKey = ["datasets"] as const;
+/** How the datasets linked to a workflow stand (api/published.ts). */
+export const linksKey = [...datasetsKey, "links"] as const;
+/** The runs of a workflow (api/workflowRuns.ts). */
+export const runsOf = (project: string, id: string) => [...workflowsKey, project, id, "runs"] as const;
 /** The user's own operations and the steps that use them (api/custom.ts). */
 export const customKey = ["custom"] as const;
 

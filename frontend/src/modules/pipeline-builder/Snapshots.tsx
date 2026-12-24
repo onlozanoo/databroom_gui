@@ -6,16 +6,11 @@ import type { DatasetEntry } from "../../api/types";
 import type { SnapshotState, WorkflowNode } from "../../api/workflows";
 import { useStepTitle } from "../../operations/titles";
 import buttons from "../../ui/buttons.module.css";
+import { formatMoment } from "../../ui/format";
 import forms from "../../ui/forms.module.css";
 import { snapshotMark } from "./CanvasNodes";
 import { stepOf } from "./nodeText";
 import styles from "./PipelineBuilder.module.css";
-
-/** A date and an hour as they are said, or a dash when it is not known. */
-export function moment(value: string | null | undefined, language: string): string {
-  const date = new Date(value ?? "");
-  return Number.isNaN(date.getTime()) ? "–" : new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(date);
-}
 
 /** What a panel needs to freeze the selected node. */
 export interface Freezing {
@@ -45,7 +40,7 @@ export function NodeSnapshotField({ node, freezing, onRelease }: {
         <>
           <p className={styles.snapshotAbout}>
             {t("pipeline.snapshotAbout", {
-              date: moment(snapshot.taken_at, i18n.language),
+              date: formatMoment(snapshot.taken_at, i18n.language),
               rows: snapshot.rows === undefined ? "–" : number.format(snapshot.rows),
               columns: snapshot.columns === undefined ? "–" : number.format(snapshot.columns),
             })}

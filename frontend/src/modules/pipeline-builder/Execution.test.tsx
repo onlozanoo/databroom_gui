@@ -226,7 +226,7 @@ describe("asking for a run", () => {
     await user.click(dialog.getByRole("button", { name: "Save" }));
     expect(await dialog.findByText("1 file written:")).toBeInTheDocument();
     expect(api.workflows.published).toHaveLength(1);
-    await user.click(dialog.getByRole("button", { name: "Open result in Data Cleaning" }));
+    await user.click(dialog.getByRole("button", { name: "Open in Data Cleaning: result" }));
     await waitFor(() => expect(api.calls.find((call) => call.url === "/api/datasets/import")?.body).toMatchObject({
       path: api.workflows.published[0], copy: false, name: "result",
     }));

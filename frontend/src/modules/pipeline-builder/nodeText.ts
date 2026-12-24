@@ -62,7 +62,7 @@ export function nodeText(
 export function issueText(
   t: TFunction, issue: GraphIssue, document: WorkflowDocument, describe: (node: WorkflowNode) => NodeText,
 ): string {
-  return nodeErrorText(t, new ApiError(issue.message, 422, issue.code), document, describe);
+  return nodeErrorText(t, new ApiError(issue.message, 422, issue.code, null, issue.details), document, describe);
 }
 
 /** The same for an answer of the server about a node. */

@@ -81,7 +81,13 @@ export function RunHistory({ project, workflow, document, describe }: {
                     </div>
                   ))}
                 </td>
-                <td className={styles.paths}>{run.artifacts.map((file, index) => <div key={index}>{file.path}</div>)}</td>
+                <td className={styles.paths}>
+                  {run.artifacts.map((made, index) => (
+                    <div key={index} title={made.path}>
+                      {made.dataset ? t("pipeline.madeDataset", { name: made.name }) : made.path}
+                    </div>
+                  ))}
+                </td>
                 <td>{details(run).map((line, index) => <div key={index}>{line}</div>)}</td>
               </tr>
             ))}

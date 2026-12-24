@@ -1,4 +1,10 @@
-/** Numbers as the interface writes them, in the app's language. */
+/** Numbers and dates as the interface writes them, in the app's language. */
+
+/** A date and an hour as they are said, or a dash when it is not known. */
+export function formatMoment(value: string | null | undefined, locale: string): string {
+  const date = new Date(value ?? "");
+  return Number.isNaN(date.getTime()) ? "–" : new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
 
 /** Bytes as B, KB, MB or GB. */
 export function formatSize(bytes: number, locale: string): string {
