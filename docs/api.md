@@ -61,6 +61,8 @@ automate a cleaning, use [Databroom Core](https://github.com/onlozanoo/databroom
 | `DELETE /api/datasets/{id}` · `POST /api/project/active-dataset` | remove a dataset (its file is kept) · remember the active one |
 | `POST /api/project/active-module` | remember the module last used and its view `{module_id, view?}` (UI state, not marked as a change; `invalid_module` 400) |
 | `GET /api/tasks` · `GET /api/tasks/{id}` · `POST /api/tasks/{id}/cancel` | long requests run as tasks, running and ended lately `[{id, kind: import \| sample \| read \| parquet \| process \| export \| code \| notebook, name, dataset_id, status: running \| cancelling \| done \| failed \| cancelled, elapsed}]` · one task, with `result` (the answer of the request) once `done`, or `error` `{status, detail}` once `failed` or `cancelled` (`task_cancelled`, 409) · cancel it (it stops as soon as it can and changes nothing); `task_not_found` (404) |
+| `GET /api/settings/resources` · `PUT` | the general limits of the workflows `{memory_mb, disk_mb, parallel}` (0 MB: nothing is kept there; 1 to 16 nodes at once) · change them (what no longer fits is deleted) |
+| `GET /api/workflow-cache` · `DELETE` | what the results kept for the next runs of the open project take `{memory_bytes, disk: {results, bytes}}` · delete them |
 | `GET /api/docs` | OpenAPI UI |
 
 Errors are `{"detail": {"code", "message", "path", "details"}}`; the frontend translates `code` (`errors.<code>`).

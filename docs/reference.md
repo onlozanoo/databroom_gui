@@ -114,7 +114,10 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   schema and statistics, and `POST .../runs/{run_id}/publish` `{targets: {output: {folder, name, format}}, overwrite}`
   writes current outputs of a successful full run, or with `allow_partial: true` those a `partial` one did finish (409
   `run_partial` without it) (an old one of another branch does not stop them), never over a source, snapshot, workflow or manifest of the project.
-  Results live in memory until the project is closed. An exported workflow carries, in each of those sources,
+  What the outputs, the nodes asked for and the ends of the branches gave stays until the project is closed or the next
+  run; the rest, while the cache has it (*Memory and cache*): each node says where it is now in `kept` (`result`,
+  `memory`, `disk` or `null`) and, when it was not computed, where it came from in `cached_in`. The rows or the profile
+  of one that is not kept answer 409 `workflow_not_kept`: run it again. An exported workflow carries, in each of those sources,
   `config.definition` (file, history and the files the history reads, with their paths on this computer), so
   `databroom workflow run` gives the same data without the project.
 - **When a node fails:** what Core does is in its `docs/workflows.md`, *When a node fails* (`execution.error_policy` and
@@ -122,6 +125,14 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   waits. A dataset whose file is not there refuses the run (409 `source_missing`), unless the workflow says what to do
   then: its node fails, with that code. A source that was tried again is current when the file it read is still the one
   there.
+- **Memory and cache:** what is kept, what goes first and what never goes to disk is in Core's `docs/workflows.md`,
+  *Cache* and *Limits*. The general limits are of the computer (`GET` / `PUT /api/settings/resources`, `resources.json` in the
+  configuration folder: 512 MB of memory, 2 GB of disk for each project and 2 nodes at once); a workflow can set its
+  own (`execution.limits`) and say where its results are kept (`execution.cache_policy`, and `cache` in a node). The files
+  are in `.databroom/cache/workflows/`, sealed with a key of this computer (`cache.key` in the configuration folder):
+  those that came with somebody else's project are not read. *Save as* does not copy them. `GET /api/workflow-cache` says
+  what they take and `DELETE` removes them; snapshots and the last results are not touched. A node with functions of the
+  user never runs at the same time as another one with them.
 - **Record of the runs:** `GET /api/workflows/{id}/history` gives the last 100 complete runs, the newest first, also the
   failed and cancelled ones and those of other sessions: what ran and when (`automatic`: by itself), each node, the files
   read (`sources`: path, size, date) and written (`artifacts`). `DELETE` forgets them. It is not part of the workflow or
@@ -457,8 +468,8 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   States share the columns a step does not change (polars; pandas from version 3). The active dataset's earlier
   states take at most 512 MB (`DATABROOM_GUI_STATE_MEMORY_MB`; `0` keeps none), besides its original data and
   its current state; over that the oldest are released, and computed again if they are needed (same result,
-  slower). The other datasets keep only their original data and current state. Nothing is written to disk:
-  `.databroom/cache/` is not used. `databroom-gui` starts with `MIMALLOC_PURGE_DELAY=0` (unless it is already
+  slower). The other datasets keep only their original data and current state. Nothing of
+  them is written to disk: `.databroom/cache/` is only for the results of workflows. `databroom-gui` starts with `MIMALLOC_PURGE_DELAY=0` (unless it is already
   set), so polars and pyarrow give freed memory back to the system sooner. After a whole dataset is processed the
   process still keeps part of it for later use.
 - **Samples of large files:** a file with more than 1 000 000 rows opens with its first 100 000. The
@@ -550,6 +561,13 @@ when the project is saved. Nothing is run from here yet.
   change; *Reactive*, which also runs everything after 1.2 s without changes, computing only what is affected. What
   starts by itself is cancelled after 20 s (preview) or 60 s (complete), is not run when its files are too large, and
   is not tried again until something changes. Nothing is previewed by itself while the results are hidden.
+- **Memory and steps at once:** branches that do not depend on each other run at the same time, two by default, and by
+  turns when the computer is short of memory. The results are kept so that nothing is computed twice: in memory and,
+  when having them again would take 2 seconds or more, as files in the project's folder, which are there when the
+  project is opened again. The limits are in **Home → Settings**, with what the open project keeps and **Empty the
+  cache**; the menu beside **Run** sets others for one workflow, and the panel of a node, where its result is kept (or that it
+  is always computed). A result that had to go says so, and **Compute it again** brings it back. The limits change how
+  long things take, never the results, and are for what is kept: a step can take more while it works.
 - **If a step fails:** the same menu sets whether everything stops (by default) or the other branches go on. In the panel
   of a node, **If it fails** says what is used in place of its result (nothing, its input unchanged, or the result of another
   node, connected with a dashed line) and how many times it is tried again, with a wait before each: only after an error
@@ -571,8 +589,8 @@ when the project is saved. Nothing is run from here yet.
 - A change the project refuses (it changed meanwhile, no answer) stays on screen with **Try again** and **Discard**.
 
 **What it does not do yet:** there are no conditions, loops or workflow parameters in the interface; a workflow cannot be turned into a script, only run with Core;
-a source is a dataset as it is now, not one of its earlier states; the results of one complete run and one preview are kept
-for each workflow, in memory, until the project is closed.
+a source is a dataset as it is now, not one of its earlier states; the results of one complete run and one preview are
+shown for each workflow, until the project is closed.
 
 **Versions:** it needs Databroom Core 1.0.2, which pip installs with this app. With an older one the module says so and
 the rest of the app works.
