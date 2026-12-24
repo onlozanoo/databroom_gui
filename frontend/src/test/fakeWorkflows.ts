@@ -389,7 +389,10 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       const found = doc.definition.nodes.find((item) => item.id === node);
       return JSON.stringify([found?.config, found?.snapshot]);
     };
-    const old = around(document, run.nodes.map((node) => node.node_id).filter((node) => config(document, node) !== config(now, node)), "after");
+    const other = ({ component }: WorkflowRun["nodes"][0]) =>
+      component?.mode === "live" && latest(component.id)?.digest !== component.digest;
+    const changed = run.nodes.filter((node) => other(node) || config(document, node.node_id) !== config(now, node.node_id));
+    const old = around(document, changed.map((node) => node.node_id), "after");
     return { ...run, stale: old.size > 0, nodes: run.nodes.map((node) => ({ ...node, stale: old.has(node.node_id) })) };
   });
   const results = (id: string, method: string, rest: string, body: RunRequest, query: URLSearchParams) => {

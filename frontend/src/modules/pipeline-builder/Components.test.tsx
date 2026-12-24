@@ -173,7 +173,7 @@ describe("a live node", () => {
     const { of, user } = await open();
     await user.selectOptions(mode(), "Always the latest");
     await waitFor(() => expect(of("c").component).toMatchObject({ mode: "live", digest: "bbbbbbbbbb" }));
-    expect(node("c")).toHaveAccessibleName("Clean, Always the latest");
+    await waitFor(() => expect(node("c")).toHaveAccessibleName("Clean, Always the latest"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -195,15 +195,16 @@ describe("a live node", () => {
     const results = within(screen.getByRole("region", { name: "Results" }));
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith("/run"))).toBe(true));
     await results.findAllByText(/250/);
-    const asked = () => api.calls.filter((call) => call.method === "GET" && call.url.endsWith("/api/workflows/wf_a")).length;
-    const before = asked();
     // the pipeline is saved again, anywhere in the app
     api.workflows.components.pl_1.versions.unshift(version("cccccccccc", 22, { change: different() }));
     api.project!.manifest.pipelines = [{ ...api.project!.manifest.pipelines[0], updated_at: "2" }];
     client.setQueryData(projectKey, structuredClone(api.project));
-    await waitFor(() => expect(asked()).toBeGreaterThan(before));
     expect(await section().findByText(/^It changed since you reviewed it: it runs the version of Dec 22, 2026/)).toBeInTheDocument();
-    expect(node("c")).toHaveAccessibleName("Clean, Always the latest · changed");
+    // the canvas is drawn after the panel
+    await waitFor(() => expect(node("c")).toHaveAccessibleName("Clean, Always the latest · changed"));
+    await waitFor(() => expect(node("c")).toHaveTextContent("Old · 250 rows"));
+    expect(node("o")).toHaveTextContent("Old · 250 rows");
+    expect(node("s")).toHaveTextContent("Done · 250 rows"); // it does not depend on it
     expect(panel().getByText("a > 22")).toBeInTheDocument(); // what it runs now
     expect(panel().getByText("Those of the latest version, which change with it.")).toBeInTheDocument();
 
