@@ -90,6 +90,19 @@ def catalog() -> Dict[str, Any]:
     return node_catalog()
 
 
+@router.get("/workflow-cache")
+def cache_usage(request: Request) -> Dict[str, Any]:
+    """What the results kept for the next runs of the open project take: ``memory_bytes`` and ``disk`` (``results``,
+    ``bytes``)."""
+    return _session(request).workflow_cache_usage()
+
+
+@router.delete("/workflow-cache")
+def empty_cache(request: Request) -> Dict[str, Any]:
+    """Delete them: they are made again when they are needed. Snapshots and the last results are not touched."""
+    return _session(request).empty_workflow_cache()
+
+
 @router.post("/workflows/check")
 def check(body: CheckBody) -> Dict[str, Any]:
     """The problems and ports of a document that is being edited, without saving it: ``issues`` and ``ports``."""

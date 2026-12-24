@@ -35,10 +35,19 @@ REAP_WAIT = 10         # seconds a closed process has to end (one that waits end
 
 class Cancellation:
     """Lets who asked for some runs give them up together (:meth:`FunctionRunner.give_up`), also the ones that have not
-    started yet."""
+    started yet. ``within``: the one these runs are part of, which gives them up too."""
 
-    def __init__(self) -> None:
-        self.given_up = False
+    def __init__(self, within: Optional["Cancellation"] = None) -> None:
+        self._given_up = False
+        self._within = within
+
+    @property
+    def given_up(self) -> bool:
+        return self._given_up or (self._within is not None and self._within.given_up)
+
+    @given_up.setter
+    def given_up(self, value: bool) -> None:
+        self._given_up = value
 
 
 _limit: ContextVar[Optional[int]] = ContextVar("databroom_function_limit", default=None)
@@ -69,6 +78,11 @@ def cancelled() -> bool:
     """Whether who asked for the work of this block gave it up. What runs many steps stops before the next one."""
     cancellation = _cancellation.get()
     return cancellation is not None and cancellation.given_up
+
+
+def current() -> Optional[Cancellation]:
+    """The cancellation of who asked for the work of this block, if it can be given up."""
+    return _cancellation.get()
 
 
 class FunctionFailed(Exception):
@@ -294,7 +308,8 @@ class FunctionRunner:
         """Stop the runs of ``cancellation`` and let no other one start."""
         with self._lock:
             cancellation.given_up = True
-            self._stop([run for run in self._runs.values() if run.cancellation is cancellation])
+            self._stop([run for run in self._runs.values() if run.cancellation is not None
+                        and run.cancellation.given_up])
 
     @staticmethod
     def _stop(runs: List[_Run]) -> None:

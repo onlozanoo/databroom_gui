@@ -532,15 +532,41 @@ def workflow_descendants(document: Dict[str, Any], nodes) -> List[str]:
     return _workflow(lambda core: sorted(core.descendants(core.parse_workflow(document), nodes)))
 
 
-def workflow_cache():
-    """Core's results kept between the runs of a project, up to its default size."""
-    return _workflow(lambda core: core.MemoryCache())
+def workflow_cache(folder: str, limits: Dict[str, Any], key: bytes):
+    """Core's results kept between the runs of a project: in memory and, signed with ``key``, in ``folder``."""
+    def make(core):
+        return core.MemoryCache(disk=core.DiskCache(folder, secret=key))
+    cache = _workflow(make)
+    limit_cache(cache, limits)
+    return cache
+
+
+def limit_cache(cache, limits: Dict[str, Any]) -> None:
+    """The general limits, also for what is already kept."""
+    cache.max_bytes = int(limits["memory_mb"] * 1024 * 1024)
+    cache.disk.max_bytes = int(limits["disk_mb"] * 1024 * 1024)
+    cache.shrink()
+
+
+def cache_usage(cache) -> Dict[str, Any]:
+    return {"memory_bytes": cache.size_bytes, "disk": cache.disk.usage()}
+
+
+def empty_cache(cache) -> None:
+    cache.clear()
+    cache.disk.clear()
 
 
 @_runs_steps
 def run_workflow(document: Dict[str, Any], **options):
-    """Core ``run_workflow`` on a document; the users' functions run as in any step. Returns an opaque result."""
-    return _workflow(lambda core: core.run_workflow(core.parse_workflow(document), **options))
+    """Core ``run_workflow`` on a document; the users' functions run as in any step. Only the tables of its results
+    are held: the others are there while the cache has them. Returns an opaque result."""
+    return _workflow(lambda core: core.run_workflow(core.parse_workflow(document), keep="results", **options))
+
+
+def run_kept(result, node_id: str) -> Optional[str]:
+    """Where the rows a node gave are: ``result``, ``memory``, ``disk`` or ``None`` (they have to be computed)."""
+    return result.kept(node_id)
 
 
 def run_id(result) -> str:
