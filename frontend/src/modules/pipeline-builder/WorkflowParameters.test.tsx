@@ -194,6 +194,16 @@ describe("the parameters of a workflow", () => {
     await waitFor(() => expect(saved().definition.parameters).toEqual([]));
   });
 
+  it("keeps what is being written when another one is removed", async () => {
+    const { user, saved } = await open(workflow([LOW, { ...LOW, id: "tax" }]));
+    const own = within((await openParameters(user)).getByRole("region", { name: "Of this workflow" }));
+    await user.click(own.getByRole("button", { name: "Change low" }));
+    await user.type(own.getByRole("textbox", { name: "Description" }), "Lowest");
+    await user.click(own.getByRole("button", { name: "Remove tax" }));
+    await waitFor(() => expect(saved().definition.parameters).toHaveLength(1));
+    expect(own.getByRole("textbox", { name: "Description" })).toHaveValue("Lowest");
+  });
+
   it("uses one of the project or of the computer, and says where its value comes from", async () => {
     const { user, saved, api } = await open(workflow(), {
       project: [{ id: "low", type: "float", default: 20 }], computer: [{ id: "low", type: "float", default: 1 }, { id: "tax", type: "float", default: 21 }],
@@ -278,6 +288,28 @@ describe("where the values of a node come from", () => {
     fireEvent.change(asked.getByLabelText("Value"), { target: { value: "2026-12-31" } });
     await user.click(asked.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(nodeOf(saved(), "f").bindings).toEqual({ low: { value: "2026-12-31", type: "date" } }));
+  });
+
+  it("calls a new parameter as the name it is for, columns last", async () => {
+    const { user, saved } = await open();
+    fireEvent.click(node("f"));
+    await waitFor(() => expect(within(node("f")).getByRole("textbox")).toBeInTheDocument());
+    await user.click(await panel().findByRole("button", { name: "Give a value to a name…" }));
+    const asked = await dialog("Give a value to a name");
+    const name = asked.getByRole("combobox", { name: "Name" });
+    await waitFor(() => expect(within(name).getAllByRole("option").map((item) => item.textContent)).toEqual(["low", "balance"]));
+    const made = asked.getByRole("textbox", { name: /^Name/ });
+    expect(made).toHaveValue("low");
+    await user.selectOptions(name, "balance");
+    expect(made).toHaveValue("balance");
+    await user.selectOptions(name, "low");
+    fireEvent.change(made, { target: { value: "lowest" } });
+    await user.selectOptions(name, "balance");
+    expect(made).toHaveValue("lowest"); // it was written
+    await user.selectOptions(name, "low");
+    await user.type(asked.getByRole("spinbutton", { name: "Value" }), "1.5");
+    await user.click(asked.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(nodeOf(saved(), "f").bindings).toEqual({ low: { parameter: "lowest" } }));
   });
 
   it("takes one value out of a table, of the type of its column", async () => {

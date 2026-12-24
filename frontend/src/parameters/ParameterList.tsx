@@ -89,7 +89,7 @@ export function ParameterList({ of, items, onSave, about, offered = [] }: Parame
                   aria-label={t("parameters.remove", { name: item.id })}
                   title={t("parameters.remove", { name: item.id })}
                   disabled={saving}
-                  onClick={() => void keep(items.filter((other) => other !== item)).then((done) => done && close())}
+                  onClick={() => void keep(items.filter((other) => other !== item)).then((done) => done && (!draft || editing === item.id) && close())}
                 >
                   <Trash2 size={14} aria-hidden="true" />
                 </button>

@@ -118,6 +118,7 @@ export function NameValues({ values }: { values: NodeValues }) {
   const free = takes.names.filter((name) => !bound.some(([target]) => target === name));
   // one called as a parameter, and not as a column, is most likely it
   const likely = free.filter((name) => worth.some((item) => item.id === name) && !columns?.includes(name));
+  const byLikely = [...free.filter((name) => !columns?.includes(name)), ...free.filter((name) => columns?.includes(name))];
   if (!bound.length && !free.length) return null;
   return (
     <div className={`${styles.explained} ${styles.names}`} role="group" aria-label={t("pipeline.namesTitle")}>
@@ -147,7 +148,7 @@ export function NameValues({ values }: { values: NodeValues }) {
           </button>
         </>
       )}
-      {asked && <BindingDialog values={values} target={asked.target} names={free} onClose={() => setAsked(null)} />}
+      {asked && <BindingDialog values={values} target={asked.target} names={byLikely} onClose={() => setAsked(null)} />}
     </div>
   );
 }
@@ -196,6 +197,13 @@ export function BindingDialog({ values, target: given, names = [], onClose }: {
   const [refused, setRefused] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const choose = (name: string) => {
+    setTarget(name);
+    if (parameters.some((item) => item.id === name)) setParameter(name);
+    // a new one is called as what it is for, unless it was given another name
+    const suggested = (of: string) => (declared.some((item) => item.id === of) ? "" : of);
+    setMade((draft) => (draft.id === suggested(target) ? { ...draft, id: suggested(name) } : draft));
+  };
   const save = async () => {
     setRefused(null);
     setErrors({});
@@ -256,7 +264,7 @@ export function BindingDialog({ values, target: given, names = [], onClose }: {
         {given === null && (
           <label className={forms.field}>
             <span className={forms.label}>{t("pipeline.nameInExpression")}</span>
-            <select className={forms.input} value={target} onChange={(event) => setTarget(event.target.value)}>
+            <select className={forms.input} value={target} onChange={(event) => choose(event.target.value)}>
               {names.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>

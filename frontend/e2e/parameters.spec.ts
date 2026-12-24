@@ -94,7 +94,11 @@ test("a workflow takes its values from parameters and from other steps", async (
   await giving.getByRole("button", { name: t("common.save"), exact: true }).click();
   await expect(giving).toBeHidden();
   await expect(node("filter")).toContainText("low ← low = 100");
-  await expect(page.locator('.react-flow__edge[data-id="value:filter:top"]')).toBeAttached();
+  const link = page.locator('.react-flow__edge[data-id="value:filter:top"]');
+  await expect(link).toBeAttached();
+  await expect(link.locator("text")).toHaveText("top");
+  const fill = (part: string) => link.locator(part).evaluate((element) => getComputedStyle(element).fill);
+  expect(await fill("text")).not.toBe(await fill("rect"));
   await expect(page.getByRole("button", { name: t("pipeline.noProblems") })).toBeVisible();
   await shots("canvas");
 

@@ -20,12 +20,19 @@
   --xy-connectionline-stroke: var(--accent);
   --xy-selection-background-color: transparent;
   --xy-selection-border: 1px dashed var(--accent);
-  --xy-edge-label-color: var(--ink);
-  --xy-edge-label-background-color: var(--surface);
   --xy-minimap-background-color: var(--surface);
   --xy-minimap-node-background-color: var(--muted);
   --xy-minimap-mask-background-color: color-mix(in srgb, var(--surface-alt) 75%, transparent);
   --xy-attribution-background-color: var(--surface);
+}
+
+/* the name or the number on a connection: the library's basic styles leave it black on black */
+.canvas :global(.react-flow__edge-textbg) {
+  fill: var(--surface);
+}
+
+.canvas :global(.react-flow__edge-text) {
+  fill: var(--ink);
 }
 
 .canvas :global(.react-flow__attribution) a {
