@@ -76,12 +76,33 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   (`node_id`, `name`, `source`, `sha256`; confirm it with `POST /api/custom/trust`); `POST /api/workflows/check` gives the same for a document that is not saved.
   A graph with problems is saved as it is: Core decides what can run.
 - **Subpipelines:** `POST /api/workflows/subpipelines` `{pipeline}` (one saved in the project) or `{dataset}` (its
-  enabled steps) gives what a `subpipeline` node is configured with, `{label, pipeline, warnings}`: a copy, so later
-  changes of the original do not reach it. The snapshots its steps read are copied to `workflows/snapshots/`, named by
+  enabled steps) gives what a `subpipeline` node is configured with, `{label, pipeline, component, warnings}`. A saved
+  pipeline comes with its `component`, pinned at the version it has (see *Components*); the steps of a dataset are a
+  copy with nothing to follow (`null`). Later changes of the original reach neither. The snapshots its steps read are copied to `workflows/snapshots/`, named by
   their SHA-256, and stay there if the node is removed or undone. A `warnings` entry (`edit_cells`, `remove_rows`, with
   `count`) says that some steps only make sense on the same rows. `POST /api/workflows/collapse` `{document, nodes,
   label}` gives `document` with a chain of nodes as one subpipeline (`node_id`), or 422 `workflow_not_linear` /
   `workflow_conflicting_datasets`; it saves nothing.
+- **Components (1.0.2):** a node made from a saved pipeline, a function or a macro says so in `component`
+  `{id, mode, digest, name}`. `pinned`: it carries the version `digest` and stays at it. `live`: it runs the version the
+  project has now, and `digest` is the last one that was reviewed; the file of the workflow does not keep its content,
+  and the answers say it in `config`. Without the key it is an independent copy. A version is what the node would run (the
+  steps with the data they carry, the code or the macro), so saving the same again is not another one. When a pipeline
+  or an operation is replaced, or taken out of the project, from the app, its earlier version is kept
+  (`pipelines/revisions/`, `operations/revisions/`); what other programs write is only seen as it is now.
+  - `POST /api/workflows/operations` `{name, type, scope}` gives what a `custom` node has, `{label, config, component,
+    state}`: one of the library is copied to the project first, and `state` is then the project.
+  - `graph.components` of a workflow says of each node `{name, status, digest, saved_at}`: `current`, `changed` (there is
+    another version or, in a live one, it changed since it was reviewed), `missing` or `unreadable`.
+  - `GET /api/workflows/components/{id}` lists its versions, and `POST /api/workflows/component` `{document, node, mode,
+    digest?}` says what the node would have at one of them, or followed another way (`pinned`, `live`, `embedded`):
+    `config`, `component`, `changes`, the fields whose value is `dropped`, and its `issues`. It saves nothing: the
+    interface puts it in the workflow with a `PUT`, as one change to undo. Connections are never removed.
+  - A run keeps, for each node, the version it used (`component`), also in the record of the complete runs. Saving
+    another version makes old the results of the live nodes, and only those. A live node whose component is not there
+    fails with `workflow_unresolved_component`; its name is never looked for anywhere else.
+  - An exported workflow follows nothing of the project: its live nodes are pinned at the version they have (`pinned` in
+    the answer, their names).
 - **Code in a workflow:** importing, drawing or checking a workflow never runs the functions it carries. Running it
   does, only when this computer has confirmed that exact code: otherwise the node fails with `untrusted_code`, also when
   an earlier run left results. What a function returns is not kept to be used again.
@@ -565,13 +586,19 @@ when the project is saved. Nothing is run from here yet.
   In the node and the panel a value is kept when its field is left (or with Enter), a box or a choice at once. A value
   that is not valid (not a number, an expression Core cannot read) is not saved: the field says why and keeps what was
   typed. Datasets are chosen by connecting them, and the result of a step is its node's output.
-- **My operations:** the node keeps a copy of the function or the macro, with the fields it asks for; changing the
-  original does not change it. When the code has not been reviewed on this computer (an imported workflow, for example)
+- **My operations:** the node has the function or the macro at the version it has now, with the fields it asks for.
+  One of the library is copied to the project. When the code has not been reviewed on this computer (an imported workflow, for example)
   the node says so and does not run; **Review code** in the panel shows it and lets you allow it.
 - **Subpipelines:** several steps in one node. From **Subpipelines**, a pipeline saved in the project or the steps of a
   dataset; or from what is drawn: select a group, or several steps in a row, and **Turn into a subpipeline**. It is one
   change to undo, and what the steps read from other nodes stays connected. Each step must feed only the next one:
   otherwise the reason is shown and nothing changes. The panel lists its steps and the data it carries.
+- **Version:** what a step made from a saved pipeline, a function or a macro follows, in its panel: **Pinned version**
+  (as it is added), **Always the latest**, or **A copy of its own**, which follows nothing from then on. The
+  canvas marks the ones that are always at the latest, and those with another version. **Versions…** lists the ones
+  there are and what changes with each (steps, data, inputs, fields, code), the values that would be lost and the
+  problems the step would have; nothing changes until it is used. In one that is always the latest, **Mark as reviewed**
+  takes the mark away. The steps of a dataset, and what was drawn, are copies of their own.
 - **Labels:** every step can have a name of its own, in the panel. It changes nothing that is computed.
 - **Room for the selection panel:** drag its left edge, or focus it and use the arrows, Home and End; the button at its
   top collapses it. Both are remembered on this computer (`databroom.inspector`).

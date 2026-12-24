@@ -11,9 +11,11 @@ same thing, and the tests check every project against it.
 ├── datasets/                   # files copied into the project, and Parquet copies of pickles
 │   └── published/              #   the data of the datasets linked to a workflow (since GUI 1.0.2)
 ├── pipelines/                  # Databroom Core pipelines (format v2) saved from the app
+│   └── revisions/              #   the versions that were replaced (since GUI 1.0.2)
 ├── scripts/                    # code saved from the Code module
 ├── snapshots/                  # frozen states of datasets used by joins and concatenations (Parquet)
 ├── operations/                 # the project's own operations: functions (.py) and macros (.json)
+│   └── revisions/              #   the versions that were replaced (since GUI 1.0.2)
 ├── workflows/                  # Databroom Core workflows (databroom-workflow), since GUI 1.0.2
 └── .databroom/                 # working files, never needed to open the project:
     ├── cache/                  #   regenerable: results of workflows as Parquet, copies of your data (since GUI 1.0.2)
@@ -161,6 +163,12 @@ The paths are relative to the project. A script's `dataset` is the dataset it wa
 operation's `kind` (0.4.2) is `function` (Python, `.py`) or `macro` (`.json`). Pipelines and scripts saved to other
 folders are not listed.
 
+**Earlier versions (1.0.2).** When the app replaces a pipeline or an operation, or takes an operation out of the
+project, the version it had is kept in `pipelines/revisions/<id>/` or `operations/revisions/<id>/`, as
+`<when it was saved>-<first 16 characters of its version>.json` (`.py` for a function). The data a pipeline carries goes
+to `pipelines/revisions/data/`, each file named by its SHA-256. They are ordinary pipeline and operation files, and
+nothing deletes them: the workflows can go back to them. Without these folders everything else works the same.
+
 ### Workflows
 
 ```json
@@ -175,6 +183,10 @@ key and the files without using them.
 A change of a workflow lives in the recovery copy until **Save**, which writes the changed files and keeps the ones it
 replaces or removes in `.databroom/workflows/`. A file that cannot be read (a newer workflow format, a damaged or
 missing file) is listed with its problem; it is never rewritten or deleted.
+
+A node made from a pipeline or an operation of the project names it by its `id` (`component` in the node; see
+*Components* in Core's `docs/workflows.md`). A node that is always at the latest version has no steps or code in the
+file: they are those of the pipeline or the operation. GUI 1.0.1 keeps these files without using them.
 
 `workflows/snapshots/` keeps the data of the workflows: the tables of the nodes that are frozen (`snapshot` in the node,
 see *Snapshots* in Core's `docs/workflows.md`) and the datasets that subpipelines carry. Each file is named by its

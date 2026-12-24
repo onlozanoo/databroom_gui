@@ -358,8 +358,9 @@ The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files,
 </p>
 
 1. Press **New** and add nodes from the menus over the canvas: **Sources** are the datasets of the project with their
-   steps, **Subpipelines** are copies of saved pipelines, and **Transform**, **Combine**, **Validate** and **Output** the
-   rest.
+   steps, **Subpipelines** are your saved pipelines, and **Transform**, **Combine**, **Validate** and **Output** the
+   rest. A saved pipeline or an operation of yours stays at the version it has: when you save another one the node says
+   so, and **Versions…** in its panel shows what would change before you use it. It can also run always the latest.
 2. Connect them by dragging from the bottom of one to the top of the next, or in the panel of the selected node, where
    its parameters are too.
 3. Select a node to see its rows on a sample. **Run** computes everything; the menu beside it, only a part. A change
