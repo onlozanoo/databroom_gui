@@ -144,6 +144,9 @@ def validate(document: Any, path: Optional[Path] = None,
             raise _invalid(f"Source '{alias}' needs a 'path'", path)
         if source.get("storage", "linked") not in STORAGE_KINDS:
             raise _invalid(f"Source '{alias}': 'storage' must be one of {STORAGE_KINDS}", path)
+        link = source.get("published", {"workflow": "", "node": ""})
+        if not isinstance(link, dict) or not all(isinstance(link.get(key), str) for key in ("workflow", "node")):
+            raise _invalid(f"Source '{alias}': 'published' needs a 'workflow' and a 'node'", path)
 
     for index, dataset in enumerate(doc["datasets"]):
         if not isinstance(dataset, dict) or not isinstance(dataset.get("id"), str):

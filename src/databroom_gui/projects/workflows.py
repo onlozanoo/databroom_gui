@@ -120,17 +120,21 @@ def saved_paths(folder: Path) -> List[str]:
 
 class WorkflowsMixin:
     # ProjectSession provides _lock, _require, folder, manifest, dirty, state, _workflows (id -> the unsaved
-    # document of a workflow) and _workflow_undo / _workflow_redo (id -> the documents before and after)
+    # document of a workflow), _workflow_undo / _workflow_redo (id -> the documents before and after) and
+    # _cycle_issues
 
     def _described(self, workflow_id: str, document: Dict[str, Any]) -> Dict[str, Any]:
         """A workflow as the interface gets it. ``history``: the changes that can be undone and redone, and whether
-        the next one of each changes what is computed. ``engines``: the engine set for each node and where."""
+        the next one of each changes what is computed. ``engines``: the engine set for each node and where. The
+        issues of ``graph`` are those of Core and the cycles through datasets of the project."""
         history = {}
         for way, stacks in (("undo", self._workflow_undo), ("redo", self._workflow_redo)):
             stack = stacks.get(workflow_id) or []
             history[way] = len(stack)
             history[f"{way}_changes_results"] = bool(stack) and _computes_otherwise(stack[-1], document)
-        return {"id": workflow_id, "revision": revision(document), "document": document, "graph": inspect(document),
+        graph = inspect(document)
+        graph["issues"].extend(self._cycle_issues(workflow_id))
+        return {"id": workflow_id, "revision": revision(document), "document": document, "graph": graph,
                 "engines": self.workflow_engines(document), "history": history}
 
     def _workflow_entry(self, workflow_id: str) -> Dict[str, Any]:

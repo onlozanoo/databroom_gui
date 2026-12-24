@@ -10,19 +10,20 @@ saved workflow, nor the version before it, names them. An exported workflow take
 
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from databroom_gui.projects import manifest as mf
 from databroom_gui.projects import snapshots as sn
 from databroom_gui.projects.errors import ProjectError
+from databroom_gui.projects.published import NOT_LINKABLE
 from databroom_gui.projects.workflows import BACKUPS, FOLDER, _error, read_file
 from databroom_gui.services import core_adapter, function_runner
 from databroom_gui.services.core_adapter import CoreOperationError
 
 PINNED = "snapshots"  # inside the workflows folder
 OWN_NAME = re.compile(r"[0-9a-f]{64}(\.[A-Za-z0-9]+)?")
-# Why the last run does not serve to take a snapshot, but another one may
-RUN_AGAIN = ("workflow_not_kept", "workflow_changed", "workflow_fallback_used")
+# Why the last run does not serve to keep what a node gives, but another one may
+RUN_AGAIN = ("workflow_not_kept", "workflow_no_data", "workflow_changed", "workflow_fallback_used", NOT_LINKABLE)
 
 
 def copy_checked(name: str, origin: Path, sha256: str, target: Path) -> None:
@@ -66,7 +67,7 @@ def delete_unused(folder: Path) -> None:
 
 class WorkflowSnapshotsMixin:
     # ProjectSession provides _lock, _require, folder, _session_id, _hashes, _workflow_at, _workflow_entry,
-    # _workflow_document, _runs, _stale_nodes, _source_read, _ready, _run_ready, _dataset_of, _origin_state and _pin
+    # _workflow_document, _current_run, _source_read, _ready, _run_ready, _dataset_of, _origin_state and _pin
 
     def take_node_snapshot(self, workflow_id: str, node_id: str, base: str,
                            engine: Optional[str] = None) -> Dict[str, Any]:
@@ -82,19 +83,24 @@ class WorkflowSnapshotsMixin:
                 raise ProjectError("workflow_invalid_request", "An output gives the table it gets: freeze the node "
                                                                "before it", status_code=422)
             session = self._session_id
-            run = None if "snapshot" in node else self._runs.get(workflow_id, {}).get("full")
-            current = run is not None and node_id in run["result"].nodes and node_id not in self._stale_nodes(
-                workflow_id, run)
-        if current:
+            run = None if "snapshot" in node else self._current_run(workflow_id, node_id)
+        return self._from_result(workflow_id, node_id, core_adapter.live_document(document, node_id), run, session,
+                                 engine, lambda result: self._kept(result, node_id, session))
+
+    def _from_result(self, workflow_id: str, node_id: str, document: Dict[str, Any], run: Optional[Dict[str, Any]],
+                     session: str, engine: Optional[str], keep: Callable[[Any], Dict[str, Any]]) -> Dict[str, Any]:
+        """What ``keep`` makes of a complete run that has what a node gives: ``run``, if it serves, or another one until
+        that node, which takes the place of no other."""
+        if run is not None:
             try:
-                return self._kept(run["result"], node_id, session)
+                return keep(run["result"])
             except CoreOperationError as exc:
-                if exc.code not in (*RUN_AGAIN, "workflow_no_data"):
+                if exc.code not in RUN_AGAIN:
                     raise _error(exc) from exc
         with self._lock:
             if self._session_id != session:
                 raise ProjectError("no_project", "The project was closed", status_code=409)
-            ready = self._ready(core_adapter.live_document(document, node_id), "until", [node_id], engine)
+            ready = self._ready(workflow_id, document, "until", [node_id], engine)
         result = self._run_ready(ready, mode="full")
         if core_adapter.run_status(result) == "cancelled" or function_runner.cancelled():
             raise ProjectError(core_adapter.CANCELLED, "The task was cancelled", status_code=409)
@@ -103,7 +109,7 @@ class WorkflowSnapshotsMixin:
                 raise ProjectError(ran["code"], ran["message"], status_code=409,
                                    details={**(ran["details"] or {}), "node_id": ran["node_id"]})
         try:
-            return self._kept(result, node_id, session)
+            return keep(result)
         except CoreOperationError as exc:
             raise _error(exc) from exc
 

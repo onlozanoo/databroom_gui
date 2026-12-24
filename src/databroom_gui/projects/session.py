@@ -14,13 +14,14 @@ from databroom_gui import __version__
 from databroom_gui.config import SAMPLE_ROWS, SAMPLE_THRESHOLD, state_memory_mb
 from databroom_gui.projects import datasets as ds
 from databroom_gui.projects import manifest as mf
-from databroom_gui.projects import recent, recovery
+from databroom_gui.projects import published, recent, recovery
 from databroom_gui.projects import rows as row_positions
 from databroom_gui.projects import snapshots as sn
 from databroom_gui.projects import trust
 from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.operations import OperationsMixin, project_error, untrusted
 from databroom_gui.projects.pickles import OpenedPickle
+from databroom_gui.projects.published import PublishedMixin
 from databroom_gui.projects.run_history import RunHistoryMixin
 from databroom_gui.projects.subpipelines import SubpipelinesMixin
 from databroom_gui.projects.workflow_runs import WorkflowRunsMixin
@@ -52,8 +53,8 @@ def _prepare_target(parent: str, name: str) -> Path:
     return target
 
 
-class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, WorkflowRunsMixin, WorkflowSnapshotsMixin,
-                     WorkflowsMixin):
+class ProjectSession(OperationsMixin, PublishedMixin, RunHistoryMixin, SubpipelinesMixin, WorkflowRunsMixin,
+                     WorkflowSnapshotsMixin, WorkflowsMixin):
     def __init__(self) -> None:
         self._lock = threading.RLock()
         # One dataset is processed whole at a time (memory). Taken before _lock, never while holding it
@@ -228,7 +229,8 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
     def _release(self, keep: bool = False) -> None:
         """Forget the current project and its unsaved changes, deleting it when it is a temporary session. Snapshot
         files this session wrote or stopped using are deleted unless the saved manifest references them, and those of
-        the workflows that no saved one names. ``keep``: nothing is deleted, so the changes can be recovered."""
+        the workflows and linked datasets that nothing saved names. ``keep``: nothing is deleted, so the changes can be
+        recovered."""
         if self.folder is not None and not keep:
             self._drop_copy()
             if self.temporary:
@@ -242,6 +244,7 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
                 self._delete_files((self._created | self._orphans) - used)
             if not self.temporary and self._hold is not None and self._hold.owned:
                 delete_unused(self.folder)
+                published.delete_unused(self.folder)
         if self._hold is not None:
             self._hold.release()
         self._hold = self._base = self._copy_text = self._copy_at = None
@@ -759,9 +762,11 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
         """Make ``setup`` (as :meth:`_read_setup` gives it) the way the dataset reads its source and run its steps
         on the data read: a step that fails is kept and marked. A source that other datasets also read in another
         way is not changed: the dataset gets a source of its own. When the file cannot be read that way, or a
-        function of the user is stopped, nothing changes."""
+        function of the user is stopped, nothing changes. When only where the data comes from changes, nothing is
+        run."""
         manifest = self.manifest
         sources = manifest["sources"]
+        same = published.reads_the_same(setup, self._read_setup(dataset))
         dataset_id, old_alias, alias = dataset["id"], dataset.get("source"), setup["source"]
         shared = any(other is not dataset and other.get("source") == alias for other in manifest["datasets"])
         if alias in sources and sources[alias] != setup["entry"] and shared:
@@ -776,9 +781,9 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
             else:
                 dataset[key] = copy.deepcopy(setup[key])
         try:
-            frame, issue = self._build(dataset, None)
+            frame, issue = (None, None) if same else self._build(dataset, None)
             self._check_cancelled()
-            if dataset.get("sample"):
+            if dataset.get("sample") and not same:
                 file, _, options = self._source_file(dataset)
                 if self._has_every_row(frame, dataset["sample"], file, options):
                     dataset.pop("sample")
@@ -792,6 +797,9 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
         if old_alias and old_alias != alias and not any(other.get("source") == old_alias
                                                         for other in manifest["datasets"]):
             sources.pop(old_alias, None)
+        self.dirty = True
+        if same:
+            return
         self._frames[dataset_id] = frame
         self._issues[dataset_id] = issue
         self._full_runs.pop(dataset_id, None)
@@ -799,7 +807,6 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
             self._view = None
         self._pipeline_view = None
         self._limit_memory()
-        self.dirty = True
 
     def set_read(self, dataset_id: str, sep: Optional[str] = None, sheet: Optional[str] = None,
                  encoding: Optional[str] = None, sample: Optional[Dict[str, Any]] = None,
@@ -2370,12 +2377,13 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
     # -- exporting data ---------------------------------------------------------------
     def _protected_files(self) -> List[Path]:
         """Files an export must never replace: the manifest and every source file, snapshot and workflow of the
-        project."""
+        project, with the files they keep."""
         manifest = self._require()
         files = [self.folder / mf.MANIFEST_NAME]
         files.extend(ds.source_path(self.folder, source) for source in manifest["sources"].values())
         files.extend(self.folder / entry["path"] for entry in manifest["snapshots"] + manifest["workflows"])
         files.extend(frozen_files(self.folder))
+        files.extend(published.managed_files(self.folder))
         return [file.resolve() for file in files]
 
     def export_dataset(self, dataset_id: str, folder: str, name: str, fmt: str, at: Optional[int] = None,
@@ -2477,7 +2485,8 @@ class ProjectSession(OperationsMixin, RunHistoryMixin, SubpipelinesMixin, Workfl
             return self.state()
 
     def remove_dataset(self, dataset_id: str) -> Dict[str, Any]:
-        """Remove a dataset from the project. Its file (linked or copied) is never deleted."""
+        """Remove a dataset from the project. Its file is not deleted, except that of one linked to a workflow, which
+        goes when the project is closed and nothing saved names it."""
         with self._lock:
             manifest = self._require()
             dataset = ds.find(manifest, dataset_id)

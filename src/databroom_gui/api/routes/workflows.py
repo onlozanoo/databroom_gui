@@ -53,6 +53,17 @@ class PublishBody(BaseModel):
     allow_partial: bool = False  # also when other branches of the run failed
 
 
+class NewDataset(BaseModel):
+    node: str  # an output or any other node of the run
+    name: str
+    linked: bool = True  # it says when it is outdated, and is made again when asked
+
+
+class DatasetsBody(BaseModel):
+    datasets: List[NewDataset] = Field(min_length=1)
+    allow_partial: bool = False  # as in PublishBody
+
+
 class CheckBody(BaseModel):
     document: Dict[str, Any]
 
@@ -259,6 +270,17 @@ def publish(workflow_id: str, run_id: str, body: PublishBody, request: Request):
     return as_task(request, "export", _name(request, workflow_id), None,
                    lambda: session.publish_workflow_run(workflow_id, run_id, targets, body.overwrite,
                                                         body.allow_partial))
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/datasets")
+def publish_datasets(workflow_id: str, run_id: str, body: DatasetsBody, request: Request):
+    """Make datasets of the project from what nodes of a complete, current run gave, all or none. The answer is the
+    project state with their ids (``published``), in the order asked; the active dataset stays. 409 ``project_cycle``:
+    a linked one would be made from itself; 422 ``not_linkable``: it could not be told when it is outdated."""
+    session = _session(request)
+    items = [item.model_dump() for item in body.datasets]
+    return as_task(request, "publish", _name(request, workflow_id), None,
+                   lambda: session.publish_datasets(workflow_id, run_id, items, body.allow_partial))
 
 
 @router.get("/workflows/{workflow_id}/history")
