@@ -1,28 +1,31 @@
 """Running a project's workflows.
 
-A source node names a dataset of the project (by id or name) and gets its source file with its current history, or
-without it (``config.state: "original"``). Core runs the graph, outside the project's lock. The last full run and the
-last preview of each workflow are kept while the project is open: how each node went and the tables of its results.
-Those of the other nodes are there while the cache has them, in memory or in ``.databroom/cache/workflows/``, within
-the limits of :mod:`databroom_gui.services.resources` or the workflow's own. A node of a run is *stale* once what made
-its result changed (itself, something before it, a dataset or a file), and only current, complete results are written
-to files.
+A source node names a dataset of the project (by id or name) and gets its source file with its current history, with
+part of it (``config.state: {"step": id}``: up to that step) or without it (``"original"``). A node with a ``snapshot``
+gives that file instead (:mod:`databroom_gui.projects.workflow_snapshots`).
+
+Core runs the graph, outside the project's lock. The last full run and the last preview of each workflow are kept while
+the project is open: how each node went and the tables of its results. Those of the other nodes are there while the
+cache has them, in memory or in ``.databroom/cache/workflows/``, within the limits of
+:mod:`databroom_gui.services.resources` or the workflow's own. A node of a run is *stale* once what made its result
+changed (itself, something before it, a dataset or a file), and only current, complete results are written to files.
 
 :class:`WorkflowRunsMixin` is the part of ``ProjectSession`` that does it."""
 
 import copy
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.manifest import now_iso
-from databroom_gui.projects.workflows import _error, revision
+from databroom_gui.projects.workflows import _error
 from databroom_gui.projects.recovery import FOLDER
 from databroom_gui.services import core_adapter, function_runner, resources
 from databroom_gui.services.core_adapter import CoreOperationError
 
 
 CACHE = f"{FOLDER}/cache/workflows"  # results that took long: only for speed, and only of this computer
+STEP_KEYS = ("function", "args", "kwargs", "enabled", "comment")  # what Core reads of a step
 INPUT_SAMPLE_ROWS = 1000  # enough to tell the columns that reach a node
 # What is not run without being asked for: a complete run of larger files, and a preview of larger ones of the types
 # that are read whole to give their first rows
@@ -100,51 +103,59 @@ class WorkflowRunsMixin:
         return (next((item for item in datasets if item["id"] == name), None)
                 or next((item for item in datasets if item.get("name") == name), None))
 
-    @staticmethod
-    def _definition(full: Dict[str, Any], dataset: Dict[str, Any]) -> Dict[str, Any]:
-        """A source as Core reads it, from :meth:`_full_inputs`: the file, its history, what the history reads and the
-        dataset's own engine (without one, the workflow's or the project's applies)."""
+    def _source_read(self, node: Dict[str, Any], missing: bool = False) -> Optional[Tuple[Dict[str, Any], Any]]:
+        """``(definition, state)`` of a source node that is a dataset of the project, or ``None``. ``definition``: the
+        source as Core reads it, from :meth:`_full_inputs`: the file, its history as far as the node takes it, what
+        that reads and the dataset's own engine (without one, the workflow's or the project's applies). ``state``: what
+        tells later whether it changed."""
+        name = node["config"].get("source")
+        dataset = self._dataset_of(name) if node["kind"] == "source" and isinstance(name, str) else None
+        if dataset is None:
+            return None
+        steps, wanted, keys = dataset["steps"], node["config"].get("state"), STEP_KEYS
+        if wanted == "original":
+            steps = []
+        elif isinstance(wanted, dict):
+            last = next((index for index, step in enumerate(steps) if step["id"] == wanted.get("step")), None)
+            if last is None:  # never the data of another moment in its place
+                raise ProjectError("state_missing", f"The history of '{dataset['name']}' no longer has the step where "
+                                   "the source stays", status_code=409, details={"node_id": node["id"]})
+            steps, keys = steps[:last + 1], ("id", *STEP_KEYS)
+        full = self._full_inputs(dataset, steps, missing=missing)
         own = {"engine": dataset["engine"]} if dataset.get("engine") else {}
-        return {**own,
-                "path": full["path"], "file_type": full["file_type"], "read_options": full["read_options"],
-                "steps": [{key: step[key] for key in ("function", "args", "kwargs", "enabled", "comment")
-                           if key in step} for step in full["steps"]],
-                "datasets": full["sources"]}
+        definition = {**own, "path": full["path"], "file_type": full["file_type"],
+                      "read_options": full["read_options"], "datasets": full["sources"],
+                      "steps": [{key: step[key] for key in keys if key in step} for step in full["steps"]]}
+        return definition, self._full_key(dict(full, engine=dataset.get("engine")))
 
     def _portable(self, document: Dict[str, Any]) -> Dict[str, Any]:
         """``document`` as it is exported: each source that is a dataset of the project says which file it reads and
-        with which history, so Core runs it without the project and gives the same data. The datasets its
-        subpipelines carry are named by their full path."""
+        with which history, so Core runs it without the project and gives the same data. A source that gives its
+        snapshot says it when it can."""
         exported = copy.deepcopy(document)
         for node in exported["definition"]["nodes"]:
-            config = node["config"]
-            if node["kind"] == "subpipeline":
-                core_adapter.locate_pipeline_datasets(config.get("pipeline"), str(self.folder / "workflows"))
-            if node["kind"] != "source" or not isinstance(config.get("source"), str):
-                continue
-            dataset = self._dataset_of(config["source"])
-            if dataset is not None:
-                steps = [] if config.get("state") == "original" else dataset["steps"]
-                config["definition"] = self._definition(self._full_inputs(dataset, steps), dataset)
+            frozen = "snapshot" in node
+            try:
+                read = self._source_read(node, missing=frozen)
+            except ProjectError:
+                if not frozen:
+                    raise
+                read = None
+            if read is not None:
+                node["config"]["definition"] = read[0]
         return exported
 
     def _workflow_inputs(self, document: Dict[str, Any], planned: Sequence[str]):
         """``(inputs, states)`` of the sources in ``planned`` that are datasets of the project: what Core reads, and
         what tells later whether it changed. A file that is not there is left to Core, which knows whether the workflow
-        says what to do then. The others are left to the definition in their node, if any."""
+        says what to do then. The others are left to the definition in their node, if any, and the ones with a
+        snapshot to it."""
         inputs: Dict[str, Any] = {}
         states: Dict[str, str] = {}
         for node in document["definition"]["nodes"]:
-            config = node["config"]
-            if node["kind"] != "source" or node["id"] not in planned or not isinstance(config.get("source"), str):
-                continue
-            dataset = self._dataset_of(config["source"])
-            if dataset is None:
-                continue
-            steps = [] if config.get("state") == "original" else dataset["steps"]
-            full = self._full_inputs(dataset, steps, missing=True)
-            inputs[node["id"]] = self._definition(full, dataset)
-            states[node["id"]] = self._full_key(dict(full, engine=dataset.get("engine")))
+            read = self._source_read(node, missing=True) if node["id"] in planned and "snapshot" not in node else None
+            if read is not None:
+                inputs[node["id"]], states[node["id"]] = read
         return inputs, states
 
     def _project_engine(self) -> Optional[str]:
@@ -158,7 +169,7 @@ class WorkflowRunsMixin:
         for node in document["definition"]["nodes"]:
             source = node["config"].get("source")
             dataset = self._dataset_of(source) if node["kind"] == "source" and isinstance(source, str) else None
-            if dataset is not None:
+            if dataset is not None and "snapshot" not in node:
                 own[node["id"]] = dataset.get("engine")
         try:
             found = core_adapter.workflow_engines(document, self._project_engine(), own)
@@ -175,35 +186,17 @@ class WorkflowRunsMixin:
         when neither the workflow nor the project sets one. ``automatic``: nobody asked for it, so it is refused when
         it would read too much (``automatic_limit``)."""
         with self._lock:
-            document = self._workflow_document(self._workflow_entry(workflow_id))
-            if base != revision(document):
-                raise ProjectError("revision_conflict", "The workflow changed since it was read", status_code=409)
-            try:
-                planned = core_adapter.plan_workflow(document, scope, targets)
-            except CoreOperationError as exc:
-                raise _error(exc) from exc
-            inputs, states = self._workflow_inputs(document, planned)
+            document = self._workflow_at(workflow_id, base)[1]
+            ready = self._ready(document, scope, targets, engine)
             if automatic:
-                self._check_automatic(inputs, mode)
-            engines = self.workflow_engines(document)
-            cache, session, folder = self._cache(), self._session_id, self.folder
-            project_engine = self._project_engine()
-        progress: Dict[str, str] = {node_id: "queued" for node_id in planned}
+                self._check_automatic(ready, mode)
+            engines, session = self.workflow_engines(document), self._session_id
+        inputs, states = ready["inputs"], ready["states"]
+        progress: Dict[str, str] = {node_id: "queued" for node_id in ready["planned"]}
         self._progress[(workflow_id, mode)] = progress
         started = now_iso()
-        # a failure stops the functions of the user that other branches are running, without giving the run up
-        asked = function_runner.current()
-        own = function_runner.Cancellation(asked)
         try:
-            with function_runner.time_limit(None, own):
-                result = core_adapter.run_workflow(
-                    document, inputs=inputs, scope=scope, targets=list(targets), mode=mode, sample_rows=sample_rows,
-                    default_engine=project_engine or engine, cache=cache, default_limits=resources.read(),
-                    cancel=lambda: asked is not None and asked.given_up,
-                    interrupt=lambda: function_runner.functions.give_up(own),
-                    base_dir=str(folder / "workflows"), progress=progress.__setitem__)
-        except CoreOperationError as exc:
-            raise _missing(exc, inputs) or _error(exc) from exc
+            result = self._run_ready(ready, mode=mode, sample_rows=sample_rows, progress=progress.__setitem__)
         finally:
             if self._progress.get((workflow_id, mode)) is progress:  # not that of a newer run
                 self._progress.pop((workflow_id, mode), None)
@@ -228,6 +221,33 @@ class WorkflowRunsMixin:
             if mode == "full":
                 self._record_run(workflow_id, core_adapter.run_data(result), **about)
             return self._described_run(workflow_id, run)
+
+    def _ready(self, document: Dict[str, Any], scope: str, targets: Sequence[str],
+               engine: Optional[str]) -> Dict[str, Any]:
+        """What a run of ``document`` takes from the project, so that it needs nothing else of it (nor the lock)."""
+        try:
+            planned = core_adapter.plan_workflow(document, scope, targets)
+        except CoreOperationError as exc:
+            raise _error(exc) from exc
+        inputs, states = self._workflow_inputs(document, planned)
+        return {"document": document, "planned": planned, "inputs": inputs, "states": states,
+                "options": {"scope": scope, "targets": list(targets), "cache": self._cache(),
+                            "default_engine": self._project_engine() or engine,
+                            "base_dir": str(self.folder / "workflows")}}
+
+    @staticmethod
+    def _run_ready(ready: Dict[str, Any], **options: Any) -> Any:
+        # a failure stops the functions of the user that other branches are running, without giving the run up
+        asked = function_runner.current()
+        own = function_runner.Cancellation(asked)
+        try:
+            with function_runner.time_limit(None, own):
+                return core_adapter.run_workflow(
+                    ready["document"], inputs=ready["inputs"], default_limits=resources.read(),
+                    cancel=lambda: asked is not None and asked.given_up,
+                    interrupt=lambda: function_runner.functions.give_up(own), **ready["options"], **options)
+        except CoreOperationError as exc:
+            raise _missing(exc, ready["inputs"]) or _error(exc) from exc
 
     def workflow_node_inputs(self, workflow_id: str, node_id: str, engine: Optional[str] = None) -> Dict[str, Any]:
         """The columns and the engine that reach a node, for its forms: what is before it is run on the first rows and
@@ -264,7 +284,7 @@ class WorkflowRunsMixin:
             problem = _problem(gone.code if gone else exc.code, gone.message if gone else exc.message,
                                (exc.details or {}).get("node_id"))
         except ProjectError as exc:
-            problem = _problem(exc.code, exc.message)
+            problem = _problem(exc.code, exc.message, (exc.details or {}).get("node_id"))
         else:
             for node in core_adapter.run_data(result)["nodes"]:
                 columns[node["node_id"]] = node["columns"]
@@ -282,10 +302,14 @@ class WorkflowRunsMixin:
                 "problem": problem, "engine": works}
 
     @staticmethod
-    def _check_automatic(inputs: Dict[str, Any], mode: str) -> None:
+    def _check_automatic(ready: Dict[str, Any], mode: str) -> None:
         limit = AUTOMATIC_FULL_BYTES if mode == "full" else AUTOMATIC_PREVIEW_BYTES
-        read = [Path(source["path"]) for source in inputs.values()
+        read = [Path(source["path"]) for source in ready["inputs"].values()
                 if mode == "full" or core_adapter.read_whole(source["file_type"])]
+        if mode == "full":
+            read.extend(Path(ready["options"]["base_dir"]) / node["snapshot"]["path"]
+                        for node in ready["document"]["definition"]["nodes"]
+                        if "snapshot" in node and node["id"] in ready["planned"])
         size = sum(path.stat().st_size for path in read if path.is_file())
         if size > limit:
             raise ProjectError("automatic_limit", "The files are too large to be run without being asked for",

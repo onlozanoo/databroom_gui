@@ -68,6 +68,15 @@ class CollapseBody(BaseModel):
     label: Optional[str] = None
 
 
+class NodeSnapshotBody(BaseModel):
+    revision: str
+    engine: Optional[Engine] = None  # the general one, as in a run
+
+
+class ProjectSnapshotBody(BaseModel):
+    snapshot: str  # one of the project's, taken in Data Cleaning
+
+
 class ImportBody(BaseModel):
     path: str
 
@@ -119,6 +128,13 @@ def collapse(body: CollapseBody) -> Dict[str, Any]:
 def subpipeline(body: SubpipelineBody, request: Request) -> Dict[str, Any]:
     """What a subpipeline node made from a saved pipeline or a dataset's history is configured with."""
     return _session(request).workflow_subpipeline(body.pipeline, body.dataset)
+
+
+@router.post("/workflows/snapshots")
+def project_snapshot(body: ProjectSnapshotBody, request: Request) -> Dict[str, Any]:
+    """What a source node made from a snapshot of the project is: its ``source``, its ``label`` and its ``snapshot``, a
+    copy that does not change with it."""
+    return _session(request).workflow_source_of_snapshot(body.snapshot)
 
 
 @router.get("/workflows")
@@ -187,6 +203,24 @@ def run(workflow_id: str, body: RunBody, request: Request):
 def progress(workflow_id: str, request: Request) -> Dict[str, Any]:
     """How the runs under way go: ``full`` and ``preview``, each node id -> status, or null when none is running."""
     return _session(request).workflow_progress(workflow_id)
+
+
+@router.get("/workflows/{workflow_id}/snapshots")
+def snapshots(workflow_id: str, request: Request) -> Dict[str, Any]:
+    """How the snapshot of each frozen node stands: ``outdated`` (it would give something else now; null: that cannot
+    be told) and ``missing`` (its file is not there)."""
+    return _session(request).workflow_snapshot_states(workflow_id)
+
+
+@router.post("/workflows/{workflow_id}/nodes/{node_id}/snapshot")
+def node_snapshot(workflow_id: str, node_id: str, body: NodeSnapshotBody, request: Request):
+    """Keep what a node gives now, with every row: the ``snapshot`` to write in the node, or a task. It is taken from
+    the last run when that is current, and otherwise the node and what it needs are run. The workflow is not
+    changed."""
+    session = _session(request)
+    return as_task(request, "snapshot", _name(request, workflow_id), None,
+                   lambda: session.take_node_snapshot(workflow_id, node_id, body.revision, body.engine),
+                   key=f"{workflow_id} snapshot")
 
 
 @router.get("/workflows/{workflow_id}/nodes/{node_id}/inputs")

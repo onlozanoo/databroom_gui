@@ -94,11 +94,12 @@ def test_the_datasets_it_reads_are_kept_with_the_workflow(api, project, tmp_path
     ok(api.post(f"/api/workflows/{workflow['id']}/export", json={"folder": str(tmp_path)}))
     exported = core_workflow.load_workflow(tmp_path / "Totals.json")
     kept = next(item for item in exported.nodes if item["id"] == "n")["config"]["pipeline"]["datasets"]
-    assert Path(kept[snapshot["alias"]]["path"]).is_absolute()
+    beside = f"Totals_snapshots/{snapshot['sha256']}.parquet"  # it goes with the file, wherever that is taken
+    assert kept[snapshot["alias"]]["path"] == beside and (tmp_path / beside).is_file()
     with_source = exported.document
     with_source["definition"]["nodes"][0]["config"] = {"source": "loans"}
     alone = core_workflow.run_workflow(core_workflow.parse_workflow(with_source),
-                                       inputs={"loans": str(tmp_path / "data" / "loans.csv")})
+                                       inputs={"loans": str(tmp_path / "data" / "loans.csv")}, base_dir=tmp_path)
     assert alone.status == "success" and len(alone.data("out")) == 3
 
 

@@ -166,12 +166,64 @@ def collapse_workflow(document: Dict[str, Any], nodes: List[str], label: Optiona
     return _workflow(collapse)
 
 
-def locate_pipeline_datasets(pipeline: Any, base_dir: str) -> None:
-    """Name by their full path the files a pipeline kept in a node reads, relative to ``base_dir``."""
-    datasets = pipeline.get("datasets") if isinstance(pipeline, dict) else None
-    for source in (datasets or {}).values():
-        if isinstance(source, dict) and isinstance(source.get("path"), str):
-            source["path"] = str((Path(base_dir) / source["path"]).resolve())
+def carried_files(document: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
+    """``(name, entry)`` of the files a workflow keeps data in: the snapshots of its nodes and the datasets that its
+    subpipelines and the histories of its sources read. The ``path`` of each entry can be changed."""
+    found: List[Tuple[str, Any]] = []
+    for node in document["definition"]["nodes"]:
+        found.append((node.get("label") or node["id"], node.get("snapshot")))
+        holder = node["config"].get("pipeline" if node["kind"] == "subpipeline" else "definition")
+        datasets = holder.get("datasets") if isinstance(holder, dict) else None
+        found.extend(datasets.items() if isinstance(datasets, dict) else ())
+    return [(name, entry) for name, entry in found if isinstance(entry, dict) and isinstance(entry.get("path"), str)]
+
+
+def locate_sources(document: Dict[str, Any], base_dir: str) -> None:
+    """Name by their full path the files the sources of a workflow say they read, relative to ``base_dir``."""
+    for node in document["definition"]["nodes"]:
+        config = node["config"]
+        definition = config.get("definition")
+        if node["kind"] != "source":
+            continue
+        if isinstance(definition, str):
+            config["definition"] = str((Path(base_dir) / definition).resolve())
+        elif isinstance(definition, dict) and isinstance(definition.get("path"), str):
+            definition["path"] = str((Path(base_dir) / definition["path"]).resolve())
+
+
+def live_document(document: Dict[str, Any], node_id: str) -> Dict[str, Any]:
+    """The workflow with a node computed again instead of giving its snapshot."""
+    return _workflow(lambda core: core.set_snapshot(core.parse_workflow(document), node_id, None).document)
+
+
+def take_snapshot(result, node_id: str, folder: str, base_dir: str) -> Dict[str, Any]:
+    """Keep what a node gave in a full run in ``folder``: the ``snapshot`` of the node, with its path from
+    ``base_dir``."""
+    return _workflow(lambda core: core.take_snapshot(result, node_id, folder, base_dir=base_dir))
+
+
+def snapshot_states(document: Dict[str, Any], inputs: Dict[str, Any], base_dir: str) -> Dict[str, Dict[str, Any]]:
+    """``outdated`` (``None``: it cannot be told) and ``missing`` of the snapshot of each frozen node."""
+    return _workflow(lambda core: {
+        node_id: {"outdated": state.outdated, "missing": state.missing} for node_id, state in
+        core.snapshot_states(core.parse_workflow(document), inputs=inputs, base_dir=base_dir).items()})
+
+
+def source_fingerprint(source: Dict[str, Any]) -> Optional[str]:
+    """The fingerprint of what a source node with that input gives."""
+    def fingerprint(core):
+        document = core.new_workflow("source").document
+        document["definition"]["nodes"] = [{"id": "s", "kind": "source", "config": {"source": "s"}}]
+        return core.node_fingerprint(core.parse_workflow(document), "s", inputs={"s": source})
+
+    return _workflow(fingerprint)
+
+
+def file_sha256(path: str) -> str:
+    """The hash of a file (``OSError`` when it cannot be read)."""
+    from databroom.core.snapshots import file_sha256 as core_hash
+
+    return core_hash(path)
 
 
 def inspect_workflow(document: Dict[str, Any]) -> Dict[str, Any]:
@@ -187,7 +239,7 @@ def inspect_workflow(document: Dict[str, Any]) -> Dict[str, Any]:
                 pass
         issues = [{"code": f"workflow_{problem.code}", "message": problem.message, "node_id": problem.node_id,
                    "edge_id": problem.edge_id} for problem in core.check_graph(parsed)]
-        untrusted = [{"node_id": node["id"], **code} for node in parsed.nodes
+        untrusted = [{"node_id": node["id"], **code} for node in parsed.nodes if "snapshot" not in node  # not run
                      for code in untrusted_functions(_node_steps(node))]
         return {"issues": issues, "ports": ports, "untrusted": untrusted}
 
@@ -583,13 +635,17 @@ def run_files(result) -> List[str]:
 
 def run_data(result) -> Dict[str, Any]:
     """A run as the interface gets it. A node that failed says why like a failing step does."""
+    from databroom.core.snapshots import SnapshotError
+
     data = result.to_dict()
     for node in data["nodes"]:
         if node["code"] is None:
             continue
         error = result.nodes[node["node_id"]].error
         code, details = _failure(error)
-        if node["node_id"] in result.sources and isinstance(error, FileNotFoundError):
+        if node["snapshot"] is not None and isinstance(error, (OSError, SnapshotError)):
+            code = f"workflow_snapshot_{'missing' if isinstance(error, FileNotFoundError) else 'changed'}"
+        elif node["node_id"] in result.sources and isinstance(error, FileNotFoundError):
             code = "source_missing"
         node["code"] = code or f"workflow_{node['code']}"
         node["details"] = details

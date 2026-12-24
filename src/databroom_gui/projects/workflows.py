@@ -278,10 +278,11 @@ class WorkflowsMixin:
             return self.state()
 
     def import_workflow(self, path: str) -> Dict[str, Any]:
-        """Copy a workflow file into the project."""
+        """Copy a workflow file into the project, with the data it keeps beside it (see :meth:`_brought_in`)."""
         with self._lock:
             self._require()
-            return self._add_workflow(read_file(Path(path or "").expanduser()))
+            file = Path(path or "").expanduser()
+            return self._add_workflow(self._brought_in(read_file(file), file.resolve().parent))
 
     def export_workflow(self, workflow_id: str, folder: str, name: Optional[str] = None,
                         overwrite: bool = False) -> Dict[str, Any]:
@@ -295,7 +296,9 @@ class WorkflowsMixin:
             target = target_dir / f"{stem}.json"
             if target.exists() and not overwrite:
                 raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
-            write_file(self._portable(document), target)
+            exported = self._portable(document)
+            self._send_along(exported, target)
+            write_file(exported, target)
             return {"written": str(target)}
 
     # -- saving ----------------------------------------------------------------------------------------------
