@@ -19,6 +19,7 @@ from databroom_gui.projects import rows as row_positions
 from databroom_gui.projects import snapshots as sn
 from databroom_gui.projects import trust
 from databroom_gui.projects.errors import ProjectError, check_name
+from databroom_gui.projects.components import ComponentsMixin
 from databroom_gui.projects.operations import OperationsMixin, project_error, untrusted
 from databroom_gui.projects.pickles import OpenedPickle
 from databroom_gui.projects.published import PublishedMixin
@@ -53,8 +54,8 @@ def _prepare_target(parent: str, name: str) -> Path:
     return target
 
 
-class ProjectSession(OperationsMixin, PublishedMixin, RunHistoryMixin, SubpipelinesMixin, WorkflowRunsMixin,
-                     WorkflowSnapshotsMixin, WorkflowsMixin):
+class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistoryMixin, SubpipelinesMixin,
+                     WorkflowRunsMixin, WorkflowSnapshotsMixin, WorkflowsMixin):
     def __init__(self) -> None:
         self._lock = threading.RLock()
         # One dataset is processed whole at a time (memory). Taken before _lock, never while holding it
@@ -98,6 +99,7 @@ class ProjectSession(OperationsMixin, PublishedMixin, RunHistoryMixin, Subpipeli
         self._workflow_cache: Any = None
         self._progress: Dict[Tuple[str, str], Dict[str, str]] = {}
         self._hashes: Dict[str, Tuple[List[int], str]] = {}  # file -> its stamp and its hash
+        self._component_files: Dict[str, Tuple[List[Any], Dict[str, Any]]] = {}  # file -> its stamp and its version
         # Datasets that work on a sample -> the last time all their rows were processed (no data is kept)
         self._full_runs: Dict[str, Dict[str, Any]] = {}
         self._pipeline_run: Optional[Dict[str, Any]] = None  # the same for the pipeline in the Code module
@@ -1953,6 +1955,10 @@ class ProjectSession(OperationsMixin, PublishedMixin, RunHistoryMixin, Subpipeli
             datasets = {entry["alias"]: {"path": relative, "file_type": "parquet", "read_options": {},
                                          "sha256": entry["sha256"]} for entry, relative in copies}
             document = core_adapter.pipeline_document(dataset["steps"], datasets)
+            replaced = next((item for item in manifest["pipelines"]
+                             if item.get("path") == f"pipelines/{target.name}"), {}) if not folder else {}
+            if replaced.get("id") and target.exists():
+                self._keep_version(replaced["id"], {"pipeline": document})
             try:
                 for entry, relative in copies:
                     (target_dir / relative).parent.mkdir(parents=True, exist_ok=True)

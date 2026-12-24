@@ -44,6 +44,8 @@ export interface NodeRun {
   fallback: { kind: "input" | "connection"; node: string } | null;
   /** The one it gave instead of computing anything. */
   snapshot: { path: string; sha256: string; taken_at: string | null } | null;
+  /** What it was made from and the version it used (missing in older records). */
+  component?: { id: string; name: string | null; mode: "pinned" | "live"; digest: string } | null;
   details?: Record<string, unknown> | null;
   /** What made it changed since. */
   stale: boolean;

@@ -4,11 +4,11 @@
  */
 import { MACRO, OWN_FUNCTION } from "../../api/custom";
 import type { MacroDefinition, Operation, OperationParam } from "../../api/types";
-import type { NodeInputs, WorkflowCatalog, WorkflowNode } from "../../api/workflows";
+import type { CarriedStep, NodeInputs, WorkflowCatalog, WorkflowNode } from "../../api/workflows";
 import {
   buildKwargs, SUPPORTED_KINDS, valuesFromKwargs, type FieldError, type FormValues,
 } from "../../operations/form";
-import { macroHelp, stepCall, type OwnDefinition } from "../../operations/own";
+import { macroHelp, type OwnDefinition } from "../../operations/own";
 
 export type Parameters = Record<string, unknown>;
 
@@ -42,23 +42,11 @@ export function carriedBy(node: WorkflowNode | undefined): { source: string | nu
   };
 }
 
-/** The configuration of a new node that runs an operation of the user: a copy of it, without values yet. */
-export function customConfig(own: OwnDefinition): Record<string, unknown> {
-  const { function: operation, kwargs } = stepCall(own.name, { definition: own, pinned: true }, {});
-  return { operation, kwargs };
-}
-
-export interface PipelineStep {
-  function: string;
-  kwargs?: Record<string, unknown>;
-  comment?: string;
-}
-
 /** The steps of a subpipeline and the names of the datasets it carries. */
-export function pipelineOf(node: WorkflowNode): { steps: PipelineStep[]; kept: string[] } {
+export function pipelineOf(node: WorkflowNode): { steps: CarriedStep[]; kept: string[] } {
   const pipeline = (node.config.pipeline ?? {}) as { steps?: unknown; datasets?: Record<string, { sha256?: string } | null> };
   return {
-    steps: Array.isArray(pipeline.steps) ? pipeline.steps as PipelineStep[] : [],
+    steps: Array.isArray(pipeline.steps) ? pipeline.steps as CarriedStep[] : [],
     kept: Object.entries(pipeline.datasets ?? {}).filter(([, source]) => source?.sha256).map(([name]) => name),
   };
 }

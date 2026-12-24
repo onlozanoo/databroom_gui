@@ -356,7 +356,7 @@ def test_the_catalog_has_the_node_kinds_and_every_operation(api):
 def test_a_workflow_that_cannot_run_is_saved_with_its_problems(api, tmp_path):
     new_project(api, tmp_path)
     workflow = create(api)
-    assert workflow["graph"] == {"issues": [], "ports": {}, "untrusted": []}
+    assert workflow["graph"] == {"issues": [], "ports": {}, "untrusted": [], "components": {}}
     document = edited(workflow["document"])
     document["definition"]["edges"] = []
     saved = ok(update(api, workflow, document))["workflow"]

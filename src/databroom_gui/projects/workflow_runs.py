@@ -64,8 +64,8 @@ def _stamp(path: str) -> Optional[List[int]]:
 
 class WorkflowRunsMixin:
     # ProjectSession provides _lock, _require, folder, _session_id, _full_inputs, _full_key, _protected_files,
-    # _workflow_entry, _workflow_document, _refuse_cycles, _runs (workflow id -> {mode: run}), _workflow_cache and
-    # _progress ((workflow id, mode) -> {node id: status})
+    # _workflow_entry, _workflow_document, _refuse_cycles, _followed, _resolved, _runs (workflow id -> {mode: run}),
+    # _workflow_cache and _progress ((workflow id, mode) -> {node id: status})
 
     def forget_runs(self) -> None:
         """Drop the results of every run."""
@@ -130,10 +130,16 @@ class WorkflowRunsMixin:
     def _portable(self, document: Dict[str, Any]) -> Dict[str, Any]:
         """``document`` as it is exported: each source that is a dataset of the project says which file it reads and
         with which history, so Core runs it without the project and gives the same data. A source that gives its
-        snapshot says it when it can. The file of a linked dataset says its content, to go with the workflow."""
-        exported = copy.deepcopy(document)
+        snapshot says it when it can. The file of a linked dataset says its content, to go with the workflow. A node
+        that follows the latest version of something has the one there is now."""
+        exported = copy.deepcopy(self._resolved(document))
         for node in exported["definition"]["nodes"]:
             frozen = "snapshot" in node
+            component = node.get("component") or {}
+            if component.get("mode") == "live" and not frozen:
+                name = component.get("name") or component["id"]
+                raise ProjectError("component_missing", f"The latest version of '{name}' cannot be read",
+                                   status_code=409, details={"node_id": node["id"], "name": name})
             try:
                 read = self._source_read(node, missing=frozen)
             except ProjectError:
@@ -174,7 +180,7 @@ class WorkflowRunsMixin:
             if dataset is not None and "snapshot" not in node:
                 own[node["id"]] = dataset.get("engine")
         try:
-            found = core_adapter.workflow_engines(document, self._project_engine(), own)
+            found = core_adapter.workflow_engines(self._resolved(document), self._project_engine(), own)
         except CoreOperationError:  # a wrong one is a problem of its node
             return {}
         levels = {"default": "project", None: "general"}
@@ -213,7 +219,7 @@ class WorkflowRunsMixin:
                  for path in (source["path"], *(item["path"] for item in source["datasets"].values()))}
         run = {"result": result, "revision": base, "started_at": started, "document": document, "states": states,
                "asked": {"sample_rows": sample_rows, "engine": engine}, "about": about,
-               "engines": engines, "digests": core_adapter.workflow_node_digests(document),
+               "engines": engines, "digests": core_adapter.workflow_node_digests(ready["resolved"]),
                "files": {path: _stamp(path) for path in core_adapter.run_files(result) if path not in known}}
         with self._lock:
             if self.manifest is None or self._session_id != session:
@@ -233,8 +239,10 @@ class WorkflowRunsMixin:
             raise _error(exc) from exc
         self._refuse_cycles(workflow_id, planned)
         inputs, states = self._workflow_inputs(document, planned)
+        followed = self._followed(document)
         return {"document": document, "planned": planned, "inputs": inputs, "states": states,
-                "options": {"scope": scope, "targets": list(targets), "cache": self._cache(),
+                "resolved": core_adapter.resolve_components(document, followed) if followed else document,
+                "options": {"scope": scope, "targets": list(targets), "cache": self._cache(), "components": followed,
                             "default_engine": self._project_engine() or engine,
                             "base_dir": str(self.folder / "workflows")}}
 
@@ -267,7 +275,7 @@ class WorkflowRunsMixin:
                            key=lambda edge: (edge["to"]["port"], edge.get("order", 0), edge["id"]))
             if not edges:
                 return {"inputs": [], "problem": None, "engine": None}
-            cache, folder = self._cache(), self.folder
+            cache, folder, followed = self._cache(), self.folder, self._followed(document)
             default = self._project_engine() or engine
             chosen = self.workflow_engines(document).get(node_id)
         origins = list(dict.fromkeys(edge["from"]["node"] for edge in edges))
@@ -281,7 +289,7 @@ class WorkflowRunsMixin:
             result = core_adapter.run_workflow(
                 document, inputs=sources, scope="until", targets=origins, mode="preview",
                 sample_rows=INPUT_SAMPLE_ROWS, default_engine=default, cache=cache,
-                default_limits=resources.read(), base_dir=str(folder / "workflows"))
+                default_limits=resources.read(), base_dir=str(folder / "workflows"), components=followed)
         except CoreOperationError as exc:
             gone = _missing(exc, sources)
             problem = _problem(gone.code if gone else exc.code, gone.message if gone else exc.message,
@@ -341,7 +349,7 @@ class WorkflowRunsMixin:
         ran = list(run["result"].nodes)
         try:
             document = self._workflow_document(self._workflow_entry(workflow_id))
-            digests = core_adapter.workflow_node_digests(document)
+            digests = core_adapter.workflow_node_digests(self._resolved(document))
             engines = self.workflow_engines(document)
         except (ProjectError, CoreOperationError):
             return ran

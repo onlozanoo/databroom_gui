@@ -61,7 +61,8 @@ def delete_unused(folder: Path) -> None:
     try:
         if files:
             texts = [folder / mf.MANIFEST_NAME, *(path for path in [folder / mf.BACKUP_NAME] if path.is_file()),
-                     *(path for name in MAY_NAME for path in (folder / name).rglob("*") if path.is_file())]
+                     *(path for name in MAY_NAME for path in (folder / name).rglob("*")
+                       if path.suffix != ".parquet" and path.is_file())]
             for text in texts:
                 content = text.read_bytes()
                 files = {name: path for name, path in files.items() if name not in content}
@@ -100,8 +101,8 @@ def _gives_snapshot(document: Dict[str, Any], node_id: str) -> Optional[str]:
 
 class PublishedMixin:
     # ProjectSession provides _lock, _require, folder, manifest, dirty, state, _session_id, _count, _read_setup,
-    # _apply_read, _remember_read, _run, _current_run, _stale_nodes, _from_result, _record_run, _source_read, _hashed,
-    # _workflow_entry and _workflow_document
+    # _resolved, _apply_read, _remember_read, _run, _current_run, _stale_nodes, _from_result, _record_run,
+    # _source_read, _hashed, _workflow_entry and _workflow_document
 
     # -- what each linked dataset is made from ----------------------------------------------------------------
     def _links(self) -> Dict[str, Dict[str, Any]]:
@@ -235,7 +236,8 @@ class PublishedMixin:
                             for item in self._sources_before(document, link["node"])}
                 except ProjectError:  # the step where a source stays is gone
                     continue
-                to_tell[dataset_id] = (document, {key: item[0] for key, item in read.items() if item is not None})
+                to_tell[dataset_id] = (self._resolved(document),
+                                       {key: item[0] for key, item in read.items() if item is not None})
         now: Dict[Tuple[str, str], Optional[str]] = {}
         for dataset_id, (document, inputs) in to_tell.items():
             link = links[dataset_id]

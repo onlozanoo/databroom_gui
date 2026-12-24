@@ -119,7 +119,7 @@ export function ExportWorkflowDialog({ id, name: initial, onClose }: { id: strin
   const [folder, setFolder] = useState<string | null>(null);
   const [listed, setListed] = useState<string | null>(null);
   const [replace, setReplace] = useState(false);
-  const [written, setWritten] = useState<string | null>(null);
+  const [done, setDone] = useState<Awaited<ReturnType<typeof exportWorkflow>> | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
   const reset = () => {
@@ -130,7 +130,7 @@ export function ExportWorkflowDialog({ id, name: initial, onClose }: { id: strin
     if (!listed || !name.trim() || pending) return;
     setPending(true);
     try {
-      setWritten((await exportWorkflow({ id, folder: listed, name: name.trim(), overwrite: replace })).written);
+      setDone(await exportWorkflow({ id, folder: listed, name: name.trim(), overwrite: replace }));
     } catch (failure) {
       if (failure instanceof ApiError && failure.code === "file_exists") setReplace(true);
       else setError(failure);
@@ -138,7 +138,7 @@ export function ExportWorkflowDialog({ id, name: initial, onClose }: { id: strin
       setPending(false);
     }
   };
-  if (written) {
+  if (done) {
     return (
       <Dialog
         open
@@ -147,7 +147,8 @@ export function ExportWorkflowDialog({ id, name: initial, onClose }: { id: strin
         footer={<button type="button" className={buttons.primary} onClick={onClose}>{t("common.close")}</button>}
       >
         <p role="status">{t("pipeline.exported")}</p>
-        <p className={`${forms.hint} ${forms.path}`}>{written}</p>
+        <p className={`${forms.hint} ${forms.path}`}>{done.written}</p>
+        {done.pinned?.length ? <p>{t("pipeline.exportedPinned", { names: done.pinned.join(", ") })}</p> : null}
       </Dialog>
     );
   }

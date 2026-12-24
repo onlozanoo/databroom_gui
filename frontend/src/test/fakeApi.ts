@@ -268,6 +268,21 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const read = readSource(text);
       return read && !state.own.trusted.has(read.sha256) ? { name: read.name, source: text, sha256: read.sha256 } : null;
     },
+    operation: (name, type, scope) => {
+      const files = type === "macro" ? state.own.macros! : state.own;
+      const found = files[scope][name];
+      if (found === undefined) return null;
+      const copied = scope === "library" && files.project[name] === undefined;
+      if (copied) (files.project as Record<string, unknown>)[name] = found;
+      if (copied) state.project = { ...state.project!, dirty: true };
+      const read = typeof found === "string" ? readSource(found)! : found;
+      return {
+        title: read.title || read.name, state: copied ? state.project : null,
+        config: typeof found === "string"
+          ? { operation: "custom_function", kwargs: { name, source: found, params: {} } }
+          : { operation: "macro", kwargs: { definition: found, params: {} } },
+      };
+    },
     list: (entries) => {
       state.project = { ...state.project!, dirty: true, manifest: { ...state.project!.manifest, workflows: entries } };
       return state.project;

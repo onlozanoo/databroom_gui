@@ -4,10 +4,11 @@
  */
 import type { RunMode, RunRecord, RunRequest, WorkflowRun } from "../api/workflowRuns";
 import type {
-  GraphIssue, NodeEngine, NodeSnapshot, SnapshotState, SubpipelineSource, Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph,
+  ComponentChange, ComponentState, FollowMode, GraphIssue, NodeEngine, NodeSnapshot, SnapshotState, SubpipelineSource,
+  Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph,
 } from "../api/workflows";
 import type { DatasetLink } from "../api/published";
-import type { DataSource, DatasetEntry, Engine, EngineChoice, ProjectState } from "../api/types";
+import type { DataSource, DatasetEntry, Engine, EngineChoice, OwnOperation, ProjectState } from "../api/types";
 import type { NewDataset } from "../api/published";
 import { NODE_PARAMS } from "./workflowOperations";
 
@@ -135,6 +136,17 @@ export interface FakeWorkflows {
   issues: GraphIssue[];
   /** Answer the next snapshots with this error. */
   refuseSnapshot: { code: string; message: string } | null;
+  /** What nodes are made from, by id: its versions, the latest first. ``gone``: the project has only the earlier ones. */
+  components: Record<string, { name: string; gone?: boolean; versions: FakeVersion[] }>;
+}
+
+export interface FakeVersion {
+  digest: string;
+  saved_at: string;
+  /** What a node with it runs. */
+  config: Record<string, unknown>;
+  /** What the server says of changing to it, over nothing being different. */
+  change?: Partial<ComponentChange>;
 }
 
 /** The snapshot number ``taken`` of a workflow. */
@@ -146,13 +158,16 @@ export const fakeSnapshot = (taken: number): NodeSnapshot => ({
 export const noWorkflows = (): FakeWorkflows => ({
   documents: {}, refuse: null, exported: [], files: {}, columns: {}, engines: {}, subpipelines: {},
   runs: {}, history: {}, failing: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [], snapshots: {}, links: {},
-  refuseDatasets: null, issues: [], refuseSnapshot: null,
+  refuseDatasets: null, issues: [], refuseSnapshot: null, components: {},
 });
 
 interface Server {
   json: (body: unknown, status?: number) => Response;
   fail: (code: string, status?: number, details?: unknown) => Response;
   project: () => ProjectState | null;
+  /** One of the user's operations, and what a step that runs it has; ``state``: of the project, when it was copied from the library. */
+  operation: (name: string, type: OwnOperation["type"], scope: OwnOperation["scope"]) =>
+    { title: string; config: Record<string, unknown>; state: ProjectState | null } | null;
   /** The function in ``source``, when this computer has not confirmed it. */
   untrusted: (source: string) => Omit<WorkflowGraph["untrusted"][0], "node_id"> | null;
   /** The project with its workflows changed; marked unsaved. */
@@ -164,13 +179,53 @@ interface Server {
 export function workflowRoutes(state: FakeWorkflows, server: Server) {
   let made = 0;
   let taken = 0;
-  const checked = (document: WorkflowDocument) => check(document, server.untrusted);
+  /** The latest version of what a node was made from. */
+  const latest = (id: string) => (state.components[id]?.gone ? undefined : state.components[id]?.versions[0]);
+  const componentsOf = (document: WorkflowDocument): Record<string, ComponentState> => Object.fromEntries(
+    document.definition.nodes.flatMap(({ id, component }) => {
+      if (!component) return [];
+      const now = latest(component.id);
+      const status = !now ? "missing" : now.digest === component.digest ? "current" : "changed";
+      return [[id, {
+        name: state.components[component.id]?.name ?? null, status, digest: now?.digest ?? null, saved_at: now?.saved_at ?? null,
+      }]];
+    }),
+  );
+  /** The live nodes say what they run now. */
+  const shown = (document: WorkflowDocument): WorkflowDocument => ({
+    ...document,
+    definition: {
+      ...document.definition,
+      nodes: document.definition.nodes.map((node) => (node.component?.mode === "live"
+        ? { ...node, config: latest(node.component.id)?.config ?? {} } : node)),
+    },
+  });
+  const checked = (document: WorkflowDocument): WorkflowGraph =>
+    ({ ...check(document, server.untrusted), components: componentsOf(document) });
+  const change = (document: WorkflowDocument, id: string, mode: FollowMode, digest: string | null) => {
+    const { component, config } = document.definition.nodes.find((node) => node.id === id)!;
+    if (!component) return server.fail("not_component", 409);
+    const made = state.components[component.id];
+    const own = component.mode === "pinned" ? { digest: component.digest!, saved_at: null, config, change: {} } : undefined;
+    const wanted = mode === "embedded" && own ? own.digest : digest;
+    const version = mode === "live" || !wanted ? latest(component.id)
+      : made?.versions.find((item) => item.digest === wanted) ?? (own?.digest === wanted ? own : undefined);
+    if (!version) return server.fail("version_not_found", 404);
+    const none = { added: [], removed: [], changed: [] };
+    return server.json({
+      config: version.config,
+      component: mode === "embedded" ? null
+        : { id: component.id, mode, digest: version.digest, name: component.name ?? made?.name },
+      changes: { same: version.digest === component.digest, steps: [], datasets: none, fields: none, inputs: none, code: null },
+      dropped: [], issues: [], digest: version.digest, saved_at: version.saved_at, ...version.change,
+    } satisfies ComponentChange);
+  };
   const revisions: Record<string, number> = {};
   const stacks: Record<"undo" | "redo", Record<string, WorkflowDocument[]>> = { undo: {}, redo: {} };
   const entry = (id: string, name: string) => ({ id, name, path: `workflows/${id}.json`, updated_at: "2026-12-22T00:00:00Z" });
   const listed = () => server.project()?.manifest.workflows ?? [];
   const described = (id: string): Workflow => ({
-    id, revision: `r${revisions[id] ?? 0}`, document: state.documents[id],
+    id, revision: `r${revisions[id] ?? 0}`, document: shown(state.documents[id]),
     graph: { ...checked(state.documents[id]), issues: [...checked(state.documents[id]).issues, ...state.issues] },
     engines: enginesOf(state.documents[id]),
     history: {
@@ -312,6 +367,10 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
           failures: wrong.includes(node.id) ? [{ message: state.failing[node.id], type: "ValueError", seconds: 0.1 }] : [],
           fallback: instead(node.id),
           snapshot: node.snapshot ? { path: node.snapshot.path, sha256: node.snapshot.sha256, taken_at: node.snapshot.taken_at! } : null,
+          component: !node.component ? null : {
+            id: node.component.id, name: node.component.name ?? null, mode: node.component.mode,
+            digest: node.component.mode === "live" ? latest(node.component.id)?.digest ?? "" : node.component.digest!,
+          },
         };
       }),
     };
@@ -330,7 +389,10 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       const found = doc.definition.nodes.find((item) => item.id === node);
       return JSON.stringify([found?.config, found?.snapshot]);
     };
-    const old = around(document, run.nodes.map((node) => node.node_id).filter((node) => config(document, node) !== config(now, node)), "after");
+    const other = ({ component }: WorkflowRun["nodes"][0]) =>
+      component?.mode === "live" && latest(component.id)?.digest !== component.digest;
+    const changed = run.nodes.filter((node) => other(node) || config(document, node.node_id) !== config(now, node.node_id));
+    const old = around(document, changed.map((node) => node.node_id), "after");
     return { ...run, stale: old.size > 0, nodes: run.nodes.map((node) => ({ ...node, stale: old.has(node.node_id) })) };
   });
   const results = (id: string, method: string, rest: string, body: RunRequest, query: URLSearchParams) => {
@@ -409,6 +471,24 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       const made = state.subpipelines[body.pipeline ? `pipeline:${body.pipeline}` : `dataset:${body.dataset}`];
       return made ? server.json(made) : server.fail("no_steps", 422);
     }
+    if (path === "/api/workflows/operations") {
+      const found = server.operation(body.name, body.type, body.scope);
+      if (!found) return server.fail("not_found", 404);
+      const id = `op_${body.name}`;
+      const digest = `${body.name}-1`;
+      state.components[id] ??= { name: found.title, versions: [{ digest, saved_at: "2026-12-23T10:00:00Z", config: found.config }] };
+      const component = { id, mode: "pinned", digest: state.components[id].versions[0].digest, name: found.title };
+      return server.json({ label: found.title, config: found.config, component, state: found.state });
+    }
+    const versions = path.match(/^\/api\/workflows\/components\/([^/]+)$/);
+    if (versions) {
+      const made = state.components[versions[1]];
+      return made ? server.json({
+        id: versions[1], name: made.gone ? null : made.name, type: "pipeline",
+        versions: made.versions.map(({ digest, saved_at }, index) => ({ digest, saved_at, current: index === 0 && !made.gone })),
+      }) : server.fail("component_missing", 404);
+    }
+    if (path === "/api/workflows/component") return change(body.document, body.node, body.mode, body.digest);
     if (path === "/api/workflows/collapse") return collapsed(body.document, body.nodes, body.label);
     if (path === "/api/workflows/import") {
       return state.files[body.path] ? add(state.files[body.path]) : server.fail("not_found", 404);
@@ -448,7 +528,8 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       const target = `${body.folder}\\${body.name}.json`;
       if (state.exported.includes(target) && !body.overwrite) return server.fail("file_exists", 409);
       state.exported.push(target);
-      return server.json({ written: target });
+      const followed = state.documents[id].definition.nodes.filter((node) => node.component?.mode === "live");
+      return server.json({ written: target, pinned: [...new Set(followed.map((node) => String(node.component!.name)))] });
     }
     if (method === "DELETE") {
       delete state.documents[id];
