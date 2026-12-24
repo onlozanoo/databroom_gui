@@ -166,6 +166,68 @@ def collapse_workflow(document: Dict[str, Any], nodes: List[str], label: Optiona
     return _workflow(collapse)
 
 
+# -- nodes made from a component: a pipeline, a function or a macro of the project ----------------------------
+
+def component_digest(content: Dict[str, Any]) -> str:
+    """The identity of a version of a component."""
+    return _workflow(lambda core: core.component_digest(content))
+
+
+def component_type(content: Dict[str, Any]) -> str:
+    return "pipeline" if "pipeline" in content else "macro" if content["operation"] == MACRO else "function"
+
+
+def compare_components(before: Dict[str, Any], after: Dict[str, Any]) -> Dict[str, Any]:
+    """What changes from a version to another one (Core ``compare_components``)."""
+    return _workflow(lambda core: core.compare_components(before, after))
+
+
+def resolve_components(document: Dict[str, Any], components: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """The workflow with its live nodes at the versions given, by component id."""
+    return _workflow(lambda core: core.resolve_components(core.parse_workflow(document), components).document)
+
+
+def use_component(document: Dict[str, Any], node_id: str, content: Dict[str, Any], component_id: Optional[str],
+                  mode: str, name: Optional[str]) -> Dict[str, Any]:
+    """The workflow with a node at a version of a component; without ``component_id``, with a copy of it."""
+    return _workflow(lambda core: core.use_component(core.parse_workflow(document), node_id, content,
+                                                     component_id=component_id, mode=mode, name=name).document)
+
+
+def component_content(node: Dict[str, Any]) -> Dict[str, Any]:
+    """The part of what a node carries that comes from its component."""
+    config = node["config"]
+    if node["kind"] == "subpipeline":
+        return {"pipeline": config.get("pipeline")}
+    kwargs = config.get("kwargs") if isinstance(config.get("kwargs"), dict) else {}
+    return {"operation": config.get("operation"),
+            "kwargs": {key: value for key, value in kwargs.items() if key != "params"}}
+
+
+def without_live_content(document: Dict[str, Any]) -> Dict[str, Any]:
+    """The workflow as it is kept: a node that follows the latest version of something has no content of it."""
+    nodes = []
+    for node in document["definition"]["nodes"]:
+        if (node.get("component") or {}).get("mode") == "live":
+            config = {key: value for key, value in node["config"].items()
+                      if key not in ("pipeline", "operation", "kwargs")}
+            kwargs = node["config"].get("kwargs")
+            if isinstance(kwargs, dict) and "params" in kwargs:
+                config["kwargs"] = {"params": kwargs["params"]}
+            node = {**node, "config": config}
+        nodes.append(node)
+    return {**document, "definition": {**document["definition"], "nodes": nodes}}
+
+
+def with_live_content(document: Dict[str, Any], components: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """The workflow as it is shown: its live nodes have the version they run now, and still say they are live."""
+    shown = resolve_components(document, components)
+    for node, kept in zip(shown["definition"]["nodes"], document["definition"]["nodes"]):
+        if "component" in kept:
+            node["component"] = kept["component"]
+    return shown
+
+
 def carried_files(document: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
     """``(name, entry)`` of the files a workflow keeps data in: the snapshots of its nodes, the datasets that its
     subpipelines and the histories of its sources read, and the source files that say which content they have. The

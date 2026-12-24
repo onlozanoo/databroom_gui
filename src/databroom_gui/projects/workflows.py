@@ -50,13 +50,6 @@ def inspect(document: Dict[str, Any]) -> Dict[str, Any]:
         raise _error(exc) from exc
 
 
-def collapsed(document: Dict[str, Any], nodes: List[str], label: Optional[str]) -> Dict[str, Any]:
-    try:
-        return core_adapter.collapse_workflow(document, nodes, label)
-    except CoreOperationError as exc:
-        raise _error(exc) from exc
-
-
 def _without_viewport(document: Dict[str, Any]) -> Dict[str, Any]:
     presentation = document.get("presentation", {})
     return {**document, "presentation": {key: value for key, value in presentation.items() if key != "viewport"}}
@@ -120,21 +113,22 @@ def saved_paths(folder: Path) -> List[str]:
 
 class WorkflowsMixin:
     # ProjectSession provides _lock, _require, folder, manifest, dirty, state, _workflows (id -> the unsaved
-    # document of a workflow), _workflow_undo / _workflow_redo (id -> the documents before and after) and
-    # _cycle_issues
+    # document of a workflow), _workflow_undo / _workflow_redo (id -> the documents before and after), _cycle_issues,
+    # _checked, _resolved, _graph and _as_shown
 
     def _described(self, workflow_id: str, document: Dict[str, Any]) -> Dict[str, Any]:
         """A workflow as the interface gets it. ``history``: the changes that can be undone and redone, and whether
         the next one of each changes what is computed. ``engines``: the engine set for each node and where. The
-        issues of ``graph`` are those of Core and the cycles through datasets of the project."""
-        history = {}
+        issues of ``graph`` are those of Core and the cycles through datasets of the project. ``revision`` is of the
+        document as it is kept (see :mod:`databroom_gui.projects.components`)."""
+        history, resolved = {}, self._resolved(document)
         for way, stacks in (("undo", self._workflow_undo), ("redo", self._workflow_redo)):
             stack = stacks.get(workflow_id) or []
             history[way] = len(stack)
-            history[f"{way}_changes_results"] = bool(stack) and _computes_otherwise(stack[-1], document)
-        graph = inspect(document)
+            history[f"{way}_changes_results"] = bool(stack) and _computes_otherwise(self._resolved(stack[-1]), resolved)
+        graph = self._graph(document)
         graph["issues"].extend(self._cycle_issues(workflow_id))
-        return {"id": workflow_id, "revision": revision(document), "document": document, "graph": graph,
+        return {"id": workflow_id, "revision": revision(document), "document": self._as_shown(document), "graph": graph,
                 "engines": self.workflow_engines(document), "history": history}
 
     def _workflow_entry(self, workflow_id: str) -> Dict[str, Any]:
@@ -198,10 +192,7 @@ class WorkflowsMixin:
         """Replace a workflow's document. ``base`` is the revision the change was made on."""
         with self._lock:
             entry, current = self._workflow_at(workflow_id, base)
-            try:
-                checked = core_adapter.check_workflow(document)
-            except CoreOperationError as exc:
-                raise _error(exc) from exc
+            checked = self._checked(document)
             if checked["id"] != current["id"]:
                 raise ProjectError("workflow_id_changed", "The id of a workflow cannot change", status_code=422)
             if revision(checked) != base:
@@ -290,6 +281,8 @@ class WorkflowsMixin:
 
     def export_workflow(self, workflow_id: str, folder: str, name: Optional[str] = None,
                         overwrite: bool = False) -> Dict[str, Any]:
+        """Write a workflow to a file that runs without the project. ``pinned`` in the answer: the names of what it
+        followed, which stays there at the version it has now."""
         with self._lock:
             document = self._workflow_document(self._workflow_entry(workflow_id))
             target_dir = Path(folder or "").expanduser()
@@ -303,7 +296,10 @@ class WorkflowsMixin:
             exported = self._portable(document)
             self._send_along(exported, target)
             write_file(exported, target)
-            return {"written": str(target)}
+            names = [node["component"].get("name") or node["component"]["id"] for node, now in
+                     zip(document["definition"]["nodes"], exported["definition"]["nodes"])
+                     if node.get("component", {}).get("mode") != now.get("component", {}).get("mode")]
+            return {"written": str(target), "pinned": list(dict.fromkeys(names))}
 
     # -- saving ----------------------------------------------------------------------------------------------
     def _write_workflows(self, folder: Path) -> None:

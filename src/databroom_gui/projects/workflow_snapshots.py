@@ -67,7 +67,7 @@ def delete_unused(folder: Path) -> None:
 
 class WorkflowSnapshotsMixin:
     # ProjectSession provides _lock, _require, folder, _session_id, _hashes, _workflow_at, _workflow_entry,
-    # _workflow_document, _current_run, _source_read, _ready, _run_ready, _dataset_of, _origin_state and _pin
+    # _workflow_document, _current_run, _source_read, _ready, _run_ready, _dataset_of, _origin_state, _resolved and _pin
 
     def take_node_snapshot(self, workflow_id: str, node_id: str, base: str,
                            engine: Optional[str] = None) -> Dict[str, Any]:
@@ -141,6 +141,7 @@ class WorkflowSnapshotsMixin:
             nodes, base_dir = document["definition"]["nodes"], str(self.folder / FOLDER)
             if not any("snapshot" in node for node in nodes):
                 return {}
+            document = self._resolved(document)
             read = {}
             for node in nodes:
                 try:

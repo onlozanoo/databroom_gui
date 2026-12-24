@@ -204,6 +204,8 @@ class OperationsMixin:
             there = describe(file, scope, item["name"])
             if there["sha256"] not in (item["sha256"], base) or there["name"] != item["name"]:
                 raise ProjectError("file_exists", "There is another operation with that name", str(file), 409)
+        if scope == PROJECT and other is not None and other.get("id"):
+            self._keep_version(other["id"], self._operation_content(dict(item, type=kind)))
         write_text(file, item["source"] if kind == FUNCTION else
                    json.dumps(item["definition"], ensure_ascii=False, indent=2) + "\n")
         if scope == PROJECT:
@@ -271,6 +273,8 @@ class OperationsMixin:
                 except OSError as exc:
                     raise ProjectError("write_failed", f"Cannot delete the file: {exc}", item["path"]) from exc
             else:
+                if item.get("id"):
+                    self._keep_version(item["id"])  # the workflows that follow it can be left at it
                 self.manifest["operations"] = [entry for entry in self.manifest["operations"]
                                                if entry.get("id") != item["id"]]
                 self.dirty = True

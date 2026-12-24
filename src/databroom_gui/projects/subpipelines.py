@@ -1,6 +1,7 @@
-"""The pipelines a workflow's subpipeline nodes are made from: a saved pipeline or the history of a dataset, copied into
-the node. The datasets their steps read are copied beside the workflows (``workflows/snapshots/``, named by their
-content), so nothing done later to the pipeline, the dataset or its snapshots changes the node.
+"""The pipelines a workflow's subpipeline nodes are made from: a saved pipeline, at the version it has
+(:mod:`databroom_gui.projects.components`), or a copy of the history of a dataset. The datasets their steps read are
+copied beside the workflows (``workflows/snapshots/``, named by their content), so nothing done later to the pipeline,
+the dataset or its snapshots changes the node.
 
 :class:`SubpipelinesMixin` is the part of ``ProjectSession`` that does it."""
 
@@ -8,67 +9,46 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from databroom_gui.projects import datasets as ds
-from databroom_gui.projects import snapshots as sn
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.workflow_snapshots import PINNED, copy_checked
-from databroom_gui.projects.workflows import FOLDER, _error
-from databroom_gui.services import core_adapter
-from databroom_gui.services.core_adapter import CoreOperationError
+from databroom_gui.projects.workflows import FOLDER
 
 BY_POSITION = ("edit_cells", "remove_rows")  # steps that need data with the same rows
 
 
 class SubpipelinesMixin:
-    # ProjectSession provides _lock, _require, folder
+    # ProjectSession provides _lock, _require, folder, _latest, _reference, _component_entry, _pipeline_content and
+    # _own_content
 
     def workflow_subpipeline(self, pipeline_id: Optional[str] = None,
                              dataset_id: Optional[str] = None) -> Dict[str, Any]:
-        """``label``, ``pipeline`` (a document for the node's config) and ``warnings`` of the node made from a saved
-        pipeline or from a dataset's enabled steps. The workflow is not changed."""
+        """``label``, ``pipeline`` (a document for the node's config), ``component`` (which pipeline it is, and at
+        which version; ``None``: a copy) and ``warnings`` of the node made from a saved pipeline or from a dataset's
+        enabled steps. The workflow is not changed."""
         with self._lock:
             manifest = self._require()
             if bool(pipeline_id) == bool(dataset_id):
                 raise ProjectError("invalid_request", "Give a pipeline of the project or a dataset", status_code=422)
-            label, steps, own = (self._saved_steps(manifest, pipeline_id) if pipeline_id
-                                 else self._history_steps(manifest, dataset_id))
+            component = None
+            if pipeline_id:
+                found = self._component_entry(pipeline_id)
+                if found is None or found[1] not in manifest["pipelines"]:
+                    raise ProjectError("pipeline_not_found", "The pipeline is not in the project", status_code=404)
+                version, label = self._latest(pipeline_id), self._component_name(found[1])
+                content, component = version["content"], self._reference(pipeline_id, version["digest"], label)
+            else:
+                dataset = ds.find(manifest, dataset_id)
+                enabled = [step for step in dataset["steps"] if step.get("enabled", True)]
+                content, label = self._pipeline_content(enabled, {}), dataset["name"]
+            steps = content["pipeline"]["steps"]
             if not steps:
                 raise ProjectError("no_steps", "There is no step to make a subpipeline from", status_code=409)
-            known = sn.by_alias(manifest)
-            pinned = {}
-            for alias in core_adapter.referenced_aliases(steps):
-                source = own.get(alias)
-                if source is None and alias in known:
-                    entry = known[alias]
-                    source = {"path": str(self.folder / entry["path"]), "sha256": entry["sha256"],
-                              "file_type": "parquet", "read_options": {}}
-                if source is not None:  # any other one is connected on the canvas
-                    pinned[alias] = self._pin(alias, source)
             warnings: List[Dict[str, Any]] = []
             for function in BY_POSITION:
                 found = sum(1 for step in steps if step.get("function") == function)
                 if found:
                     warnings.append({"code": function, "count": found})
-            return {"label": label, "pipeline": core_adapter.pipeline_document(steps, pinned), "warnings": warnings}
-
-    def _history_steps(self, manifest: Dict[str, Any], dataset_id: str):
-        dataset = ds.find(manifest, dataset_id)
-        return dataset["name"], [step for step in dataset["steps"] if step.get("enabled", True)], {}
-
-    def _saved_steps(self, manifest: Dict[str, Any], pipeline_id: str):
-        entry = next((item for item in manifest["pipelines"] if item.get("id") == pipeline_id), None)
-        if entry is None:
-            raise ProjectError("pipeline_not_found", "The pipeline is not in the project", status_code=404)
-        file = self.folder / entry["path"]
-        if not file.is_file():
-            raise ProjectError("not_found", "The pipeline file was not found", str(file), 404)
-        try:
-            document = core_adapter.read_pipeline_document(str(file))
-            carried = [alias for alias, source in document["datasets"].items()
-                       if isinstance(source, dict) and source.get("sha256")]
-            own = core_adapter.pipeline_sources(document, str(file.parent), carried)
-        except CoreOperationError as exc:
-            raise _error(exc, file) from exc
-        return entry["name"], document["steps"], own
+            return {"label": label, "component": component, "warnings": warnings, **self._own_content(content)}
 
     def _pin(self, alias: str, source: Dict[str, Any]) -> Dict[str, Any]:
         """A copy of a dataset's file among the workflows' own, as the node's pipeline refers to it."""

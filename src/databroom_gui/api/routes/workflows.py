@@ -7,7 +7,6 @@ from databroom_gui.api.routes.datasets import MAX_WINDOW_ROWS
 from databroom_gui.api.routes.tasks import as_task
 from databroom_gui.projects.session import ProjectSession
 from databroom_gui.projects.workflows import catalog as node_catalog
-from databroom_gui.projects.workflows import collapsed, inspect
 
 router = APIRouter()
 
@@ -73,6 +72,19 @@ class SubpipelineBody(BaseModel):
     dataset: Optional[str] = None   # the history of one of its datasets
 
 
+class OperationBody(BaseModel):
+    name: str
+    type: Literal["function", "macro"]
+    scope: Literal["project", "library"] = "project"
+
+
+class ComponentBody(BaseModel):
+    document: Dict[str, Any]
+    node: str
+    mode: Literal["pinned", "live", "embedded"]
+    digest: Optional[str] = None  # the version; without it, the latest one
+
+
 class CollapseBody(BaseModel):
     document: Dict[str, Any]
     nodes: List[str]
@@ -124,21 +136,43 @@ def empty_cache(request: Request) -> Dict[str, Any]:
 
 
 @router.post("/workflows/check")
-def check(body: CheckBody) -> Dict[str, Any]:
-    """The problems and ports of a document that is being edited, without saving it: ``issues`` and ``ports``."""
-    return inspect(body.document)
+def check(body: CheckBody, request: Request) -> Dict[str, Any]:
+    """The problems and ports of a document that is being edited, without saving it: ``issues``, ``ports``, the code
+    to confirm (``untrusted``) and how the ``components`` of its nodes stand."""
+    return _session(request).check_document(body.document)
 
 
 @router.post("/workflows/collapse")
-def collapse(body: CollapseBody) -> Dict[str, Any]:
+def collapse(body: CollapseBody, request: Request) -> Dict[str, Any]:
     """``document`` with the chain of ``nodes`` as one subpipeline node (``node_id``). Nothing is saved or run."""
-    return collapsed(body.document, body.nodes, body.label)
+    return _session(request).collapse_document(body.document, body.nodes, body.label)
 
 
 @router.post("/workflows/subpipelines")
 def subpipeline(body: SubpipelineBody, request: Request) -> Dict[str, Any]:
-    """What a subpipeline node made from a saved pipeline or a dataset's history is configured with."""
+    """What a subpipeline node made from a saved pipeline, pinned at the version it has (``component``), or from a copy
+    of a dataset's history is configured with."""
     return _session(request).workflow_subpipeline(body.pipeline, body.dataset)
+
+
+@router.post("/workflows/operations")
+def own_operation(body: OperationBody, request: Request) -> Dict[str, Any]:
+    """What a node that runs a function or a macro of the user has: ``label``, ``config`` and ``component``, pinned at
+    the version it has. One of the library is copied to the project, whose ``state`` is in the answer."""
+    return _session(request).workflow_operation(body.name, body.type, body.scope)
+
+
+@router.get("/workflows/components/{component_id}")
+def component_versions(component_id: str, request: Request) -> Dict[str, Any]:
+    """The versions there are of a saved pipeline, a function or a macro: the current one first."""
+    return _session(request).component_versions(component_id)
+
+
+@router.post("/workflows/component")
+def component(body: ComponentBody, request: Request) -> Dict[str, Any]:
+    """What a node would have at another version of what it was made from, or following it another way, what changes and
+    the problems it would have. Nothing is saved."""
+    return _session(request).component_change(body.document, body.node, body.mode, body.digest)
 
 
 @router.post("/workflows/snapshots")
