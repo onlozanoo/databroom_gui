@@ -10,9 +10,9 @@ import { emptyWorkflow, fakeSnapshot } from "../../test/fakeWorkflows";
 import "./canvasTests";
 import { renderAt } from "../../test/render";
 import { NODE_OPERATIONS } from "../../test/workflowOperations";
+import { formatMoment } from "../../ui/format";
 import { idleNodes, runnableNodes, useResults } from "./execution";
 import { applyGraphEdit, toFlow } from "./graphAdapter";
-import { moment } from "./Snapshots";
 import { useWorkflowStore } from "./store";
 
 beforeEach(async () => {
@@ -190,7 +190,7 @@ describe("what a frozen node leaves out", () => {
     fireEvent.click(node("f"));
     await user.click(results().getByRole("tab", { name: "Logs" }));
     expect(results().getByText(/^It gave its snapshot of .*: nothing was computed\.$/)).toBeInTheDocument();
-    expect(moment(null, "en")).toBe("–");
+    expect(formatMoment(null, "en")).toBe("–");
   });
 });
 

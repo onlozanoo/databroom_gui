@@ -7,7 +7,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import { create } from "zustand";
 
-import { projectKey } from "../../api/projects";
+import { linksKey, projectKey } from "../../api/projects";
 import type { ProjectState } from "../../api/types";
 import {
   fetchWorkflow, putWorkflow, stepWorkflow, useWorkflow, workflowKey, type Workflow, type WorkflowDocument,
@@ -51,6 +51,13 @@ function setDraft(key: string, draft: Draft | null) {
 const otherProject = (client: QueryClient, project: string) =>
   client.getQueryData<ProjectState>(projectKey)?.path !== project;
 
+/** What the project answered to a change of a workflow. The datasets made from it can be old now. */
+function take(client: QueryClient, project: string, workflow: Workflow, state: ProjectState) {
+  client.setQueryData(workflowKey(project, workflow.id), workflow);
+  client.setQueryData(projectKey, state);
+  void client.invalidateQueries({ queryKey: linksKey });
+}
+
 /** The sending under way of each workflow. */
 const sending = new Map<string, Promise<void>>();
 
@@ -64,8 +71,7 @@ async function deliver(client: QueryClient, project: string, id: string) {
       const { workflow, ...state } = await putWorkflow(id, sent, saved.revision);
       // another project may have been opened while the request was on its way
       if (otherProject(client, project)) return setDraft(key, null);
-      client.setQueryData(workflowKey(project, id), workflow);
-      client.setQueryData(projectKey, state);
+      take(client, project, workflow, state);
     } catch (error) {
       const now = draftOf(key);
       if (now) setDraft(key, { ...now, error });
@@ -103,8 +109,7 @@ async function takeStep(client: QueryClient, project: string, id: string, way: "
   try {
     const { workflow, ...state } = await stepWorkflow(id, way, current.revision);
     if (otherProject(client, project)) return;
-    client.setQueryData(workflowKey(project, id), workflow);
-    client.setQueryData(projectKey, state);
+    take(client, project, workflow, state);
   } catch (error) {
     void client.invalidateQueries({ queryKey: workflowKey(project, id) });
     throw error;

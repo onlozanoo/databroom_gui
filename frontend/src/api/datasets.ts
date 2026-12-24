@@ -328,7 +328,7 @@ export interface ReadVariables extends ImportOptions {
 }
 
 /** What a dataset's source tells once it is read in another way: its rows and its tables. */
-function invalidateSource(queryClient: ReturnType<typeof useQueryClient>, datasetId: string) {
+export function invalidateSource(queryClient: ReturnType<typeof useQueryClient>, datasetId: string) {
   void queryClient.invalidateQueries({ queryKey: [...datasetsKey, datasetId, "source-rows"] });
   return queryClient.invalidateQueries({ queryKey: previewKey(datasetId) });
 }

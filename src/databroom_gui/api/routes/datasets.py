@@ -344,6 +344,33 @@ def export(dataset_id: str, body: ExportBody, request: Request) -> Dict[str, Any
                                                             body.overwrite))
 
 
+class RefreshBody(BaseModel):
+    engine: Optional[Literal["auto", "pandas", "polars"]] = None  # the general one, as in a run of a workflow
+
+
+@router.get("/dataset-links")
+def dataset_links(request: Request) -> Dict[str, Any]:
+    """How the datasets linked to a workflow stand, by id: ``workflow``, ``node``, ``label``, ``outdated`` (null: that
+    cannot be told), ``missing`` (``workflow``, ``node`` or null), ``before`` (the outdated datasets it is made from)
+    and ``cycle``."""
+    return _session(request).dataset_links()
+
+
+@router.post("/datasets/{dataset_id}/refresh")
+def refresh(dataset_id: str, body: RefreshBody, request: Request):
+    """Make a linked dataset again with what its node gives now, and run its own steps on it. The answer is the project
+    state with ``refreshed`` ``{changed}``, or a task. 409 ``not_linked``, ``publication_missing`` or
+    ``project_cycle``."""
+    return as_task(request, "refresh", dataset_name(request, dataset_id), dataset_id,
+                   lambda: _session(request).refresh_dataset(dataset_id, body.engine), key=f"{dataset_id} refresh")
+
+
+@router.delete("/datasets/{dataset_id}/link")
+def unlink(dataset_id: str, request: Request) -> Dict[str, Any]:
+    """Make a linked dataset independent. It keeps its data and its history, and it can be undone."""
+    return _session(request).unlink_dataset(dataset_id)
+
+
 @router.post("/project/active-dataset")
 def select(body: SelectBody, request: Request) -> Dict[str, Any]:
     return _session(request).select_dataset(body.dataset_id)
@@ -351,5 +378,5 @@ def select(body: SelectBody, request: Request) -> Dict[str, Any]:
 
 @router.delete("/datasets/{dataset_id}")
 def remove(dataset_id: str, request: Request) -> Dict[str, Any]:
-    """Remove the dataset from the project (its file is kept)."""
+    """Remove the dataset from the project. Its file is kept, except the data of one linked to a workflow."""
     return _session(request).remove_dataset(dataset_id)

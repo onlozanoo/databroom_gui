@@ -364,7 +364,9 @@ The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files,
    its parameters are too.
 3. Select a node to see its rows on a sample. **Run** computes everything; the menu beside it, only a part. A change
    marks as old only what depends on it.
-4. **Save results…** writes the outputs to files, and can open one in Data Cleaning. **History** says what was run before.
+4. **Save results…** writes the outputs to files, or makes datasets of the project from them. A **linked** dataset says
+   when the workflow would give other data and is updated when you ask, with its own steps on it; an **independent** one
+   stays as it is. **History** says what was run before.
 5. When a step fails everything stops, unless you say otherwise: go on with the other branches (menu beside **Run**), try
    again, or use another result in its place (panel of the node).
 6. To keep a result as it is now, press **Freeze the result** in the panel of its node: it gives that table whatever
@@ -470,7 +472,7 @@ Language, theme, the engine selected when importing, the time limit of scripts, 
   your data, also when that folder is synchronized or shared. Set the disk to 0 in **Settings** to write none, which also
   deletes those of the open project.
 - The snapshots of a project and of its workflows are copies of your data too (`snapshots/`, `workflows/snapshots/`), and
-  exporting a workflow takes its own along.
+  so are the datasets made from a workflow (`datasets/`). Exporting a workflow takes its own along.
 - Other web pages cannot drive the app: it checks the host of each request and requires its own header on every write.
 - A script runs only after you confirm that you trust it. So does an operation written in Python that did not come from
   the app's editor on your computer: the app shows its code and asks. That trust is stored on your computer, for that

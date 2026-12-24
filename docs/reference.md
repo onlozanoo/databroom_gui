@@ -144,6 +144,25 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   The files are in `workflows/snapshots/`, named by their SHA-256 and checked with it each time. They go when the project
   is closed and no saved workflow, nor the version before it, names them. *Export* and *Import* take them along, in
   `<name>_snapshots/`.
+- **Datasets made from a workflow:** `POST /api/workflows/{id}/runs/{run_id}/datasets` `{datasets: [{node, name, linked}],
+  allow_partial}` (a task) makes datasets from what nodes of a complete, current run gave, all or none (Core
+  `publish_table`). An independent one is a Parquet file copied to `datasets/`. A linked one is in `datasets/published/`,
+  and its source says in `published` which workflow and node made it and the fingerprint of what they gave. `GET
+  /api/dataset-links` says how each one stands: `outdated` when that fingerprint is another one now (its own steps have
+  nothing to do with it; `null`: it cannot be told), `missing` (its `workflow` or `node` is gone), `before` (the outdated
+  datasets it is made from, which are updated first) and `cycle`. Nothing is updated by itself: `POST
+  /api/datasets/{id}/refresh` (a task) uses the last complete run while it is current, or else runs the node and what it
+  needs in the place of no other run, and then runs the steps of the dataset on the new table, as reading its source again
+  does: a step that no longer fits is kept and marked. It can be undone. With the same data only the link is renewed.
+  `DELETE /api/datasets/{id}/link` makes it independent, and can be undone too. What came from a fallback cannot be linked
+  (`not_linkable`).
+- **No dataset is made from itself:** a linked dataset depends on those its node reads, also through other workflows. When
+  it comes back to itself the graph has the problem `project_cycle`, in the node that makes it, and nothing that includes
+  that node is run, published or updated. A frozen source depends on nothing, so freezing one, or unlinking the dataset,
+  solves it.
+- **The files of the linked datasets** are named by their SHA-256 and never change: updating one writes another. When the
+  project is closed, those of `datasets/published/` that nothing of the saved project names, nor the version before it, are
+  deleted; any other file there is left alone.
 - **Which state a source gives:** the last one of its dataset (no `config.state`), the file without the steps
   (`"original"`) or the one after a step (`{"step": "<step id>"}`): what comes after that step does not count, and what
   comes before it does. A run whose step is no longer in the dataset is refused (409 `state_missing`, with `node_id`).
@@ -605,7 +624,11 @@ when the project is saved. Nothing is run from here yet.
   read and written and what failed. It holds no data of the tables, and can be deleted.
 - **Save results…** writes the current outputs of a complete run (those of the branches that finished, once you confirm
   it, when others failed) to files (CSV, Excel, JSON or Parquet) in a folder,
-  and can then open one in Data Cleaning as a new dataset.
+  and can then open one in Data Cleaning as a new dataset. It can also make **datasets of the project** from them, and from
+  the selected step. A **linked** one is marked in the list of datasets when the workflow would give other data, because
+  it or the data it starts from changed; **Update from the workflow**, in the list, in the notice of Data Cleaning and in
+  the panel of the node that makes it, brings the new data and runs its own steps on it. **Unlink** leaves it as it is. An
+  **independent** one is a copy that has nothing more to do with the workflow.
 - **Problems:** the toolbar says how many the graph has; each one of the list selects its node.
 - A change the project refuses (it changed meanwhile, no answer) stays on screen with **Try again** and **Discard**.
 

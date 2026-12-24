@@ -9,6 +9,7 @@ same thing, and the tests check every project against it.
 <project>/
 ├── project.broom.json          # the manifest
 ├── datasets/                   # files copied into the project, and Parquet copies of pickles
+│   └── published/              #   the data of the datasets linked to a workflow (since GUI 1.0.2)
 ├── pipelines/                  # Databroom Core pipelines (format v2) saved from the app
 ├── scripts/                    # code saved from the Code module
 ├── snapshots/                  # frozen states of datasets used by joins and concatenations (Parquet)
@@ -101,6 +102,20 @@ characters (`ds_`, `st_`, `pl_`, `sc_`, `sn_`, `op_`, `wf_`).
 - `file_type`: the Core file type (`csv`, `excel`, `json`, `parquet`...). `read_options`: `sep`, `encoding` (`utf-8`,
   `latin-1` or `cp1252`) and `sheet_name`. Empty means Core's defaults.
 - `converted_from` (0.4.2): the pickle file that this Parquet copy was made from. Pickles are never read again.
+- `published` (1.0.2, optional): the workflow this file is a result of. The dataset is linked to it:
+
+  ```json
+  "clean": {"path": "datasets/published/clean_1a2b3c4d5e6f.parquet", "storage": "copied", "file_type": "parquet",
+            "read_options": {}, "sha256": "1a2b3c4d5e6f…",
+            "published": {"workflow": "wf_3f2a9c1b7d40", "node": "n_8d1c", "fingerprint": "…", "run_id": "run_…",
+                          "revision": "…", "published_at": "2026-12-23T10:01:00Z"}}
+  ```
+
+  `workflow` and `node` are ids, and may name something that is not in the project any more. `fingerprint` is Core's
+  fingerprint of what the node gave (see *Publishing* in Core's `docs/workflows.md`): with another one now, the dataset is
+  outdated. Without `published`, it is a dataset like any other. Earlier versions read the file and ignore the key.
+- `sha256` (1.0.2, with `published`): the file is checked with it, never changes, and is deleted when the project is closed
+  and nothing of the saved project names it, nor the version before the last save.
 
 ### Datasets and steps
 

@@ -15,7 +15,8 @@ polars or auto; without it, the one of the project's settings.
 ``linked`` sources keep the absolute path of the user's file; ``copied`` sources
 were copied into the project's ``datasets/`` folder and keep a path relative to
 the project, so the project folder can be moved. ``converted_from`` (optional):
-the pickle file a copied Parquet source was made from.
+the pickle file a copied Parquet source was made from. ``published`` (optional):
+the workflow and node it comes from (see :mod:`databroom_gui.projects.published`).
 """
 
 import os
@@ -50,16 +51,16 @@ def unique_name(manifest: Dict[str, Any], wanted: str) -> str:
     return candidate
 
 
-def _slug(text: str) -> str:
+def slug(text: str) -> str:
     ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    slug = re.sub(r"[^0-9a-zA-Z]+", "_", ascii_text).strip("_").lower()
-    if not slug or slug[0].isdigit():
-        slug = f"data_{slug}" if slug else "data"
-    return slug
+    found = re.sub(r"[^0-9a-zA-Z]+", "_", ascii_text).strip("_").lower()
+    if not found or found[0].isdigit():
+        found = f"data_{found}" if found else "data"
+    return found
 
 
 def unique_alias(manifest: Dict[str, Any], name: str) -> str:
-    base = _slug(name)
+    base = slug(name)
     alias, counter = base, 2
     while alias in manifest["sources"]:
         alias = f"{base}_{counter}"

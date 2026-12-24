@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Cpu, FilePlus2, FolderInput, FolderOutput, Redo2, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 
 import { ApiError } from "../../api/client";
 import { useOwnOperations, useReadFunction, useReadMacro } from "../../api/custom";
@@ -17,6 +18,7 @@ import { errorText } from "../../i18n/errors";
 import { definitionOf } from "../../operations/own";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
+import type { WorkflowPlace } from "../../workspace/links";
 import { Canvas, type CanvasConnection, type CanvasHandle, type Selection } from "./Canvas";
 import { copyItems, pasteItems, type Clip } from "./clipboard";
 import { DeleteWorkflowDialog, ExportWorkflowDialog, ImportWorkflowDialog, NewWorkflowDialog } from "./Dialogs";
@@ -71,7 +73,10 @@ function Builder({ project }: { project: ProjectState }) {
   const asked = useWorkflowStore((state) => state.open[project.path]);
   const current = entries.find((entry) => entry.id === asked) ?? entries[0] ?? null;
   const editor = useWorkflowEditor(project.path, current?.id ?? null, JSON.stringify([
-    project.manifest.settings, project.manifest.datasets.map((dataset) => [dataset.id, dataset.name, dataset.engine]),
+    project.manifest.settings, project.manifest.datasets.map((dataset) => {
+      const link = project.manifest.sources[dataset.source ?? ""]?.published;
+      return [dataset.id, dataset.name, dataset.engine, link?.workflow, link?.node, link?.published_at];
+    }),
   ]));
   const catalog = useWorkflowCatalog();
   const operations = useOperations(i18n.resolvedLanguage ?? "en");
@@ -99,6 +104,13 @@ function Builder({ project }: { project: ProjectState }) {
     setListing(false);
     if (id) openWorkflow(project.path, id);
   };
+  // opened from somewhere else at a workflow and a node of it
+  const { state: place } = useLocation() as { state: WorkflowPlace | null };
+  useEffect(() => {
+    if (!place?.workflow) return;
+    setSelection({ nodes: place.node ? [place.node] : [], edges: [] });
+    openWorkflow(project.path, place.workflow);
+  }, [place, project.path]);
   const added = (state: ProjectState & { workflow: Workflow }) => {
     client.setQueryData(workflowKey(project.path, state.workflow.id), state.workflow);
     setDialog(null);
@@ -633,6 +645,7 @@ function Builder({ project }: { project: ProjectState }) {
               operations={operations.data ?? []}
               selection={selection}
               datasets={datasets}
+              workflow={current.id}
               freezing={{
                 state: selected && snapshots[selected.id], can: Boolean(selected && execution.runnable.has(selected.id)),
                 busy: freezing !== null, onTake: () => void (selected && freeze(selected.id)),
@@ -664,7 +677,13 @@ function Builder({ project }: { project: ProjectState }) {
       {engineDialog}
       {resourcesDialog}
       {dialog === "publish" && execution.runs.full && (
-        <PublishDialog project={project.path} workflow={current.id} run={execution.runs.full} onClose={() => setDialog(null)} />
+        <PublishDialog
+          project={project.path}
+          workflow={current.id}
+          run={execution.runs.full}
+          selected={selected ? { id: selected.id, name: describe(selected).title } : null}
+          onClose={() => setDialog(null)}
+        />
       )}
     </div>
   );

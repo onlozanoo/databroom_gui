@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.manifest import now_iso
+from databroom_gui.projects.published import is_managed, named
 from databroom_gui.projects.workflows import _error
 from databroom_gui.projects.recovery import FOLDER
 from databroom_gui.services import core_adapter, function_runner, resources
@@ -63,7 +64,7 @@ def _stamp(path: str) -> Optional[List[int]]:
 
 class WorkflowRunsMixin:
     # ProjectSession provides _lock, _require, folder, _session_id, _full_inputs, _full_key, _protected_files,
-    # _workflow_entry, _workflow_document, _runs (workflow id -> {mode: run}), _workflow_cache and
+    # _workflow_entry, _workflow_document, _refuse_cycles, _runs (workflow id -> {mode: run}), _workflow_cache and
     # _progress ((workflow id, mode) -> {node id: status})
 
     def forget_runs(self) -> None:
@@ -99,9 +100,7 @@ class WorkflowRunsMixin:
             return core_adapter.cache_usage(self._cache())
 
     def _dataset_of(self, name: str) -> Optional[Dict[str, Any]]:
-        datasets = self._require()["datasets"]
-        return (next((item for item in datasets if item["id"] == name), None)
-                or next((item for item in datasets if item.get("name") == name), None))
+        return named(self._require()["datasets"], name)
 
     def _source_read(self, node: Dict[str, Any], missing: bool = False) -> Optional[Tuple[Dict[str, Any], Any]]:
         """``(definition, state)`` of a source node that is a dataset of the project, or ``None``. ``definition``: the
@@ -131,7 +130,7 @@ class WorkflowRunsMixin:
     def _portable(self, document: Dict[str, Any]) -> Dict[str, Any]:
         """``document`` as it is exported: each source that is a dataset of the project says which file it reads and
         with which history, so Core runs it without the project and gives the same data. A source that gives its
-        snapshot says it when it can."""
+        snapshot says it when it can. The file of a linked dataset says its content, to go with the workflow."""
         exported = copy.deepcopy(document)
         for node in exported["definition"]["nodes"]:
             frozen = "snapshot" in node
@@ -143,6 +142,9 @@ class WorkflowRunsMixin:
                 read = None
             if read is not None:
                 node["config"]["definition"] = read[0]
+                source = self._require()["sources"][self._dataset_of(node["config"]["source"])["source"]]
+                if is_managed(source) and source.get("sha256") and Path(read[0]["path"]).is_file():
+                    read[0]["sha256"] = source["sha256"]
         return exported
 
     def _workflow_inputs(self, document: Dict[str, Any], planned: Sequence[str]):
@@ -187,7 +189,7 @@ class WorkflowRunsMixin:
         it would read too much (``automatic_limit``)."""
         with self._lock:
             document = self._workflow_at(workflow_id, base)[1]
-            ready = self._ready(document, scope, targets, engine)
+            ready = self._ready(workflow_id, document, scope, targets, engine)
             if automatic:
                 self._check_automatic(ready, mode)
             engines, session = self.workflow_engines(document), self._session_id
@@ -222,13 +224,14 @@ class WorkflowRunsMixin:
                 self._record_run(workflow_id, core_adapter.run_data(result), **about)
             return self._described_run(workflow_id, run)
 
-    def _ready(self, document: Dict[str, Any], scope: str, targets: Sequence[str],
+    def _ready(self, workflow_id: str, document: Dict[str, Any], scope: str, targets: Sequence[str],
                engine: Optional[str]) -> Dict[str, Any]:
         """What a run of ``document`` takes from the project, so that it needs nothing else of it (nor the lock)."""
         try:
             planned = core_adapter.plan_workflow(document, scope, targets)
         except CoreOperationError as exc:
             raise _error(exc) from exc
+        self._refuse_cycles(workflow_id, planned)
         inputs, states = self._workflow_inputs(document, planned)
         return {"document": document, "planned": planned, "inputs": inputs, "states": states,
                 "options": {"scope": scope, "targets": list(targets), "cache": self._cache(),
@@ -379,6 +382,20 @@ class WorkflowRunsMixin:
                 return run
         raise ProjectError("run_not_found", "The results of that run are no longer kept", status_code=404)
 
+    def _current_run(self, workflow_id: str, node_id: str) -> Optional[Dict[str, Any]]:
+        """The last full run, if what it says of a node is what the node gives now."""
+        run = self._runs.get(workflow_id, {}).get("full")
+        current = run is not None and node_id in run["result"].nodes and node_id not in self._stale_nodes(workflow_id,
+                                                                                                         run)
+        return run if current else None
+
+    def _check_publishable(self, workflow_id: str, run: Dict[str, Any], nodes: Sequence[str],
+                           allow_partial: bool) -> None:
+        if core_adapter.run_status(run["result"]) == "partial" and not allow_partial:
+            raise ProjectError("run_partial", "Some steps of the run failed", status_code=409)
+        if set(nodes) & set(self._stale_nodes(workflow_id, run)):
+            raise ProjectError("run_stale", "The results are old: run the workflow again", status_code=409)
+
     def workflow_run_rows(self, workflow_id: str, run_id: str, node_id: str, offset: int,
                           limit: int) -> Dict[str, Any]:
         with self._lock:
@@ -403,10 +420,7 @@ class WorkflowRunsMixin:
         also when other branches of the run failed."""
         with self._lock:
             run, session = self._run(workflow_id, run_id), self._session_id
-            if core_adapter.run_status(run["result"]) == "partial" and not allow_partial:
-                raise ProjectError("run_partial", "Some steps of the run failed", status_code=409)
-            if set(targets) & set(self._stale_nodes(workflow_id, run)):
-                raise ProjectError("run_stale", "The results are old: run the workflow again", status_code=409)
+            self._check_publishable(workflow_id, run, list(targets), allow_partial)
             paths = {key: self._output_path(target) for key, target in targets.items()}
             protected = [str(path) for path in self._protected_files()]
         try:

@@ -245,6 +245,8 @@ export interface DataSource {
   read_options?: Record<string, unknown>;
   /** The pickle file this Parquet copy was made from. */
   converted_from?: string;
+  /** The workflow it is a result of: the dataset is linked to it. */
+  published?: { workflow: string; node: string; published_at?: string; [key: string]: unknown };
 }
 
 /** A history step: Core pipeline v2 fields plus GUI fields. */

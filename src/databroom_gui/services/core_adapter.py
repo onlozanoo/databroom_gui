@@ -167,13 +167,16 @@ def collapse_workflow(document: Dict[str, Any], nodes: List[str], label: Optiona
 
 
 def carried_files(document: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
-    """``(name, entry)`` of the files a workflow keeps data in: the snapshots of its nodes and the datasets that its
-    subpipelines and the histories of its sources read. The ``path`` of each entry can be changed."""
+    """``(name, entry)`` of the files a workflow keeps data in: the snapshots of its nodes, the datasets that its
+    subpipelines and the histories of its sources read, and the source files that say which content they have. The
+    ``path`` of each entry can be changed."""
     found: List[Tuple[str, Any]] = []
     for node in document["definition"]["nodes"]:
         found.append((node.get("label") or node["id"], node.get("snapshot")))
         holder = node["config"].get("pipeline" if node["kind"] == "subpipeline" else "definition")
         datasets = holder.get("datasets") if isinstance(holder, dict) else None
+        if node["kind"] == "source" and isinstance(holder, dict) and holder.get("sha256"):
+            found.append((str(node["config"].get("source")), holder))
         found.extend(datasets.items() if isinstance(datasets, dict) else ())
     return [(name, entry) for name, entry in found if isinstance(entry, dict) and isinstance(entry.get("path"), str)]
 
@@ -200,6 +203,25 @@ def take_snapshot(result, node_id: str, folder: str, base_dir: str) -> Dict[str,
     """Keep what a node gave in a full run in ``folder``: the ``snapshot`` of the node, with its path from
     ``base_dir``."""
     return _workflow(lambda core: core.take_snapshot(result, node_id, folder, base_dir=base_dir))
+
+
+def publish_table(result, node_id: str, folder: str, allow_partial: bool) -> Dict[str, Any]:
+    """Keep what a node or an output gave in a full run as a file of ``folder`` (Core ``publish_table``)."""
+    return _workflow(lambda core: core.publish_table(result, node_id, folder, allow_partial=allow_partial))
+
+
+def node_fingerprint(document: Dict[str, Any], node_id: str, inputs: Dict[str, Any], base_dir: str) -> Optional[str]:
+    """What tells the table a node gives now, as it is, from another one (``None``: that cannot be told)."""
+    try:
+        return _workflow(lambda core: core.node_fingerprint(core.parse_workflow(document), node_id, inputs=inputs,
+                                                            base_dir=base_dir, live=False))
+    except CoreOperationError:  # the graph has a problem, and it says it
+        return None
+
+
+def note_artifact(result, artifact: Dict[str, Any]) -> None:
+    """Note in a run something that was made from it."""
+    result.artifacts.append(artifact)
 
 
 def snapshot_states(document: Dict[str, Any], inputs: Dict[str, Any], base_dir: str) -> Dict[str, Dict[str, Any]]:

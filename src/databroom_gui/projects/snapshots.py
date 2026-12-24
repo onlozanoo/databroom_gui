@@ -37,7 +37,7 @@ def by_alias(manifest: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
 def unique_alias(manifest: Dict[str, Any], name: str) -> str:
     """A Core dataset alias from a dataset name, not used by another snapshot. It never starts with
     ``ds_``, so it cannot be mistaken for a dataset id."""
-    base = ds._slug(name)
+    base = ds.slug(name)
     if base.startswith("ds_"):
         base = f"s_{base}"
     taken = set(by_alias(manifest))
@@ -71,7 +71,8 @@ def new_entry(alias: str, name: str, path: str, info: Dict[str, Any], origin: Di
 def origin_state(folder: Path, manifest: Dict[str, Any], dataset: Dict[str, Any], signature: str) -> str:
     """Fingerprint of a dataset's state: its source (entry, file size and time) and what its steps run
     (``signature``). It changes when the dataset's data may have changed."""
-    source = manifest["sources"].get(dataset.get("source")) or {}
+    source = {key: value for key, value in (manifest["sources"].get(dataset.get("source")) or {}).items()
+              if key != "published"}  # where it comes from is not its data
     stat: Optional[List[int]] = None
     if source.get("path"):
         try:

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { useRemoveDataset } from "../api/datasets";
+import { useProject } from "../api/projects";
 import { errorText } from "../i18n/errors";
 import { ExportDataDialog } from "./ExportDataDialog";
 import { ImportDialog } from "./ImportDialog";
@@ -41,6 +42,10 @@ export function WorkspaceDialogs() {
 function RemoveDialog({ datasetId, name, onClose }: { datasetId: string; name: string; onClose: () => void }) {
   const { t } = useTranslation();
   const removeDataset = useRemoveDataset();
+  const manifest = useProject().data?.manifest;
+  const source = manifest?.sources[manifest.datasets.find((item) => item.id === datasetId)?.source ?? ""];
+  // the project deletes these files by itself, linked or not any more
+  const managed = source?.storage === "copied" && source.path.startsWith("datasets/published/");
   const submit = async () => {
     try {
       await removeDataset.remove(datasetId);
@@ -65,7 +70,7 @@ function RemoveDialog({ datasetId, name, onClose }: { datasetId: string; name: s
         </>
       }
     >
-      <p>{t("datasets.removeBody", { name })}</p>
+      <p>{t(managed ? "datasets.removeManagedBody" : "datasets.removeBody", { name })}</p>
       {removeDataset.isError && (
         <p role="alert" className={forms.error}>
           {errorText(t, removeDataset.error)}
