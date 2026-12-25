@@ -92,8 +92,9 @@ def test_a_problem_inside_is_of_the_loop_and_of_its_node(api, each):
 
     workflow = put(api, each, changed(each, break_it))
     issues = workflow["graph"]["issues"]
-    assert {(item["code"], item["node_id"], item["inside"]) for item in issues} == {
-        ("workflow_missing_input", "each", "alone"), ("workflow_unknown_node", "each", None)}
+    assert {(item["code"], item["node_id"], item["inside"], item["inside_edge"]) for item in issues} == {
+        ("workflow_missing_input", "each", "alone", None),
+        ("workflow_unknown_node", "each", None, "rows-nobody-input")}
     own = inside_of(workflow)["issues"]
     assert {(item["code"], item["node_id"], item["edge_id"]) for item in own} == {
         ("workflow_missing_input", "alone", None), ("workflow_unknown_node", None, "rows-nobody-input")}
@@ -187,6 +188,19 @@ def test_one_round_is_run_to_see_its_inside(api, each, mode):
 def test_part_of_the_inside_can_be_run(api, each):
     result = ok(look(api, each, mode="preview", scope="until", targets=["tag"]))
     assert set(by_node(result)) == {"rows", "tag"} and result["loop"]["value"] == 10
+
+
+def test_a_part_that_is_ready_runs_while_the_rest_is_built(api, each):
+    def unfinished(inside):
+        inside["nodes"] = [*inside["nodes"][:2], node("alone", "operation", operation="drop_duplicates")]
+        inside["edges"] = inside["edges"][:1]
+
+    workflow = put(api, each, changed(each, unfinished))
+    assert {item["code"] for item in workflow["graph"]["issues"]} >= {"workflow_missing_input",
+                                                                      "workflow_nothing_given"}
+    result = ok(look(api, workflow, mode="preview", scope="until", targets=["tag"]))
+    assert by_node(result)["tag"]["status"] == "success"
+    assert failed(look(api, workflow, mode="preview")) == (422, "workflow_missing_input")
 
 
 def test_what_a_round_gives_is_not_published(api, each, out_dir):  # noqa: F811

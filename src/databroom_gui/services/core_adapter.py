@@ -421,8 +421,9 @@ def inspect_workflow(document: Dict[str, Any]) -> Dict[str, Any]:
     them (``ports``), what each one can take from somewhere else (``bindings``: ``params`` with their ``types``, and
     ``names`` of its expressions), the users' functions its nodes carry that this computer does not trust
     (``untrusted``) and what does not stop it but may not be what was meant (``notices``, as the issues). What is about
-    a node inside a loop names the loop in ``node_id`` and that node in ``inside``; ``inside`` of the answer has the
-    same of each loop by itself, where those are the ones of its own nodes."""
+    a node inside a loop names the loop in ``node_id`` and that node in ``inside`` (or a connection in there, in
+    ``inside_edge``); ``inside`` of the answer has the same of each loop by itself, where those are the ones of its own
+    nodes."""
     def inspect(core):
         parsed = core.parse_workflow(document)
         problems, notices = core.check_graph(parsed), core.graph_notices(parsed)
@@ -466,10 +467,11 @@ def _is_inside(problem: Any, loop: str) -> bool:
 
 def _told(problem: Any, loop: Optional[str] = None, **details: Any) -> Dict[str, Any]:
     """A problem of a graph as the interface gets it; with ``loop``, as one of the graph inside it."""
-    about = {"node_id": problem.node_id, "edge_id": problem.edge_id, "inside": problem.inside}
+    about = {"node_id": problem.node_id, "edge_id": problem.edge_id, "inside": problem.inside,
+             "inside_edge": problem.inside_edge}
     message = problem.message
     if loop is not None:
-        about = {"node_id": problem.inside, "edge_id": problem.inside_edge, "inside": None}
+        about = {"node_id": problem.inside, "edge_id": problem.inside_edge, "inside": None, "inside_edge": None}
         message = message.removeprefix(f"Inside '{loop}': ")
     found = {"code": f"workflow_{problem.code}", "message": message, **about}
     return {**found, "details": details} if details else found
