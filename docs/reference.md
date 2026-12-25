@@ -62,8 +62,8 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   remembered as the user moves, without saving (`ui` in `recent.json`), and a project opens there. With nothing
   open, Home offers the last project with **Continue**.
 - **Workflows (1.0.2, API):** the graphs of the project, one Core `databroom-workflow` file each.
-  `GET/POST /api/workflows`, `GET/PUT/DELETE /api/workflows/{id}`, `POST /api/workflows/import` and
-  `POST /api/workflows/{id}/export`. A `PUT` sends the `revision` the change was made on (409 `revision_conflict` when
+  `GET/POST /api/workflows`, `GET/PUT/DELETE /api/workflows/{id}`; to send and receive them, see
+  [Bundles](#bundles). A `PUT` sends the `revision` the change was made on (409 `revision_conflict` when
   it is not the current one) and Core checks the document (422 `workflow_<code>`). Like steps, changes are unsaved
   until the project is saved and are part of the recovery copy. Nothing in a workflow is run by these requests.
 - **Workflow undo (1.0.2):** `POST /api/workflows/{id}/undo` and `/redo` `{revision}`. Each `PUT` that changes more than
@@ -101,8 +101,8 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   - A run keeps, for each node, the version it used (`component`), also in the record of the complete runs. Saving
     another version makes old the results of the live nodes, and only those. A live node whose component is not there
     fails with `workflow_unresolved_component`; its name is never looked for anywhere else.
-  - An exported workflow follows nothing of the project: its live nodes are pinned at the version they have (`pinned` in
-    the answer, their names).
+  - An exported workflow follows nothing of the project, unless it is asked for (`follow`): its live nodes are pinned at
+    the version they have (`pinned` in the answer, their names).
 - **Parameters of a workflow:** what they are, how a node takes a value (`bindings`) and what a `value` node gives is in
   Core's `docs/workflows.md`, *Parameters*. A run uses the value it was given, then the one the workflow has written, the
   project's and this computer's, in that order; only those that the workflow declares, and never converted to another
@@ -119,7 +119,7 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
     (`published.parameters`), and is updated with them.
   - When a node of the run needs a parameter without a value nothing runs (`workflow_missing_parameter`).
   - An exported workflow has as its own the values that came from the project or the computer (`inherited` in the answer:
-    their ids).
+    their ids), or only those of `parameters`. The dialog ticks those of the project and not those of the computer.
 - **Code in a workflow:** importing, drawing or checking a workflow never runs the functions it carries. Running it
   does, only when this computer has confirmed that exact code: otherwise the node fails with `untrusted_code`, also when
   an earlier run left results. What a function returns is not kept to be used again.
@@ -225,8 +225,8 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   whether its file is `missing`. `POST /api/workflows/snapshots` `{snapshot}` (one of the project) gives the `source` and
   the `snapshot` of a source node with a copy of that data: updating or removing the project's one does not reach it.
   The files are in `workflows/snapshots/`, named by their SHA-256 and checked with it each time. They go when the project
-  is closed and no saved workflow, nor the version before it, names them. *Export* and *Import* take them along, in
-  `<name>_snapshots/`.
+  is closed and no saved workflow, nor the version before it, names them. A workflow exported as `.json` takes them along,
+  in `<name>_snapshots/`; in a bundle they go when they are asked for.
 - **Datasets made from a workflow:** `POST /api/workflows/{id}/runs/{run_id}/datasets` `{datasets: [{node, name, linked}],
   allow_partial}` (a task) makes datasets from what nodes of a complete, current run gave, all or none (Core
   `publish_table`). An independent one is a Parquet file copied to `datasets/`. A linked one is in `datasets/published/`,
@@ -256,6 +256,41 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   ([where](project-format.md#workflows)).
 - Recent projects live in the user config dir (`%APPDATA%\databroom\recent.json`, `~/Library/Application
   Support/databroom`, `~/.config/databroom`), never inside a project.
+
+## Bundles
+
+A bundle (`.broomflow`, 1.0.2) is one file with a workflow or with a whole project. It is a ZIP with a manifest and the
+SHA-256 of each file; Core writes it, reads it and says what is refused (Core's `docs/workflows.md`, *Bundles*). The
+requests are in [api.md](api.md), and what is inside one of a project in [project-format.md](project-format.md#bundles).
+
+- **What goes is chosen.** Without choosing anything, the interface leaves out what has data or says something of this
+  computer: the files of the sources, those of the snapshots, the record of the runs and the older versions. Each one says
+  how many files it is, what they take and which of them cannot go (they are not there, or are pickles, which never go).
+  What the bundle needs and does not have is said when it is written, and in the bundle (`requires`).
+- **What never goes:** the results kept for speed, the recovery copy, the unsaved text of scripts (the dialog names
+  them), the values of the computer's parameters in a project, the trust given to code, and any file of the folder that
+  the project does not list. The paths of the sources are not written either, except in the record of the runs and in
+  what your scripts, operations and notes say.
+- **A workflow** is exported alone (`.json`: it runs with `databroom workflow run` on this computer, because it has the
+  paths of the sources) or as a bundle. Its live nodes are pinned at the version they have, or stay live (`follow`), and then
+  who opens it needs the same pipeline or operation: Core knows it by its `id`, never by its name.
+- **Importing a workflow** has two steps: the file, and what it brings (`POST /api/workflows/inspect`, which writes and
+  runs nothing). Each source reads the file that came, the dataset of the project with the same name (the first choice
+  when its file did not come), another dataset, another file, or is left for later. Choosing a file also looks in its
+  folder for the others that are missing, by name. A source without a dataset has the file it reads in its panel, where
+  it can be changed. The data that comes is kept in `workflows/snapshots/`, by its SHA-256, and goes with the workflow.
+- **A project** is exported as it is now, also what is not saved, from its card on the start page. What cannot be read (a
+  damaged pipeline, for example) does not go, and it is said.
+- **Importing a project** makes a new one, with an `id` of its own, in a new or empty folder; it is never mixed with
+  another. The files that are missing can be chosen before, or later in each dataset. A script called like a module of
+  Python (`pandas.py`) is not imported: Python would use it in the place of that module when another script runs.
+- **What comes is not trusted.** Before anything is written, every file has to be one that the workflow or the project
+  names, in its place; a path that goes out of the folder, a file nobody names, one that is not the one listed and one
+  that would unpack to far more than it says refuse the whole bundle (`workflow_unsafe_bundle`,
+  `workflow_invalid_bundle`). If it fails halfway nothing is left. Its code runs only after being reviewed, like that of
+  any project received; the packages it was used with are listed beside those of this computer, and none is installed.
+- **The record of the runs** that comes is shown as from another project (`imported`): it is what the bundle says, and
+  its results cannot be opened.
 
 ## Datasets
 
@@ -291,6 +326,10 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   dataset from here*) is not changed: the dataset gets a source entry of its own for the same file. Snapshots made from
   the dataset show that they are out of date. When the file cannot be read that way nothing changes. The old Streamlit
   GUI dropped the steps when the import was set again.
+- **Another file for a dataset (1.0.2):** when its file is not there, the table area offers **Choose a file…** (`PUT
+  /api/datasets/{id}/source-file`). The steps stay and run on the new file, which is linked where it is, and it is read
+  the same way while it is of the same type. The other datasets that read the missing file read the new one too. A pickle
+  cannot be chosen: import it as another dataset.
 - **Polars fallback (0.4.3):** when polars cannot read a source directly, Core reads it with pandas and passes it to
   polars through a temporary Parquet file (Core `LoadReport.fallback_used`, `fallback_reason`). Data Cleaning shows a
   notice with the reason at the right edge of that dataset's views (see [Window](#window)), and the Code module's *Source file* section says it too

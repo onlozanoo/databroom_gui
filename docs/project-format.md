@@ -221,3 +221,25 @@ a Parquet file in `snapshots/`, and the step refers to it by its alias:
 `alias` is a Core dataset alias (a letter or `_`, then letters, digits or `_`), and it is unique. `sha256` is checked
 before the file is used. `origin.state` is a fingerprint of the origin dataset (source file and steps) when the
 snapshot was taken, used to tell when the snapshot is outdated.
+
+## Bundles
+
+A project exported to one file (`.broomflow`, since GUI 1.0.2) is a ZIP with `manifest.json`, the manifest of the bundle
+(`"kind": "project"`; see *Bundles* in Core's `docs/workflows.md`), and a project folder that names nothing out of it:
+
+```text
+manifest.json                   # the files, their SHA-256, and what the project needs and is not here
+project.broom.json              # every source is "copied"
+datasets/  snapshots/           # the files with data, if they were asked for
+pipelines/  operations/         # with their revisions/, if they were asked for
+scripts/                        # if they were asked for
+workflows/                      # their data in snapshots/ and data/
+runs/<workflow id>.json         # the record of the runs, if it was asked for
+```
+
+- `project.broom.json` is the one of the project as it was, saved or not, with the keys of this page only. A parameter
+  that was not chosen has no `default`. `converted_from` has only the name of the file.
+- A file with data that did not come is still named, where it would be, and `requires` of `manifest.json` lists it.
+- When it is imported the project gets another `id`, the name of its new folder and the usual files: `runs/` becomes
+  `.databroom/runs/`. A file chosen in the place of a missing one is `linked` where it is.
+- A bundle that has a file the project does not name, or that names one out of its place, is refused.
