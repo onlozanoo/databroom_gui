@@ -529,6 +529,25 @@ def extract_bundle(path: str, folder: str) -> Any:
     return _workflow(lambda core: core.extract_bundle(path, folder, cancel=function_runner.cancelled))
 
 
+def write_bundle(path: str, items: List[Tuple[str, str, Any, Optional[str]]], **about: Any) -> Any:
+    """Write a bundle that is not of a workflow. ``items``: ``(path inside, role, content, sha256)``, whose content is
+    bytes or the path of a file. ``about``: ``kind``, ``name``, ``main``, ``requires``, ``functions``, ``python``,
+    ``packages`` and ``overwrite`` of Core ``write_bundle``. ``OSError`` when it cannot be written."""
+    return _workflow(lambda core: core.write_bundle(
+        path, [core.BundleItem(*item) for item in items], written_by=written_by(), cancel=function_runner.cancelled,
+        **about))
+
+
+def bundle_path(folder: str, name: str, taken: List[str]) -> str:
+    """A name inside a bundle that is right on every system and is not in ``taken``."""
+    return _workflow(lambda core: core.bundle_path(folder, name, taken))
+
+
+def bundle_name_problem(path: Any) -> Optional[str]:
+    """Why a name cannot be one of a bundle (``None``: it can)."""
+    return _workflow(lambda core: core.name_problem(path))
+
+
 def functions_in(document: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The users' functions a workflow carries anywhere, each code once: ``name``, ``source``, ``sha256`` and whether
     this computer trusts it (``trusted``)."""
@@ -1828,6 +1847,16 @@ def read_pipeline_document(path: str) -> Dict[str, Any]:
     try:
         return pipeline_io.load_pipeline_document(path)
     except (OSError, UnicodeDecodeError, ValueError) as exc:  # PipelineFormatError is a ValueError
+        raise CoreOperationError("invalid_pipeline", str(exc)) from exc
+
+
+def check_pipeline(document: Any) -> Dict[str, Any]:
+    """A pipeline document that was already read, as :func:`read_pipeline_document` gives it."""
+    from databroom.core import pipeline_io
+
+    try:
+        return pipeline_io.migrate(document)
+    except (ValueError, TypeError, AttributeError) as exc:
         raise CoreOperationError("invalid_pipeline", str(exc)) from exc
 
 

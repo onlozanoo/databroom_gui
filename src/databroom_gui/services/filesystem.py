@@ -58,12 +58,16 @@ def scan_data_files(path: str, recursive: bool = False,
 
 PIPELINE_EXTENSIONS = {".json": "pipeline"}
 FUNCTION_EXTENSIONS = {".py": "function", ".json": "macro"}  # the user's own operations
+BUNDLE_EXTENSIONS = {core_adapter.BUNDLE_SUFFIX: "bundle"}
+KINDS = {"pipeline": PIPELINE_EXTENSIONS, "function": FUNCTION_EXTENSIONS, "bundle": BUNDLE_EXTENSIONS,
+         "workflow": {".json": "workflow", **BUNDLE_EXTENSIONS}}
 
 
 def list_folder(path: Optional[str], include_files: bool = False, kind: str = "data") -> Dict[str, Any]:
     """Subfolders of ``path`` and, with ``include_files``, its files of ``kind``: importable data files
-    (``"data"``), pipeline files (``"pipeline"``, *.json) or the user's own operations (``"function"``: *.py
-    functions and *.json macros)."""
+    (``"data"``), pipeline files (``"pipeline"``, *.json), the user's own operations (``"function"``: *.py
+    functions and *.json macros), workflows (``"workflow"``, *.json and *.broomflow) or whole projects (``"bundle"``,
+    *.broomflow: what is in each one is not read here)."""
     if path:
         folder = Path(path).expanduser()
     else:
@@ -74,14 +78,9 @@ def list_folder(path: Optional[str], include_files: bool = False, kind: str = "d
 
     entries: List[Dict[str, Any]] = []
     files: List[Dict[str, Any]] = []
-    if not include_files:
-        extensions: Dict[str, str] = {}
-    elif kind == "pipeline":
-        extensions = PIPELINE_EXTENSIONS
-    elif kind == "function":
-        extensions = FUNCTION_EXTENSIONS
-    else:
-        extensions = core_adapter.importable_extensions()
+    extensions: Dict[str, str] = {}
+    if include_files:
+        extensions = KINDS.get(kind) or core_adapter.importable_extensions()
     truncated = False
     try:
         with os.scandir(folder) as iterator:

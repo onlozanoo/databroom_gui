@@ -49,7 +49,8 @@ _RUN = {
     "status": {"success", "partial", "failed", "cancelled"}, "seconds": _NUMBER, "started_at": str,
     "automatic?": bool, "engine?": str, "nodes": [_NODE], "skipped_outputs?": {ANY: str},
     "sources": {ANY: {"files": [{"path": str, "bytes?": int}]}},
-    "artifacts": [{"path?": str, "name?": str, "dataset?": str}],
+    "artifacts": [{"node_id?": str, "path?": str, "name?": str, "written_at?": str,
+                   "dataset?": {"id": str, "linked": bool}}],
     "parameters?": [{"id": str, "type": str, "value?": _SCALAR, "level?": {"run", "workflow", "project", "global"}}]}
 
 

@@ -21,6 +21,7 @@ from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.components import ComponentsMixin
 from databroom_gui.projects.operations import OperationsMixin, project_error, untrusted
 from databroom_gui.projects.pickles import OpenedPickle
+from databroom_gui.projects.project_bundles import ProjectBundlesMixin
 from databroom_gui.projects.published import PublishedMixin
 from databroom_gui.projects.run_history import RunHistoryMixin
 from databroom_gui.projects.subpipelines import SubpipelinesMixin
@@ -42,18 +43,9 @@ MAX_EDIT_CELLS = 10_000  # cells one edit, paste or clear may change (each one i
 GRID_EDIT = "grid"  # ``source`` of edit_cells / remove_rows steps made in the table: consecutive ones are merged
 
 
-def _prepare_target(parent: str, name: str) -> Path:
-    if not parent:
-        raise ProjectError("invalid_path", "Choose a location for the project")
-    target = Path(parent).expanduser() / check_name(name)
-    if target.exists() and (not target.is_dir() or any(target.iterdir())):
-        raise ProjectError("already_exists", "A non-empty folder with that name already exists", str(target), 409)
-    return target
-
-
-class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistoryMixin, SubpipelinesMixin,
-                     WorkflowBundlesMixin, WorkflowCodeMixin, WorkflowRunsMixin, WorkflowSnapshotsMixin,
-                     WorkflowsMixin):
+class ProjectSession(ComponentsMixin, OperationsMixin, ProjectBundlesMixin, PublishedMixin, RunHistoryMixin,
+                     SubpipelinesMixin, WorkflowBundlesMixin, WorkflowCodeMixin, WorkflowRunsMixin,
+                     WorkflowSnapshotsMixin, WorkflowsMixin):
     def __init__(self) -> None:
         self._lock = threading.RLock()
         # One dataset is processed whole at a time (memory). Taken before _lock, never while holding it
@@ -289,7 +281,7 @@ class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistor
     def create(self, parent: str, name: str, discard: bool = False) -> Dict[str, Any]:
         with self._lock:
             self._guard_unsaved(discard)
-            target = _prepare_target(parent, name)
+            target = mf.new_folder(parent, name)
             try:
                 target.mkdir(parents=True, exist_ok=True)
                 mf.create_layout(target)
@@ -501,7 +493,7 @@ class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistor
             manifest = self._require()
             if not self.temporary:
                 raise ProjectError("not_temporary", "Only a quick session can be saved as a new project")
-            target = _prepare_target(parent, name)
+            target = mf.new_folder(parent, name)
             try:
                 shutil.copytree(self.folder, target, dirs_exist_ok=True, ignore=self._not_the_copy)
                 manifest["name"] = target.name
@@ -854,6 +846,60 @@ class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistor
         stack.append({"read": before})
         del stack[:-MAX_UNDO]
         self._redo.pop(dataset_id, None)
+
+    def change_source(self, dataset_id: str, path: str) -> Dict[str, Any]:
+        """Read another file in the place of the one of a dataset: it was moved, it did not come with the project or
+        there is a newer one. The steps stay and are run on it, and so does how it is read while it is of the same
+        type. The file stays where it is (linked). When the one before is not there, all the datasets that read it
+        read this one, and there is nothing to go back to; otherwise only this dataset does, and it can be undone."""
+        file, file_type = self._importable(path)
+        if file_type == core_adapter.PICKLE:
+            raise ProjectError("unsupported_file", "Import a pickle file as another dataset", str(file))
+        with self._lock:
+            manifest = self._require()
+            dataset = ds.find(manifest, dataset_id)
+            before = self._read_setup(dataset)
+            old = before["entry"] or {}
+            gone = not old or not ds.source_path(self.folder, old).is_file()
+            entry = {"path": str(file), "storage": "linked", "file_type": file_type,
+                     "read_options": copy.deepcopy(old.get("read_options") or {})
+                     if old.get("file_type") == file_type else {}}
+            if entry == old:
+                return self.state()
+            others = [other for other in manifest["datasets"] if gone and old and other is not dataset
+                      and other.get("source") == before["source"]]
+            alias = before["source"] or ds.unique_alias(manifest, dataset["name"])
+            self._apply_read(dataset, dict(before, source=alias, entry=entry))
+            if not gone:
+                self._remember_read(dataset_id, before)
+                return self.state()
+            for other in others:
+                other["source"] = dataset["source"]
+                for kept in (self._frames, self._issues, self._full_runs):
+                    kept.pop(other["id"], None)
+                if self._view is not None and self._view[0] == other["id"]:
+                    self._view = None
+            if others:
+                manifest["sources"].pop(before["source"], None)
+            for item in (dataset, *others):
+                self._forget_file(item["id"], old, entry)
+            return self.state()
+
+    def _forget_file(self, dataset_id: str, old: Dict[str, Any], entry: Dict[str, Any]) -> None:
+        """What can be undone and redone of a dataset whose file is gone reads the new one: the changes of how the old
+        one was read stay only when they fit it."""
+        for stacks in (self._undo, self._redo):
+            kept: List[Any] = []
+            for item in stacks.get(dataset_id) or []:
+                known = item["read"]["entry"] if isinstance(item, dict) else None
+                if known is not None and known.get("path") == old.get("path"):
+                    if known.get("file_type") != entry["file_type"]:
+                        continue
+                    options = known.get("read_options") or {}
+                    item = {"read": {**item["read"], "entry": {**entry, "read_options": options}}}
+                kept.append(item)
+            if dataset_id in stacks:
+                stacks[dataset_id] = kept
 
     # -- sources polars cannot read directly: Core reads them with pandas ----------------------
     def _fallbacks(self) -> Dict[str, Dict[str, str]]:

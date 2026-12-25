@@ -49,7 +49,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from databroom_gui.projects.errors import ProjectError
+from databroom_gui.projects.errors import ProjectError, check_name
 
 FORMAT_NAME = "databroom-project"
 FORMAT_VERSION = 2
@@ -250,6 +250,16 @@ def copy_file(source: Path, target: Path, metadata: bool = False) -> None:
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
+
+
+def new_folder(parent: str, name: str) -> Path:
+    """The folder of a new project, which is not there or is empty."""
+    if not parent:
+        raise ProjectError("invalid_path", "Choose a location for the project")
+    target = Path(parent).expanduser() / check_name(name)
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        raise ProjectError("already_exists", "A non-empty folder with that name already exists", str(target), 409)
+    return target
 
 
 def create_layout(folder: Path) -> None:

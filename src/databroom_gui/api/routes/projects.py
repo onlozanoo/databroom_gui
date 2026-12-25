@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
+from databroom_gui.api.routes.tasks import as_task
 from databroom_gui.projects import recent
 from databroom_gui.projects.session import ProjectSession
 
@@ -42,6 +43,19 @@ class PatchBody(BaseModel):
 
 class PathBody(BaseModel):
     path: str
+
+
+class ExportBody(BaseModel):
+    folder: str
+    name: Optional[str] = None
+    overwrite: bool = False
+    include: List[Literal["data", "snapshot", "runs", "script", "version"]] = []  # besides what the project is
+    parameters: Optional[List[str]] = None  # those of the project that go with their value; null = all
+
+
+class ImportBody(CreateBody):
+    path: str
+    files: Dict[str, str] = {}  # what to read in the place of the files that are not in the bundle, by their place
 
 
 class EditorBody(BaseModel):
@@ -116,6 +130,37 @@ def save_as(body: SaveAsBody, request: Request) -> Dict[str, Any]:
 @router.post("/project/close")
 def close(body: DiscardBody, request: Request) -> None:
     _session(request).close(body.discard)
+
+
+@router.get("/project/bundle")
+def bundle_contents(request: Request) -> Dict[str, Any]:
+    """What can go in a bundle of the open project, to choose it before it is written: ``counts`` and ``bytes`` of each
+    kind, the ``files`` with data, its ``parameters``, what it needs of this computer and does not go (``requires``) and
+    what cannot be read (``left_out``)."""
+    return _session(request).project_bundle()
+
+
+@router.post("/project/bundle")
+def export(body: ExportBody, request: Request):
+    """Write the open project, as it is now, to one file (``.broomflow``), or a task."""
+    session = _session(request)
+    return as_task(request, "export", (session.manifest or {}).get("name") or "", None,
+                   lambda: session.export_project(body.folder, body.name, body.overwrite, body.include,
+                                                  body.parameters))
+
+
+@router.post("/projects/bundle")
+def inspect_bundle(body: PathBody, request: Request) -> Dict[str, Any]:
+    """What the project of a bundle has, what it needs and the code it brings. Nothing is written or run."""
+    return _session(request).inspect_project_bundle(body.path)
+
+
+@router.post("/projects/import")
+def import_bundle(body: ImportBody, request: Request):
+    """Make a new project in ``parent``/``name`` of what a bundle has and open it, or a task. Nothing in it is run."""
+    session = _session(request)
+    return as_task(request, "import", body.name, None,
+                   lambda: session.import_project(body.path, body.parent, body.name, body.discard, body.files))
 
 
 @router.get("/projects/recovery")

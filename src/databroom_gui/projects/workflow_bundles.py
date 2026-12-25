@@ -1,5 +1,5 @@
-"""Taking a workflow out of the project and bringing one in: as a file with the workflow alone (``.json``) or as a bundle
-(``.broomflow``), with the data that is asked for, that of its snapshots and the record of its runs.
+"""Taking a workflow out of the project and bringing one in: as a file with the workflow alone (``.json``) or as a
+bundle (``.broomflow``), with the data that is asked for, that of its snapshots and the record of its runs.
 
 What is exported runs without the project: it says which files it reads and has the version there is now of what it
 follows and the values it takes from the project or from the computer, unless it is asked otherwise. What is received
@@ -43,8 +43,8 @@ def forget_taken_out(folder: Path) -> None:
 
 
 def _sources(document: Dict[str, Any]) -> List[Tuple[str, Optional[str], List[Dict[str, Any]]]]:
-    """``(name, path, nodes)`` of what the sources of a workflow read, each once. ``path``: ``None`` when they do not say
-    which file it is."""
+    """``(name, path, nodes)`` of what the sources of a workflow read, each once. ``path``: ``None`` when they do not
+    say which file it is."""
     core_adapter.named_files(document)  # so that every definition is an object
     found: Dict[Tuple[str, Optional[str]], List[Dict[str, Any]]] = {}
     for node in document["definition"]["nodes"]:
@@ -119,7 +119,8 @@ class WorkflowBundlesMixin:
             document = self._workflow_document(self._workflow_entry(workflow_id))
             target = self._workflow_target(folder, name or document["name"], suffix, overwrite)
             exported = self._portable(document, missing=kind == "bundle", follow=follow, inherited=parameters)
-            chosen = [item["id"] for item in self._inherited(document) if parameters is None or item["id"] in parameters]
+            chosen = [item["id"] for item in self._inherited(document)
+                      if parameters is None or item["id"] in parameters]
             answer = {"written": str(target), "pinned": [] if follow else list(dict.fromkeys(
                 self._live(document).values())), "inherited": chosen, "requires": []}
             if kind == "json":
@@ -152,8 +153,8 @@ class WorkflowBundlesMixin:
         """What a workflow file or a bundle would bring to the project. Nothing is written or run.
 
         ``sources``: the files its sources read, each with the ``node`` that names it in :meth:`import_workflow`, its
-        ``status`` (``inside`` the bundle, ``found`` where it says, ``missing`` or ``none``: it does not say any) and the
-        ``dataset`` of the project with that name. ``missing``: what it needs besides that and is not there.
+        ``status`` (``inside`` the bundle, ``found`` where it says, ``missing`` or ``none``: it does not say any) and
+        the ``dataset`` of the project with that name. ``missing``: what it needs besides that and is not there.
         ``functions``: the code of users it has, and whether this computer trusts it. ``packages``: those it was used
         with, and the ones here."""
         file = Path(path or "").expanduser()

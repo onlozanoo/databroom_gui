@@ -68,6 +68,10 @@ class ReadBody(BaseModel):
     engine: Optional[Literal["auto", "pandas", "polars"]] = None  # None = the one of the project's settings
 
 
+class SourceFileBody(BaseModel):
+    path: str
+
+
 class StepBody(BaseModel):
     function: str
     args: List[Any] = []
@@ -183,6 +187,14 @@ def set_read(dataset_id: str, body: ReadBody, request: Request) -> Dict[str, Any
     return as_task(request, "read", dataset_name(request, dataset_id), dataset_id,
                    lambda: _session(request).set_read(dataset_id, body.sep, body.sheet, body.encoding, sample,
                                                       body.engine))
+
+
+@router.put("/datasets/{dataset_id}/source-file")
+def change_source(dataset_id: str, body: SourceFileBody, request: Request) -> Dict[str, Any]:
+    """Read another file in the place of the dataset's, with the same steps. If the one before is not there, every
+    dataset that read it reads this one; otherwise it can be undone. Returns the project state, or a task."""
+    return as_task(request, "read", dataset_name(request, dataset_id), dataset_id,
+                   lambda: _session(request).change_source(dataset_id, body.path))
 
 
 @router.post("/datasets/{dataset_id}/process-all")

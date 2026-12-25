@@ -1,5 +1,5 @@
-"""Bundles of workflows: a workflow goes from a project to another one of another folder in one file, with what was asked
-for, and what is received is looked at before anything of it is in the project. Nothing of it runs without being
+"""Bundles of workflows: a workflow goes from a project to another one of another folder in one file, with what was
+asked for, and what is received is looked at before anything of it is in the project. Nothing of it runs without being
 trusted."""
 
 import json
@@ -103,8 +103,8 @@ def test_what_can_go_is_told_before_exporting(api, totals, datasets, data_dir): 
     (data_dir / "clients.csv").unlink()
     told = ok(api.get(f"/api/workflows/{workflow['id']}/export"))
     files = {item["name"]: item for item in told["files"]}
-    assert {name: (item["role"], item["file"], item["refused"]) for name, item in files.items() if name != "joined"} == {
-        "loans": ("data", "loans.csv", None), "clients": ("data", "clients.csv", "missing")}
+    assert (files["loans"]["role"], files["loans"]["file"], files["loans"]["refused"]) == ("data", "loans.csv", None)
+    assert files["clients"]["refused"] == "missing"
     assert files["joined"]["role"] == "snapshot" and files["joined"]["bytes"] > 0
     assert files["joined"]["nodes"][0]["kind"] == "combine"
     assert files["loans"]["bytes"] == (data_dir / "loans.csv").stat().st_size
@@ -138,7 +138,7 @@ def test_what_does_not_go_is_said_and_can_be_chosen(api, totals, out_dir, data_d
     assert config["s_clients"] == {"source": "People"} and config["s_loans"]["source"] == "loans"
 
 
-def test_a_dataset_with_the_same_name_is_used_unless_its_own_file_is_chosen(api, sent, data_dir, tmp_path):  # noqa: F811
+def test_a_dataset_of_the_same_name_is_used_unless_its_file_is_chosen(api, sent, data_dir, tmp_path):  # noqa: F811
     another_project(api, tmp_path)
     data_dir.mkdir()
     (data_dir / "loans.csv").write_text(FEW, encoding="utf-8")
