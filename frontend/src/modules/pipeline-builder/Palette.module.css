@@ -126,6 +126,13 @@
   background: var(--surface-alt);
 }
 
+/* Without the arrows, the ten menus and the search fit in one row on a window of 1280 px, also in Spanish */
+@container (max-width: 90rem) {
+  .arrow {
+    display: none;
+  }
+}
+
 /* In a narrow window the buttons keep their icon: the name stays for screen readers and in the help */
 @container (max-width: 44rem) {
   .name {
