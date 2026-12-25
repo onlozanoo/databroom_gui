@@ -58,8 +58,8 @@ export interface Settings {
 }
 
 /** What a change makes of a node, as it is when its turn comes: others may be on their way. Without ``bindings``, the
- *  ones it has. */
-export type Reconfigure = (node: WorkflowNode) => Pick<Settings, "config"> & Partial<Settings>;
+ *  ones it has. A text says why it cannot be made, and null that there is nothing to change. */
+export type Reconfigure = (node: WorkflowNode) => (Pick<Settings, "config"> & Partial<Settings>) | string | null;
 
 export const switchMode = (node: WorkflowNode): SwitchMode => (node.config.mode === "conditions" ? "conditions" : "value");
 

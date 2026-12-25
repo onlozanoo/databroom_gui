@@ -199,6 +199,36 @@ describe("the settings of a loop", () => {
     expect(node("f")).toHaveTextContent("For each value of a list (2)");
   });
 
+  it("keep the values and their type when one is changed before the other is kept", async () => {
+    const { user, saved } = await open(workflow());
+    choose("f");
+    await user.click(await panel().findByRole("radio", { name: /A list of values/ }));
+    const type = await panel().findByRole("combobox", { name: "Type of the value" });
+    const values = panel().getByRole("textbox", { name: "Values" });
+    fireEvent.change(type, { target: { value: "integer" } });
+    write(values, "5\n10");
+    await waitFor(() => expect(saved().config.over).toEqual({ kind: "values", type: "integer", values: [5, 10] }));
+    await waitFor(() => expect(values).toHaveValue("5\n10"));
+
+    write(values, "5\n10\n20");
+    fireEvent.change(type, { target: { value: "string" } });
+    await waitFor(() => expect(saved().config.over).toEqual({ kind: "values", type: "string", values: ["5", "10", "20"] }));
+  });
+
+  it("try again a value refused for its type when the type is another", async () => {
+    const { user, saved } = await open(workflow());
+    choose("f");
+    await user.click(await panel().findByRole("radio", { name: /A list of values/ }));
+    const type = await panel().findByRole("combobox", { name: "Type of the value" });
+    fireEvent.change(type, { target: { value: "integer" } });
+    write(panel().getByRole("textbox", { name: "Values" }), "5\nmany");
+    expect(await panel().findByRole("alert")).toHaveTextContent("many");
+    expect(saved().config.over).toEqual({ kind: "values", type: "integer", values: [] });
+    await user.selectOptions(type, "Text");
+    await waitFor(() => expect(saved().config.over).toEqual({ kind: "values", type: "string", values: ["5", "many"] }));
+    await waitFor(() => expect(panel().queryByRole("alert")).toBeNull());
+  });
+
   it("go over the tables connected, called as they are on screen", async () => {
     const document = workflow();
     document.definition.nodes.push({ id: "t", kind: "operation", label: "Cleaned", config: { operation: "sort_rows", kwargs: {} } });

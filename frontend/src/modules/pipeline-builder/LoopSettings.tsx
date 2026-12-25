@@ -91,20 +91,26 @@ export function LoopSettings({ values, catalog, onOpen }: { values: NodeValues; 
     : { kind, type: now.kind === "tables" ? "string" : now.type, ...(kind === "groups" ? { column: "" } : { values: [] }) } as Over));
   const setColumn = (column: string) => keep((now) => {
     const before = overOf(now);
-    if (before.kind !== "groups") return { config: now.config };
+    if (before.kind !== "groups") return null;
     const found = columns.find((item) => item.name === column);
     const changed = { ...now, config: { ...now.config, over: { ...before, column, type: found ? columnType(found.dtype) : before.type } } };
     // the value is called as its column until it is given another name
     const own = variableOf(now) === variableFrom(before.column, taken);
     return { config: own ? withVariable(changed, variableFrom(column, taken)) : changed.config };
   });
-  const setType = (type: ParameterType) => {
-    if (over.kind === "tables") return;
-    if (over.kind === "groups") return setOver((now) => ({ ...now, type } as Over));
-    const read = readValues(over.values.map(String).join("\n"), type);
-    if (read.wrong !== null) return refuse(t(`flow.wrongValue_${type}`, { value: read.wrong }));
-    setOver(() => ({ kind: "values", type, values: read.values }));
+  /** The values of a list as they are written, for ``type`` or for the one it has when its turn comes. */
+  const listed = (now: WorkflowNode, text?: string, type?: ParameterType): ReturnType<Reconfigure> => {
+    const before = overOf(now);
+    if (before.kind !== "values") return null;
+    const kind = type ?? before.type;
+    const read = readValues(text ?? before.values.map(String).join("\n"), kind);
+    if (read.wrong !== null) return t(`flow.wrongValue_${kind}`, { value: read.wrong });
+    return { config: { ...now.config, over: { kind: "values", type: kind, values: read.values } } };
   };
+  const setType = (type: ParameterType) => keep((now) => {
+    const before = overOf(now);
+    return before.kind === "groups" ? { config: { ...now.config, over: { ...before, type } } } : listed(now, undefined, type);
+  });
 
   return (
     <>
@@ -150,13 +156,10 @@ export function LoopSettings({ values, catalog, onOpen }: { values: NodeValues; 
           label={t("loops.values")}
           value={over.values.map(String).join("\n")}
           hint={t("flow.caseValuesHint")}
+          against={over.type}
           code={false}
           rows={4}
-          onSave={async (text) => {
-            const read = readValues(text, over.type);
-            if (read.wrong !== null) return t(`flow.wrongValue_${over.type}`, { value: read.wrong });
-            return values.settings((now) => ({ config: { ...now.config, over: { kind: "values", type: over.type, values: read.values } } }));
-          }}
+          onSave={(text) => values.settings((now) => listed(now, text))}
           onRefused={values.onRefused}
         />
       )}

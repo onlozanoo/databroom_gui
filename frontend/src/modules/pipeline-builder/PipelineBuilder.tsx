@@ -484,10 +484,12 @@ function Builder({ project }: { project: ProjectState }) {
       const base = now && first(now);
       const node = base?.definition.nodes.find((item) => item.id === nodeId);
       if (!base || !node) return null;
-      const put = (made: WorkflowNode) => applyGraphEdit(base, {
-        type: "config", node: nodeId, config: made.config, bindings: made.bindings ?? {},
+      const put = (item: WorkflowNode) => applyGraphEdit(base, {
+        type: "config", node: nodeId, config: item.config, bindings: item.bindings ?? {},
       });
-      const { config, bindings: given = node.bindings ?? {} } = change(node);
+      const made = change(node);
+      if (made === null || typeof made === "string") return made;
+      const { config, bindings: given = node.bindings ?? {} } = made;
       const wanted = { ...node, config, bindings: given };
       const names = (await check(put(wanted))).bindings?.[nodeId];
       const { bindings, lacking } = valuesFor(wanted, names, base.definition.parameters ?? []);
