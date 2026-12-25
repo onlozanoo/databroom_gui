@@ -173,6 +173,28 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
     choices of a parameter that no case has).
   - The rules of an `assert` and those of a `validate` are edited with the same form, or as JSON in its *Advanced*
     section. Nothing is kept until it is right.
+- **Loops:** what a `for_each` goes over, what it gives, its collections and `show` are in Core's `docs/workflows.md`,
+  *Repeating part of a workflow* and *Showing something*. The interface opens the inside of a loop in its own canvas (a
+  double click, or **Open** in its box), with the way back above it. A loop, a dataset or a snapshot cannot be added,
+  pasted or dragged in there: they are in the menus, and choosing them says why. The tables it needs besides its own are
+  its *fixed tables*.
+  - `graph.inside` of a workflow has, for each loop, what `graph` says of a workflow (`ports`, `bindings`, `engines`,
+    `issues`…) for the nodes in it. A problem in there is also one of the loop, with the node as `inside` (or the
+    connection as `inside_edge`).
+  - A node of a run that is a loop has `rounds` `{total, values, ran, left_out}` and `outputs`, by port: `{name, type,
+    rows, columns, value}` (`value`: what a collection gathered). `rows` and `profile`
+    take `port`, which of its tables (the first one without it), and `round`, only what the round of that number gave.
+    `GET .../progress` says in `rounds` how many are done, `{loop: {done, total}}`.
+  - A preview runs one round of each loop: the first one, or the one in `rounds` `{loop: value}` of
+    `POST /api/workflows/{id}/run`. The value of a round that is not there any more is the first one, with the warning
+    `round_not_found`.
+  - `loop` in that request runs one round to see its inside, with its `mode`; `targets` are then nodes in there, and
+    `scope` is not used. That run is kept apart from the others, with `loop` `{node, number, value, total, values}`, and
+    it is only to look at: it is not in the record, and `publish` and `datasets` refuse it. `GET
+    .../nodes/{node}/inputs?loop=` says what reaches a node inside, in the first round or in that of `rounds` (JSON). What changes the component of a node or
+    makes a subpipeline of several takes `loop` too, when they are in one.
+  - A round that fails says which node and why (`ran[].node`, `message`, and `checks` when it was an `assert`). When the
+    loop goes on with the others the run is `partial`.
 - **When a node fails:** what Core does is in its `docs/workflows.md`, *When a node fails* (`execution.error_policy` and
   `on_error` of a node). A node of a run lists its `failures` and the `fallback` used, and its progress is `retrying` while it
   waits. A dataset whose file is not there refuses the run (409 `source_missing`), unless the workflow says what to do
