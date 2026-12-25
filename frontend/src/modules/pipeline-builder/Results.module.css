@@ -325,3 +325,58 @@
 .partial label {
   color: var(--text);
 }
+
+.status[data-state="warned"] {
+  color: var(--warn);
+}
+
+/* What each rule gave, and the rows of one of them */
+.outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.outcome svg {
+  flex: none;
+}
+
+.outcome[data-severity="critical"] {
+  color: var(--error);
+}
+
+.outcome[data-severity="warning"] {
+  color: var(--warn);
+}
+
+.table .ruleName {
+  max-width: 360px;
+  color: var(--ink);
+  white-space: normal;
+}
+
+.failing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-1) 0;
+}
+
+.failing .basis {
+  margin: 0;
+}
+
+.failing h3 {
+  margin: 0;
+  font: var(--text-body-strong);
+  overflow-wrap: anywhere;
+}
+
+.content > .scroll {
+  flex-shrink: 1;
+}
+
+.basis p {
+  margin: 0;
+}

@@ -9,6 +9,7 @@ import type {
   CanvasAnnotation, CanvasGroup, ErrorRule, GraphIssue, NodeComponent, NodePorts, NodeSnapshot, PortSpec, WorkflowCatalog,
   WorkflowDocument, WorkflowEdge, WorkflowGraph, WorkflowNode,
 } from "../../api/workflows";
+import { ASSERT, casePort, casesOf, referenceInputs, SWITCH, switchOutputs, type Bindings } from "./decisions";
 import { parametersOf, withParameters } from "./nodeForm";
 
 export interface Point {
@@ -44,6 +45,13 @@ export const SIZE = {
   groupMin: { width: 160, height: 100 },
   noteMin: { width: 120, height: 60 },
 };
+/** The room each output of a node with several takes, for its name. */
+const OUTPUT_WIDTH = 84;
+
+/** How wide a node is drawn: one with many outputs has room for the name of each. */
+export const stepWidth = (node: WorkflowNode): number =>
+  (node.kind === SWITCH ? Math.max(SIZE.step.width, switchOutputs(node).length * OUTPUT_WIDTH) : SIZE.step.width);
+
 /** The room a group leaves around its members: at the sides, and above them for its label. */
 const PADDING = 24;
 const HEADER = 40;
@@ -51,7 +59,7 @@ const HEADER = 40;
 export type GraphEdit =
   | {
       type: "addNode"; id: string; kind: string; config: Record<string, unknown>; label?: string; snapshot?: NodeSnapshot;
-      component?: NodeComponent; position: Point;
+      component?: NodeComponent; bindings?: Bindings; position: Point;
     }
   | { type: "addAnnotation"; id: string; annotationType: "note" | "markdown"; position: Point }
   /** Around its members when it has any, else at ``position``. */
@@ -74,7 +82,8 @@ export type GraphEdit =
   /** Into the group it is over, if any. */
   | { type: "join-here"; member: string }
   | { type: "viewport"; viewport: Viewport }
-  | { type: "config"; node: string; config: Record<string, unknown> }
+  /** ``bindings``: every value it takes from somewhere else, when they change with it. */
+  | { type: "config"; node: string; config: Record<string, unknown>; bindings?: Bindings }
   /** The name a node is shown with; an empty one gives it back its own. */
   | { type: "rename"; node: string; label: string }
   /** What to do when the node fails, over what it said. */
@@ -137,6 +146,13 @@ export function newId(prefix: "n" | "e" | "a" | "g"): string {
 
 /** The ports of a node whose configuration does not say them yet: those of its kind or operation. */
 function catalogPorts(node: WorkflowNode, catalog: WorkflowCatalog): NodePorts {
+  const found = portsOfKind(node, catalog);
+  if (node.kind === SWITCH) return { ...found, outputs: switchOutputs(node) };
+  if (node.kind === ASSERT) return { ...found, inputs: [...found.inputs, ...referenceInputs(node)] };
+  return found;
+}
+
+function portsOfKind(node: WorkflowNode, catalog: WorkflowCatalog): NodePorts {
   const kind = catalog.nodes.find((item) => item.kind === node.kind);
   const operation = kind?.operations?.find((item) => item.name === node.config.operation);
   return { inputs: operation?.inputs ?? kind?.inputs ?? [], outputs: operation?.outputs ?? kind?.outputs ?? [] };
@@ -222,7 +238,8 @@ export const groupOf = (document: WorkflowDocument, id: string): CanvasGroup | u
 /** Where the nodes and notes are and what they take, in the coordinates of the canvas. */
 export function itemBoxes(document: WorkflowDocument): Record<string, Box> {
   const boxes: Record<string, Box> = {};
-  for (const [id, point] of Object.entries(positions(document))) boxes[id] = { ...point, ...SIZE.step };
+  const at = positions(document);
+  for (const node of document.definition.nodes) boxes[node.id] = { ...at[node.id], ...SIZE.step, width: stepWidth(node) };
   notesOf(document).forEach((note, index) => {
     const size = note.size ?? SIZE[note.type as "note" | "markdown"];
     boxes[note.id] = { ...(note.position ?? { x: -(size.width + 40), y: index * ROW }), width: size.width, height: size.height };
@@ -601,6 +618,7 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
         id: edit.id, kind: edit.kind, ...(edit.label ? { label: edit.label } : {}), config: edit.config,
         ...(edit.snapshot ? { snapshot: edit.snapshot } : {}),
         ...(edit.component ? { component: edit.component } : {}),
+        ...(edit.bindings && Object.keys(edit.bindings).length ? { bindings: edit.bindings } : {}),
       };
       return joinWhereItIs(presented(defined(document, { nodes: [...nodes, node] }), {
         positions: { ...positions(document), [edit.id]: rounded(edit.position) },
@@ -645,10 +663,31 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
       if (current && current.x === viewport.x && current.y === viewport.y && current.zoom === viewport.zoom) return document;
       return presented(document, { viewport });
     }
-    case "config":
+    case "config": {
+      const node = nodes.find((item) => item.id === edit.node);
+      if (!node) return document;
+      if (same(node.config, edit.config) && (!edit.bindings || same(node.bindings ?? {}, edit.bindings))) return document;
+      const { bindings: _, ...plain } = node;
+      const changed = (!edit.bindings ? { ...node, config: edit.config } : {
+        ...plain, config: edit.config, ...(Object.keys(edit.bindings).length ? { bindings: edit.bindings } : {}),
+      }) as WorkflowNode;
+      // the connections of a case go with it
+      const gone = node.kind === SWITCH ? casesOf(node).filter((item) => !casesOf(changed).some((other) => other.id === item.id))
+        .map((item) => casePort(item.id)) : [];
+      // and those of a table that no rule compares with any more, unless it only has another name
+      const names = (item: WorkflowNode) => (item.kind === ASSERT ? referenceInputs(item).map((port) => port.name) : []);
+      const lost = names(node).filter((name) => !names(changed).includes(name));
+      const fresh = names(changed).filter((name) => !names(node).includes(name));
+      const renamed = lost.length === 1 && fresh.length === 1;
       return defined(document, {
-        nodes: nodes.map((node) => (node.id === edit.node ? { ...node, config: edit.config } : node)),
+        nodes: nodes.map((item) => (item === node ? changed : item)),
+        ...(gone.length || lost.length ? {
+          edges: edges.filter((edge) => !(edge.from.node === node.id && gone.includes(edge.from.port))).flatMap((edge) => (
+            edge.to.node !== node.id || !lost.includes(edge.to.port) ? [edge]
+              : renamed ? [{ ...edge, to: { ...edge.to, port: fresh[0] } }] : [])),
+        } : {}),
       });
+    }
     case "rename": {
       const label = edit.label.trim();
       const node = nodes.find((item) => item.id === edit.node);

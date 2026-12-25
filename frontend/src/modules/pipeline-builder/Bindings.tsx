@@ -5,17 +5,19 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { type Binding, type Parameter, type ParameterType, type ParameterValue } from "../../api/parameters";
-import type { NodeBindings, WorkflowDocument, WorkflowNode } from "../../api/workflows";
+import type { Measure, NodeBindings, NodeInputs, WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { draftOf, ParameterFields, readParameter } from "../../parameters/ParameterFields";
 import { fits, toDraft, typeOf, valueText, withParameter } from "../../parameters/values";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
 import { Constant } from "./Constant";
+import { LOOKING, type Reconfigure } from "./decisions";
 import { applyGraphEdit, bindingsOf, VALUE, type GraphEdit } from "./graphAdapter";
 import { parametersOf } from "./nodeForm";
 import type { NodeText } from "./nodeText";
 import styles from "./PipelineBuilder.module.css";
+import { MeasureFields, type Measured } from "./ValueSettings";
 
 /** What the values of the selected node can be, and how they are changed. */
 export interface NodeValues {
@@ -30,6 +32,15 @@ export interface NodeValues {
   /** Keep a change unless it brings a new problem to the node; resolves with that problem, or null. */
   attempt: (change: (document: WorkflowDocument) => WorkflowDocument, node: string) => Promise<string | null>;
   onEdit: (edit: GraphEdit) => void;
+  /** What the node can take out of the table that reaches it; null: nothing. */
+  measures: Measure[] | null;
+  /** The columns that reach it, with their types, as far as they are known. */
+  reaching: NodeInputs["inputs"];
+  /** Keep another configuration of a node that decides, checks or joins branches; resolves with why not, or null.
+   *  ``first``: what goes with it. */
+  settings: (change: Reconfigure, first?: (document: WorkflowDocument) => WorkflowDocument) => Promise<string | null>;
+  /** A change refused after its field was gone. */
+  onRefused: (message: string) => void;
 }
 
 /** A place for a value, and what is being done with it. */
@@ -57,33 +68,41 @@ export function sourceText(
       : { text: t("pipeline.fromStepGone"), warns: true };
   }
   if ("expression" in source) return { text: `= ${source.expression}`, warns: false };
+  if ("measure" in source) {
+    const measure = t(`pipeline.measure_${source.measure}`, { defaultValue: source.measure });
+    return { text: source.column ? t("pipeline.measureOf", { measure, column: source.column }) : measure, warns: false };
+  }
   return { text: valueText(t, source.value), warns: false };
 }
 
 /** One value that comes from somewhere else, with how to change it. */
-export function BoundValue({ values, target, source, onChange }: {
+export function BoundValue({ values, target, source, onChange, label = target, needed }: {
   values: NodeValues; target: string; source: Binding; onChange: () => void;
+  /** What it is called on screen. */
+  label?: string;
+  /** The node cannot do without it: it changes, but is not taken away. */
+  needed?: boolean;
 }) {
   const { t } = useTranslation();
   const { text, warns } = sourceText(t, values, source);
   const isParam = values.takes.params.some((param) => param.name === target);
   const worth = "parameter" in source ? values.worth.find((item) => item.id === source.parameter && !item.code)?.value : undefined;
   return (
-    <div className={styles.bound} role="group" aria-label={t("pipeline.valueOf", { name: target })}>
+    <div className={styles.bound} role="group" aria-label={t("pipeline.valueOf", { name: label })}>
       <span>
-        <span className={styles.boundName}>{target}</span>
+        <span className={styles.boundName}>{label}</span>
         <span className={warns ? styles.warning : forms.hint}>← {text}</span>
       </span>
       <button
         type="button"
         className={buttons.icon}
-        aria-label={t("pipeline.changeValueOf", { name: target })}
-        title={t("pipeline.changeValueOf", { name: target })}
+        aria-label={t("pipeline.changeValueOf", { name: label })}
+        title={t("pipeline.changeValueOf", { name: label })}
         onClick={onChange}
       >
         <Variable size={14} aria-hidden="true" />
       </button>
-      <button
+      {!needed && <button
         type="button"
         className={buttons.icon}
         aria-label={t(isParam ? "pipeline.writeValueOf" : "pipeline.releaseName", { name: target })}
@@ -93,7 +112,7 @@ export function BoundValue({ values, target, source, onChange }: {
         })}
       >
         <Unlink size={14} aria-hidden="true" />
-      </button>
+      </button>}
     </div>
   );
 }
@@ -110,12 +129,17 @@ export function TakeValue({ name, onClick }: { name: string; onClick: () => void
 }
 
 /** The names of the expressions of a node that are given a value, and the ones that could be. */
-export function NameValues({ values }: { values: NodeValues }) {
+export function NameValues({ values, except = [] }: {
+  values: NodeValues;
+  /** Names that are shown somewhere else. */
+  except?: string[];
+}) {
   const { t } = useTranslation();
   const [asked, setAsked] = useState<Asked | null>(null);
   const { node, takes, worth, columns, onEdit } = values;
-  const bound = bindingsOf(node).filter(([target]) => !takes.params.some((param) => param.name === target));
-  const free = takes.names.filter((name) => !bound.some(([target]) => target === name));
+  const bound = bindingsOf(node).filter(([target]) =>
+    !takes.params.some((param) => param.name === target) && !except.includes(target));
+  const free = takes.names.filter((name) => !bound.some(([target]) => target === name) && !except.includes(name));
   // one called as a parameter, and not as a column, is most likely it
   const likely = free.filter((name) => worth.some((item) => item.id === name) && !columns?.includes(name));
   const byLikely = [...free.filter((name) => !columns?.includes(name)), ...free.filter((name) => columns?.includes(name))];
@@ -153,16 +177,19 @@ export function NameValues({ values }: { values: NodeValues }) {
   );
 }
 
-const SOURCES = ["parameter", "new", "node", "expression", "value"] as const;
+const SOURCES = ["measure", "parameter", "new", "node", "expression", "value"] as const;
 type Source = (typeof SOURCES)[number];
 const sourceOf = (binding: Binding | undefined): Source | null => (!binding ? null
+  : "measure" in binding ? "measure"
   : "parameter" in binding ? "parameter" : "node" in binding ? "node" : "expression" in binding ? "expression" : "value");
 
 const TYPES: ParameterType[] = ["float", "integer", "string", "bool", "date"];
 
 /** Choose where a value comes from. ``target``: which one; without it, one of ``names``. */
-export function BindingDialog({ values, target: given, names = [], onClose }: {
+export function BindingDialog({ values, target: given, names = [], label, onClose }: {
   values: NodeValues; target: string | null; names?: string[]; onClose: () => void;
+  /** What ``target`` is called on screen. */
+  label?: string;
 }) {
   const { t } = useTranslation();
   const { node, document, takes, worth, describe, attempt } = values;
@@ -174,7 +201,13 @@ export function BindingDialog({ values, target: given, names = [], onClose }: {
   const parameters = declared.filter((item) => fits(item.type, types));
   const givers = document.definition.nodes.filter((item) => item.kind === VALUE && item.id !== node.id
     && (typeof item.config.type !== "string" || fits(item.config.type as ParameterType, types)));
-  const [source, setSource] = useState<Source>(sourceOf(current) ?? (parameters.length ? "parameter" : "new"));
+  // those of a type that is taken there
+  const measures = (values.measures ?? []).map((item) => ({ ...item, types: item.types.filter((type) => fits(type, types)) }))
+    .filter((item) => item.types.length);
+  const sources = SOURCES.filter((item) => item !== "measure" || measures.length);
+  const [source, setSource] = useState<Source>(sourceOf(current) ?? (parameters.some((item) => item.id === target) ? "parameter"
+    : measures.length ? "measure" : parameters.length ? "parameter" : "new"));
+  const [measured, setMeasured] = useState<Measured>(current && "measure" in current ? current : {});
   const [parameter, setParameter] = useState(current && "parameter" in current ? current.parameter
     : parameters.find((item) => item.id === target)?.id ?? parameters[0]?.id ?? "");
   const [giver, setGiver] = useState(current && "node" in current ? current.node : givers[0]?.id ?? "");
@@ -209,7 +242,13 @@ export function BindingDialog({ values, target: given, names = [], onClose }: {
     setErrors({});
     let binding: Binding;
     let added: Parameter | null = null;
-    if (source === "new" || source === "value") {
+    if (source === "measure") {
+      const { measure, column, type } = measured;
+      if (!measure || !type || (!column && measures.find((item) => item.name === measure)?.column)) {
+        return setRefused(t("flow.chooseMeasure"));
+      }
+      binding = { measure, ...(column ? { column } : {}), type };
+    } else if (source === "new" || source === "value") {
       const read = readParameter(source === "new" ? made : constant);
       if (!read.parameter) return setErrors(read.errors);
       if (source === "new") {
@@ -233,9 +272,12 @@ export function BindingDialog({ values, target: given, names = [], onClose }: {
       binding = { expression: expression.trim() };
     }
     setSaving(true);
-    const message = await attempt((doc) => applyGraphEdit(added ? applyGraphEdit(doc, {
+    const withAdded = (doc: WorkflowDocument) => (added ? applyGraphEdit(doc, {
       type: "parameters", parameters: withParameter(doc.definition.parameters ?? [], added),
-    }) : doc, { type: "bind", node: node.id, target, source: binding }), node.id);
+    }) : doc);
+    const message = LOOKING.has(node.kind)
+      ? await values.settings((now) => ({ config: now.config, bindings: { ...now.bindings, [target]: binding } }), withAdded)
+      : await attempt((doc) => applyGraphEdit(withAdded(doc), { type: "bind", node: node.id, target, source: binding }), node.id);
     setSaving(false);
     if (message) setRefused(message);
     else onClose();
@@ -245,7 +287,7 @@ export function BindingDialog({ values, target: given, names = [], onClose }: {
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
-      title={given === null ? t("pipeline.giveNameTitle") : t("pipeline.valueOf", { name: target })}
+      title={given === null ? t("pipeline.giveNameTitle") : t("pipeline.valueOf", { name: label ?? target })}
       footer={(
         <>
           <button type="button" className={buttons.button} onClick={onClose}>{t("common.cancel")}</button>
@@ -280,9 +322,15 @@ export function BindingDialog({ values, target: given, names = [], onClose }: {
               setRefused(null);
             }}
           >
-            {SOURCES.map((item) => <option key={item} value={item}>{t(`pipeline.valueFrom_${item}`)}</option>)}
+            {sources.map((item) => <option key={item} value={item}>{t(`pipeline.valueFrom_${item}`)}</option>)}
           </select>
         </label>
+        {source === "measure" && (
+          <>
+            <MeasureFields value={measured} measures={measures} inputs={values.reaching} onChange={setMeasured} />
+            {values.node.kind !== "assert" && <p className={forms.hint}>{t("flow.measureHint")}</p>}
+          </>
+        )}
         {source === "parameter" && (parameters.length ? (
           <label className={forms.field}>
             <span className={forms.label}>{t("pipeline.parameter")}</span>

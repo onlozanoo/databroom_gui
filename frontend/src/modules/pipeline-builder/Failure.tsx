@@ -25,8 +25,10 @@ function mayRunOwnCode(node: WorkflowNode): boolean {
   return node.kind === "subpipeline" && Boolean(steps?.some((step) => step.function === OWN_CODE));
 }
 
-export function FailureSettings({ node, inputs, onChange, alternative }: {
+export function FailureSettings({ node, inputs, final, onChange, alternative }: {
   node: WorkflowNode;
+  /** It would say the same again, and nothing can go on with the table it refused. */
+  final?: boolean;
   /** How many inputs it works on. */
   inputs: number;
   onChange: (change: ErrorRule) => void;
@@ -51,7 +53,7 @@ export function FailureSettings({ node, inputs, onChange, alternative }: {
           })}
         >
           <option value="stop">{t("pipeline.fallback_stop")}</option>
-          {node.kind !== "source" && (
+          {node.kind !== "source" && !final && (
             <option value="input">{t(inputs > 1 ? "pipeline.fallback_first" : "pipeline.fallback_input")}</option>
           )}
           <option value="connection">{t("pipeline.fallback_connection")}</option>
@@ -59,14 +61,14 @@ export function FailureSettings({ node, inputs, onChange, alternative }: {
       </label>}
       {fallback === "connection" && alternative}
       {fallback !== "stop" && <p className={forms.hint}>{t("pipeline.fallbackHint")}</p>}
-      <TextField
+      {!final && <TextField
         key={`retries ${node.id}`}
         label={t("pipeline.retries")}
         value={String(rule.retries ?? 0)}
         number={{ min: 0, max: MAX_RETRIES }}
         tidy={within(MAX_RETRIES, true)}
         onCommit={(value) => onChange({ retries: Number(value) })}
-      />
+      />}
       {Boolean(rule.retries) && (
         <>
           <TextField

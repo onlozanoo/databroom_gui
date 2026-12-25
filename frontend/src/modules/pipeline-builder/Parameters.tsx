@@ -10,11 +10,15 @@ import type { Operation, OperationParam } from "../../api/types";
 import type { NodeInputs } from "../../api/workflows";
 import { asText, buildKwargs, type FieldError, type FieldValue, type MappingRow } from "../../operations/form";
 import { ParamField } from "../../operations/ParamField";
+import type { Rule } from "../../operations/rules/rules";
+import { RulesEditor } from "../../operations/rules/RulesEditor";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
 import { BindingDialog, BoundValue, TakeValue, type NodeValues } from "./Bindings";
-import { fieldChange, nodeValues, offeredColumns, quickParams, type ConfigChange, type Parameters } from "./nodeForm";
+import {
+  fieldChange, nodeValues, offeredColumns, parametersOf, quickParams, withParameters, type ConfigChange, type Parameters,
+} from "./nodeForm";
 import styles from "./PipelineBuilder.module.css";
 
 export interface NodeForm {
@@ -33,9 +37,13 @@ export interface NodeForm {
   values: NodeValues;
 }
 
-/** The operation with only the parameters whose value is written in the node. */
-const written = ({ operation, values }: NodeForm): Operation =>
-  ({ ...operation, params: operation.params.filter((param) => !values.node.bindings?.[param.name]) });
+/** The rules of ``validate`` have an editor of their own. */
+const isRules = (operation: Operation, param: OperationParam) => operation.name === "validate" && param.name === "checks";
+
+/** The operation with only the parameters whose value is written in the fields of the node. */
+const written = ({ operation, values }: NodeForm): Operation => ({
+  ...operation, params: operation.params.filter((param) => !values.node.bindings?.[param.name] && !isRules(operation, param)),
+});
 
 /** Fields that keep their value as soon as it is chosen; the others when they are left. */
 const AT_ONCE = new Set(["bool", "choice", "column", "columns"]);
@@ -144,6 +152,7 @@ export function PanelParameters({ form, title }: { form: NodeForm; title: string
       {form.operation.params.map((param) => {
         const key = `${form.node} ${param.name}`;
         const source = form.values.node.bindings?.[param.name];
+        if (isRules(form.operation, param)) return <NodeRules key={key} form={form} />;
         if (source) {
           return <BoundValue key={key} values={form.values} target={param.name} source={source} onChange={() => setTaking(param.name)} />;
         }
@@ -172,6 +181,23 @@ export function PanelParameters({ form, title }: { form: NodeForm; title: string
       {taking && <BindingDialog values={form.values} target={taking} onClose={() => setTaking(null)} />}
       {open && <ParametersDialog form={form} title={title} onClose={() => setOpen(false)} />}
     </div>
+  );
+}
+
+const rulesIn = (parameters: Parameters): Rule[] => (Array.isArray(parameters.checks) ? parameters.checks as Rule[] : []);
+
+/** The rules of a ``validate``. */
+function NodeRules({ form }: { form: NodeForm }) {
+  return (
+    <RulesEditor
+      rules={rulesIn(form.parameters)}
+      use="validate"
+      columns={form.inputs.find((input) => input.port === "input")?.columns ?? []}
+      onSave={(change) => form.values.settings((now) => {
+        const parameters = parametersOf(now);
+        return { config: withParameters(now, { ...parameters, checks: change(rulesIn(parameters)) }) };
+      })}
+    />
   );
 }
 

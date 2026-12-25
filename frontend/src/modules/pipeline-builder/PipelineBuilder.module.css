@@ -168,7 +168,7 @@
 }
 
 .panel select,
-.panel input:not([type="checkbox"]) {
+.panel input:not([type="checkbox"], [type="radio"]) {
   width: 100%;
 }
 

@@ -363,6 +363,11 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   valor que se pide al ejecutar y luego sale de este equipo, exportar y los de Ajustes. En Vitest,
   `WorkflowParameters.test.tsx`, `ComputerParameters.test.tsx` y `parameters/values.test.ts`; en Python,
   `test_workflow_parameters.py`.
+- **Decisiones** (`decisions.spec.ts`): un Switch que elige por valor y por condiciones, el cambio de modo y lo que
+  perdería, el orden de los casos con teclado y ratón, la rama que no se ejecuta (en el canvas, en los resultados, en una
+  vista previa y al guardar), el Select con sus columnas, y un Assert con reglas hechas con el formulario y como JSON, que
+  detiene, enseña las filas que no cumplen o solo avisa. En Vitest, `Deciding.test.tsx`, `Checking.test.tsx`,
+  `decisionLogic.test.ts` y `operations/rules/rules.test.ts`; en Python, `test_workflow_branches.py`.
 - **Snapshots** (`snapshots.spec.ts`): congelar un paso, que dé lo mismo aunque cambie lo anterior y diga que está
   desactualizado, tomarlo de nuevo, descongelarlo y deshacer, reabrir el proyecto con él, una fuente que se queda en un
   paso de su dataset y un snapshot de Data Cleaning como fuente. En Vitest, `Snapshots.test.tsx`; en Python,

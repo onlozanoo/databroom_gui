@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { DatasetEntry, Operation } from "../../api/types";
 import type {
-  NodeEngine, NodeInputs, WorkflowCatalog, WorkflowDocument, WorkflowGraph, WorkflowNode,
+  NodeEngine, NodeInputs, WorkflowCatalog, WorkflowDocument, WorkflowEdge, WorkflowGraph, WorkflowNode,
 } from "../../api/workflows";
 import { ReviewButton } from "../../code/ReviewDialog";
 import { rem } from "../../theme/scale";
@@ -13,7 +13,11 @@ import { Breakable } from "./Breakable";
 import type { CanvasConnection, Selection } from "./Canvas";
 import { NodeComponentField, type Follow } from "./Components";
 import { NodeEngineField } from "./Engines";
+import { AssertSettings } from "./AssertSettings";
 import { NameValues, type NodeValues } from "./Bindings";
+import { BranchSettings } from "./Branches";
+import { IfSettings, SwitchSettings } from "./DecisionSettings";
+import { ASSERT, CHOOSING, IF, LOOKING, PASSING, SELECT, SWITCH } from "./decisions";
 import { FailureSettings } from "./Failure";
 import { NodeCacheField } from "./Resources";
 import { InspectorResizer } from "./InspectorResizer";
@@ -21,7 +25,7 @@ import { useInspector } from "./inspectorSize";
 import { annotationsOf, commentOf, FALLBACK, groupsOf, notesOf, portsOf, siblings, VALUE, valueLinks, type GraphEdit } from "./graphAdapter";
 import { Comment, GroupChoice, GroupSettings, NoteSettings } from "./ItemPanel";
 import { parametersOf } from "./nodeForm";
-import { issueText, kindText, portText, type NodeText } from "./nodeText";
+import { issueText, kindText, outputText, portText, type NodeText } from "./nodeText";
 import { PanelParameters, type NodeForm } from "./Parameters";
 import { NodeDatasets } from "./Published";
 import styles from "./PipelineBuilder.module.css";
@@ -80,6 +84,12 @@ export function NodePanel(props: NodePanelProps) {
     const node = nodes.find((item) => item.id === id);
     return node ? describe(node).title : id;
   };
+  /** What a connection comes from: with the name of the output, when there are several. */
+  const giverOf = (from: WorkflowEdge["from"]) => {
+    const node = nodes.find((item) => item.id === from.node);
+    return node && portsOf(document, node, props.graph, props.catalog).outputs.length > 1
+      ? t("flow.outputOf", { name: titleOf(node.id), port: outputText(t, node, from.port) }) : titleOf(from.node);
+  };
   const itemName = (id: string) => {
     const note = annotationsOf(document).find((item) => item.id === id);
     if (!note) return titleOf(id);
@@ -95,7 +105,7 @@ export function NodePanel(props: NodePanelProps) {
         ? groups[0].label || t("pipeline.group")
         : notes.length
           ? itemName(notes[0].id)
-          : t("pipeline.connectionOf", { from: titleOf(links[0].from.node), to: titleOf(links[0].to.node) });
+          : t("pipeline.connectionOf", { from: giverOf(links[0].from), to: titleOf(links[0].to.node) });
   const inside = new Set([...selection.nodes, ...groups.flatMap((group) => group.nodes ?? [])]);
   const steps = nodes.filter((node) => inside.has(node.id) && node.kind !== "source" && node.kind !== "output");
   const button = (label: string, Icon: typeof Copy, onClick: () => void) => (
@@ -127,7 +137,7 @@ export function NodePanel(props: NodePanelProps) {
           <h2 className={styles.panelTitle}><Breakable text={heading} /></h2>
           {toggle}
         </div>
-        {total === 1 && chosen.length === 1 && <Node {...props} node={chosen[0]} titleOf={titleOf} />}
+        {total === 1 && chosen.length === 1 && <Node {...props} node={chosen[0]} titleOf={titleOf} giverOf={giverOf} />}
         {total === 1 && notes.length === 1 && <NoteSettings document={document} note={notes[0]} onEdit={onEdit} />}
         {total === 1 && groups.length === 1 && (
           <GroupSettings document={document} group={groups[0]} onEdit={onEdit} describe={itemName} />
@@ -149,9 +159,9 @@ export function NodePanel(props: NodePanelProps) {
 }
 
 function Node({
-  node, titleOf, form, values, engines, reaching, document, graph, catalog, operations, datasets, workflow, freezing, onFollow, describe, onEdit,
+  node, titleOf, giverOf, form, values, engines, reaching, document, graph, catalog, operations, datasets, workflow, freezing, onFollow, describe, onEdit,
   onConnect,
-}: NodePanelProps & { node: WorkflowNode; titleOf: (id: string) => string }) {
+}: NodePanelProps & { node: WorkflowNode; titleOf: (id: string) => string; giverOf: (from: WorkflowEdge["from"]) => string }) {
   const { t } = useTranslation();
   const text = describe(node);
   const ports = portsOf(document, node, graph, catalog);
@@ -169,7 +179,7 @@ function Node({
     else if (replaces) onEdit({ type: "remove", nodes: [], edges: [replaces] });
   };
   const options = givers.map((item) => (
-    <option key={`${item.node} ${item.port}`} value={`${item.node} ${item.port}`}>{titleOf(item.node)}</option>
+    <option key={`${item.node} ${item.port}`} value={`${item.node} ${item.port}`}>{giverOf(item)}</option>
   ));
 
   const single = (port: string, label: string) => {
@@ -253,7 +263,7 @@ function Node({
             <span className={forms.label}>{label}</span>
             <ol className={styles.inputs}>
               {connected.map((edge, index) => {
-                const name = titleOf(edge.from.node);
+                const name = giverOf(edge.from);
                 const move = (by: 1 | -1, labelKey: string, Icon: typeof ArrowUp) => (
                   <button
                     type="button"
@@ -303,7 +313,15 @@ function Node({
         />
       )}
       {form && <PanelParameters form={form} title={text.title} />}
-      {values && <NameValues key={`names ${node.id}`} values={values} />}
+      {values && node.kind === IF && <IfSettings values={values} />}
+      {values && node.kind === SWITCH && <SwitchSettings values={values} notices={graph.notices} />}
+      {values && (node.kind === SELECT || (node.kind === "combine" && node.config.operation === "concat")) && (
+        <BranchSettings key={`branches ${node.id}`} values={values} />
+      )}
+      {values && node.kind === ASSERT && (
+        <AssertSettings values={values} types={catalog.nodes.find((item) => item.kind === ASSERT)?.checks} />
+      )}
+      {values && !LOOKING.has(node.kind) && <NameValues key={`names ${node.id}`} values={values} />}
       {!form && Object.keys(parameters).length > 0 && (
         <div className={forms.field}>
           <span className={forms.label}>{t("pipeline.parameters")}</span>
@@ -318,14 +336,14 @@ function Node({
         </div>
       )}
       <NodeDatasets workflow={workflow} node={node.id} reads={dataset} datasets={datasets} />
-      {node.kind !== "output" && (
+      {node.kind !== "output" && !LOOKING.has(node.kind) && (
         <NodeSnapshotField
           node={node}
           freezing={freezing}
           onRelease={() => onEdit({ type: "snapshot", node: node.id, snapshot: undefined })}
         />
       )}
-      {node.kind !== "output" && (
+      {node.kind !== "output" && !PASSING.has(node.kind) && (
         <NodeEngineField
           node={node}
           set={engines[node.id]}
@@ -334,15 +352,16 @@ function Node({
           onChange={(config) => onEdit({ type: "config", node: node.id, config })}
         />
       )}
-      {node.kind !== "output" && (
+      {node.kind !== "output" && !CHOOSING.has(node.kind) && (
         <FailureSettings
           node={node}
+          final={node.kind === ASSERT}
           inputs={ports.inputs.filter((port) => port.name !== FALLBACK).length}
           onChange={(change) => onEdit({ type: "onError", node: node.id, change })}
           alternative={single(FALLBACK, t("pipeline.fallbackFrom"))}
         />
       )}
-      {node.kind !== "output" && (
+      {node.kind !== "output" && !CHOOSING.has(node.kind) && (
         <NodeCacheField
           node={node}
           document={document}

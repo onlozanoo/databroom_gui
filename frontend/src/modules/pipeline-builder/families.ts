@@ -1,7 +1,7 @@
 /** What can be put on the canvas, in the families of the menus over it and of its context menu. */
 import type { TFunction } from "i18next";
 import {
-  CircleCheckBig, Database, ListOrdered, LogOut, Merge, SlidersHorizontal, StickyNote, UserRound, Variable, type LucideIcon,
+  CircleCheckBig, Database, GitBranch, ListOrdered, LogOut, Merge, SlidersHorizontal, StickyNote, UserRound, Variable, type LucideIcon,
 } from "lucide-react";
 
 import type { Operation, OwnOperation, OwnOperations, ProjectManifest } from "../../api/types";
@@ -13,8 +13,8 @@ import { measuresOf } from "./ValueSettings";
 export interface PaletteItem {
   /** ``note``, ``markdown`` and ``group`` document the workflow: they compute nothing. ``snapshot``: a source with the
    *  data of one of the project's. */
-  kind: "source" | "snapshot" | "operation" | "combine" | "validation" | "custom" | "subpipeline" | "value" | "output" | "note" | "markdown" | "group";
-  /** The dataset of a source, the id of a snapshot, the operation of a step, the measure of a value, ``<scope>:<type>:<name>`` of one of the user's, or what a
+  kind: "source" | "snapshot" | "operation" | "combine" | "validation" | "custom" | "subpipeline" | "value" | "if" | "switch" | "select" | "assert" | "output" | "note" | "markdown" | "group";
+  /** The mode of a switch, the dataset of a source, the id of a snapshot, the operation of a step, the measure of a value, ``<scope>:<type>:<name>`` of one of the user's, or what a
    *  subpipeline is made from: ``pipeline:<id>`` or ``dataset:<id>``. */
   name: string;
 }
@@ -25,7 +25,7 @@ export interface Entry extends PaletteItem {
 }
 
 export interface Family {
-  id: "source" | "operation" | "combine" | "validation" | "custom" | "subpipeline" | "value" | "output" | "document";
+  id: "source" | "operation" | "combine" | "validation" | "custom" | "subpipeline" | "value" | "decision" | "output" | "document";
   title: string;
   help: string;
   icon: LucideIcon;
@@ -102,6 +102,15 @@ export function nodeFamilies(t: TFunction, { catalog, operations, manifest, own 
       entries: measuresOf(catalog).map(({ name }) => ({
         kind: "value", name, label: t(`pipeline.measure_${name}`), hint: t(`pipeline.measureHelp_${name}`),
       })),
+    },
+    {
+      id: "decision", title: t("flow.group"), help: t("flow.help"), icon: GitBranch,
+      entries: (["if", "switch value", "switch conditions", "select", "assert"] as const).flatMap((item): Entry[] => {
+        const [kind, name = ""] = item.split(" ") as ["if" | "switch" | "select" | "assert", string?];
+        const words = name ? `${kind}_${name}` : kind;
+        return catalog.nodes.some((node) => node.kind === kind)
+          ? [{ kind, name, label: t(`flow.add_${words}`), hint: t(`flow.addHint_${words}`) }] : [];
+      }),
     },
     {
       id: "output", title: t("pipeline.groupOutput"), help: t("pipeline.helpOutput"), icon: LogOut,
