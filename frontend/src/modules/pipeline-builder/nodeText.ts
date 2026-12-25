@@ -8,6 +8,9 @@ import { errorText } from "../../i18n/errors";
 import { valueText } from "../../parameters/values";
 import { ASSERT, caseOf, casesOf, IF, OTHER, rulesOf, SELECT, SWITCH, switchMode } from "./decisions";
 import { isFrozen } from "./graphAdapter";
+import {
+  bodyOf, COLLECTION, collectedAs, FOR_EACH, givenBy, LOOP_INPUT, OUT, overOf, SHOW, shownRows, SUMMARY, tableOf,
+} from "./loops";
 
 export interface NodeText {
   title: string;
@@ -16,13 +19,14 @@ export interface NodeText {
   warning?: string;
 }
 
-const KINDS = ["source", "operation", "combine", "validation", "custom", "subpipeline", "value", "output", IF, SWITCH, SELECT, ASSERT];
+const KINDS = ["source", "operation", "combine", "validation", "custom", "subpipeline", "value", "output", IF, SWITCH, SELECT, ASSERT,
+  FOR_EACH, LOOP_INPUT, COLLECTION, SHOW];
 const PORTS = ["input", "inputs", "left", "right", "result", "dataset", "fallback", "value", "true", "false", OTHER, "data", "report"];
 
 export const kindText = (t: TFunction, kind: string) => (KINDS.includes(kind) ? t(`pipeline.kind_${kind}`) : kind);
 
 export const portText = (t: TFunction, port: string) =>
-  PORTS.includes(port) ? t(`pipeline.port_${port}`) : port.replace(/^ref:/, "");
+  PORTS.includes(port) ? t(`pipeline.port_${port}`) : port === SUMMARY ? t("loops.summary") : port.replace(/^(ref|table):/, "");
 
 /** What a case is called: its name, or what it looks for. */
 export function caseText(t: TFunction, node: WorkflowNode, id: string): string {
@@ -34,8 +38,12 @@ export function caseText(t: TFunction, node: WorkflowNode, id: string): string {
   return said || t("flow.caseNumber", { number: cases.indexOf(item) + 1 });
 }
 
-/** The name of an output of a node: that of its case, when it has cases. */
+/** The name of an output of a node: that of its case, when it has cases, or of what gives it inside a loop. */
 export const outputText = (t: TFunction, node: WorkflowNode | undefined, port: string): string => {
+  if (port.startsWith(OUT)) {
+    const inner = node && givenBy(node, port);
+    return inner ? String(inner.config.name || t("pipeline.noName")) : t("loops.outputGone");
+  }
   if (!port.startsWith("case:")) return portText(t, port);
   const item = node && caseOf(node, port);
   return node && item ? caseText(t, node, item.id) : t("flow.caseGone");
@@ -61,6 +69,38 @@ function decisionText(t: TFunction, node: WorkflowNode): string {
   return t("rules.count", { count: rulesOf(node).length });
 }
 
+/** What a loop goes over, in one line. */
+export function overText(t: TFunction, node: WorkflowNode): string {
+  const over = overOf(node);
+  if (over.kind === "values") return t("loops.eachValue", { count: over.values.length });
+  if (over.kind === "tables") return t("loops.eachTable");
+  return over.column ? t("loops.eachGroup", { column: over.column }) : t("loops.noColumn");
+}
+
+/** A loop, and the nodes that say what goes in and out of it, or that show something. */
+function loopNodeText(t: TFunction, node: WorkflowNode): NodeText {
+  const label = typeof node.label === "string" ? node.label.trim() : "";
+  if (node.kind === FOR_EACH) return { title: label || kindText(t, node.kind), subtitle: overText(t, node) };
+  if (node.kind === LOOP_INPUT) {
+    const table = tableOf(node);
+    return table === null ? { title: label || t("loops.roundData"), subtitle: kindText(t, node.kind) }
+      : { title: label || table, subtitle: t("loops.sameInAll") };
+  }
+  if (node.kind === COLLECTION) {
+    return { title: String(node.config.name || t("pipeline.noName")), subtitle: t(`loops.gathered_${collectedAs(node)}`) };
+  }
+  const said = String(node.config.text ?? "").trim().split("\n")[0];
+  return {
+    title: label || kindText(t, node.kind),
+    subtitle: said || (shownRows(node) ? t("loops.showsRows", { count: shownRows(node) }) : t("loops.showsNothing")),
+  };
+}
+
+/** The kinds that ``loopNodeText`` is about. */
+const OF_LOOPS: ReadonlySet<string> = new Set([FOR_EACH, LOOP_INPUT, COLLECTION, SHOW]);
+/** How many nodes a loop has inside. */
+export const insideText = (t: TFunction, node: WorkflowNode): string => t("loops.nodesInside", { count: bodyOf(node).nodes.length });
+
 export function nodeText(
   t: TFunction, node: WorkflowNode, operations: Operation[], datasets: Pick<DatasetEntry, "name" | "steps">[],
   /** The nodes with code this computer has not confirmed. */
@@ -75,6 +115,7 @@ export function nodeText(
     // one that gives its snapshot needs neither
     return { title: name || t("pipeline.noDataset"), subtitle: kindText(t, node.kind), warning: isFrozen(node) ? undefined : warning };
   }
+  if (OF_LOOPS.has(node.kind)) return loopNodeText(t, node);
   if (node.kind === "output") return { title: String(node.config.name || t("pipeline.noName")), subtitle: kindText(t, node.kind) };
   if (node.kind === "value") {
     const { measure, column } = node.config as { measure?: string; column?: string };

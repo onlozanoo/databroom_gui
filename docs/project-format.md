@@ -190,6 +190,9 @@ A node made from a pipeline or an operation of the project names it by its `id` 
 *Components* in Core's `docs/workflows.md`). A node that is always at the latest version has no steps or code in the
 file: they are those of the pipeline or the operation. GUI 1.0.1 keeps these files without using them.
 
+The inside of a loop (`for_each`) is in its node (`config.body`); how it is drawn, as `presentation` of a workflow, is in
+`presentation.inside`, by the id of the loop.
+
 `workflows/snapshots/` keeps the data of the workflows: the tables of the nodes that are frozen (`snapshot` in the node,
 see *Snapshots* in Core's `docs/workflows.md`) and the datasets that subpipelines carry. Each file is named by its
 SHA-256 and is never changed: another snapshot is another file. When the project is closed, those that no saved workflow

@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 
 import { getJson, runTask, sendJson } from "./client";
 import { useProjectMutation, workflowsKey } from "./projects";
-import type { Binding, Parameter, ParameterType, ParameterValue } from "./parameters";
+import type { Binding, Parameter, ParameterType, ParameterValue, Scalar } from "./parameters";
 import type { UntrustedFunction } from "./review";
 import type { Engine, EngineChoice, OwnOperation, ProjectState } from "./types";
 
@@ -20,6 +20,8 @@ export interface WorkflowDocument {
     groups?: CanvasGroup[];
     annotations?: CanvasAnnotation[];
     viewport?: { x: number; y: number; zoom: number };
+    /** How the inside of each loop is drawn. */
+    inside?: Record<string, WorkflowDocument["presentation"]>;
     [key: string]: unknown;
   };
   [key: string]: unknown;
@@ -70,7 +72,8 @@ export interface WorkflowNode {
 
 /** What a node can take from somewhere else: parameters, with the types they take, and the names its expressions use. */
 export interface NodeBindings {
-  params: { name: string; types: ParameterType[] }[];
+  /** The types can be those of a collection: ``list<string>``, ``dict<string,float>``. */
+  params: { name: string; types: string[] }[];
   names: string[];
 }
 
@@ -151,15 +154,23 @@ export interface GraphIssue {
   message: string;
   node_id: string | null;
   edge_id: string | null;
+  /** The node or the connection inside the loop ``node_id`` that it is about. */
+  inside?: string | null;
+  inside_edge?: string | null;
   details?: Record<string, unknown>;
 }
+
+/** What is known of the inside of a loop, with its own ids. */
+export type InnerGraph = Pick<WorkflowGraph, "issues" | "ports" | "untrusted" | "components" | "bindings" | "notices"> & {
+  engines?: Record<string, NodeEngine>;
+};
 
 export interface WorkflowGraph {
   issues: GraphIssue[];
   /** Of each node whose configuration says them. */
   ports: Record<string, NodePorts>;
   /** The users' code the nodes carry that this computer has not confirmed: it does not run. */
-  untrusted: (UntrustedFunction & { node_id: string })[];
+  untrusted: (UntrustedFunction & { node_id: string; inside?: string })[];
   /** Of each node made from something of the project. */
   components?: Record<string, ComponentState>;
   /** Of each node that can take values from somewhere else. */
@@ -168,6 +179,8 @@ export interface WorkflowGraph {
   parameters?: ParameterValue[];
   /** What does not stop it, but may not be what was meant. */
   notices?: GraphIssue[];
+  /** Of each loop. */
+  inside?: Record<string, InnerGraph>;
 }
 
 export interface Workflow {
@@ -184,7 +197,7 @@ export interface Workflow {
 /** ``level``: where it is set; ``general``: nowhere in the project, so the one in the app's settings applies. */
 export interface NodeEngine {
   engine: EngineChoice;
-  level: "node" | "dataset" | "workflow" | "project" | "general";
+  level: "node" | "loop" | "dataset" | "workflow" | "project" | "general";
 }
 
 /** The changes that can be undone and redone while the project is open. */
@@ -224,6 +237,13 @@ export interface WorkflowCatalog {
     modes?: string[];
     /** The rules of an ``assert``. */
     checks?: RuleType[];
+    /** Where it can be: in the workflow, inside a loop or in both. */
+    places?: ("workflow" | "loop")[];
+    /** Of a loop: how many rounds it can go up to, and when nothing is said. */
+    default_rounds?: number;
+    max_rounds?: number;
+    /** Of what shows something: the most rows of a table. */
+    max_rows?: number;
   }[];
 }
 
@@ -259,15 +279,27 @@ export interface NodeInputs {
   problem: { code: string; message: string; node_id: string | null } | null;
 }
 
+/** Of a node inside ``loop``, in the round of each loop that ``rounds`` says. */
+export interface Inside {
+  loop: string | null;
+  rounds: Record<string, Scalar>;
+}
+
 /** Asked again when the workflow (``revision``) or the general ``engine`` changes; ``node`` null: nothing to ask. */
-export function useNodeInputs(project: string, id: string, node: string | null, revision: string, engine: EngineChoice) {
+export function useNodeInputs(
+  project: string, id: string, node: string | null, revision: string, engine: EngineChoice, { loop, rounds }: Inside,
+) {
+  const about = new URLSearchParams({ engine });
+  if (loop !== null) about.set("loop", loop);
+  if (Object.keys(rounds).length) about.set("rounds", JSON.stringify(rounds));
   return useQuery({
-    queryKey: [...workflowKey(project, id), "inputs", node, engine, revision],
-    queryFn: () => getJson<NodeInputs>(`/workflows/${encodeURIComponent(id)}/nodes/${encodeURIComponent(node!)}/inputs?engine=${engine}`),
+    queryKey: [...workflowKey(project, id), "inputs", loop, node, rounds, engine, revision],
+    queryFn: () => getJson<NodeInputs>(`/workflows/${encodeURIComponent(id)}/nodes/${encodeURIComponent(node!)}/inputs?${about}`),
     enabled: node !== null,
     retry: false,
     // while it is asked again, what was known of the same node
-    placeholderData: (previous: NodeInputs | undefined, query) => (query?.queryKey.at(-3) === node ? previous : undefined),
+    placeholderData: (previous: NodeInputs | undefined, query) =>
+      (query?.queryKey.at(-4) === node && query.queryKey.at(-5) === loop ? previous : undefined),
   });
 }
 
@@ -304,9 +336,10 @@ export const sourceOfSnapshot = (snapshot: string) =>
 export const checkWorkflow = (document: WorkflowDocument) =>
   sendJson<WorkflowGraph>("POST", "/workflows/check", { document });
 
-/** A document with the chain of ``nodes`` as one subpipeline (``node_id``). Nothing is saved. */
-export const collapseNodes = (document: WorkflowDocument, nodes: string[], label?: string) =>
-  sendJson<{ document: WorkflowDocument; node_id: string }>("POST", "/workflows/collapse", { document, nodes, label });
+/** A document with the chain of ``nodes``, which can be inside a ``loop``, as one subpipeline (``node_id``). Nothing is
+ *  saved. */
+export const collapseNodes = (document: WorkflowDocument, nodes: string[], label: string | undefined, loop: string | null) =>
+  sendJson<{ document: WorkflowDocument; node_id: string }>("POST", "/workflows/collapse", { document, nodes, label, loop });
 
 /** What a subpipeline made from a saved pipeline, or from a copy of the steps of a dataset, is configured with. */
 export interface SubpipelineSource {
@@ -375,9 +408,11 @@ export interface ComponentChange {
   saved_at: string | null;
 }
 
-/** ``digest``: the version; without it, the latest one or, for a copy, the one the node has. Nothing is changed. */
-export const changeComponent = (document: WorkflowDocument, node: string, mode: FollowMode, digest?: string) =>
-  sendJson<ComponentChange>("POST", "/workflows/component", { document, node, mode, digest: digest ?? null });
+/** ``digest``: the version; without it, the latest one or, for a copy, the one the node has. ``loop``: the one the node is
+ *  inside. Nothing is changed. */
+export const changeComponent = (
+  document: WorkflowDocument, node: string, mode: FollowMode, digest: string | undefined, loop: string | null,
+) => sendJson<ComponentChange>("POST", "/workflows/component", { document, node, mode, digest: digest ?? null, loop });
 
 /** The versions there are of what a node was made from, the latest first. */
 export function useComponentVersions(id: string) {

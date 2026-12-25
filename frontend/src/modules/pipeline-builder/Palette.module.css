@@ -126,6 +126,19 @@
   background: var(--surface-alt);
 }
 
+/* It is seen, and says why it cannot be used there when it is asked for */
+.item[aria-disabled="true"] {
+  border-style: dashed;
+  background: transparent;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.item svg {
+  margin-right: var(--space-1);
+  vertical-align: -1px;
+}
+
 /* Without the arrows, the ten menus and the search fit in one row on a window of 1280 px, also in Spanish */
 @container (max-width: 90rem) {
   .arrow {

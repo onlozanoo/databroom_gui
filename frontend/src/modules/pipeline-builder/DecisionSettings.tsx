@@ -25,10 +25,12 @@ import { caseText, outputText, type NodeText } from "./nodeText";
 import panel from "./PipelineBuilder.module.css";
 
 /** A text that is checked before it is kept: a refused one stays on screen, with what is wrong with it. */
-export function CheckedText({ label, value, hint, code = true, rows = 2, onSave, onRefused }: {
+export function CheckedText({ label, value, hint, against, code = true, rows = 2, onSave, onRefused }: {
   label: string;
   value: string;
   hint?: string;
+  /** What it is checked with, such as a type: a refused text is tried again when this changes. */
+  against?: string;
   /** It is an expression, and not words. */
   code?: boolean;
   rows?: number;
@@ -64,6 +66,12 @@ export function CheckedText({ label, value, hint, code = true, rows = 2, onSave,
   // the field can go without losing the focus first: another thing gets selected
   const leave = useRef(commit);
   leave.current = commit;
+  useEffect(() => {
+    if (!refused) return;
+    tried.current = null;
+    leave.current();
+    // only when it changes: ``refused`` is what there was then
+  }, [against]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -248,6 +256,7 @@ function ValueCase(props: CaseProps & { type: ParameterType | null }) {
             label={t("flow.caseValues", { number: index + 1 })}
             value={written.join("\n")}
             hint={t("flow.caseValuesHint")}
+            against={type ?? ""}
             code={false}
             onSave={async (text) => {
               const read = readValues(text, type);

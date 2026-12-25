@@ -2,6 +2,7 @@
 import type { Parameter, ParameterLevel, ParameterValue, Scalar, UsedParameter } from "../api/parameters";
 import type { GraphIssue, NodeBindings, WorkflowDocument, WorkflowNode } from "../api/workflows";
 import { decisionIssues, takesOfDecision } from "./fakeDecisions";
+import { loopIssues, namesShown } from "./fakeLoops";
 
 /** What each operation can take from somewhere else, as Core says it. */
 const TAKES: Record<string, NodeBindings["params"]> = {
@@ -27,6 +28,8 @@ const names = (text: string) => [...new Set(text.replace(/"[^"]*"|'[^']*'/g, "")
 export function takesOf(node: WorkflowNode): NodeBindings | null {
   const decides = takesOfDecision(node, names);
   if (decides) return decides;
+  if (node.kind === "show") return { params: [], names: namesShown(node) };
+  if (node.kind === "collection") return { params: [{ name: "value", types: ["float", "integer", "string", "bool", "date"] }], names: [] };
   if (!["operation", "combine", "validation", "custom"].includes(node.kind)) return null;
   const where = (node.config.kwargs as { where?: unknown } | undefined)?.where;
   const found = {
@@ -59,6 +62,7 @@ export function valueIssues(document: WorkflowDocument): GraphIssue[] {
   const declared = document.definition.parameters ?? [];
   return document.definition.nodes.flatMap((node) => [
     ...decisionIssues(node, names),
+    ...loopIssues(node),
     ...used(node, declared.map((item) => ({ id: item.id }) as ParameterValue)).filter(({ found }) => !found).map(({ id }) => ({
       code: "workflow_unknown_parameter", message: `Node '${node.id}': there is no parameter '${id}'`, node_id: node.id, edge_id: null,
     })),

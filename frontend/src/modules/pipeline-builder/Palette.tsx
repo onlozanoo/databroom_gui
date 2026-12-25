@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { Ban, ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -108,11 +108,13 @@ export function Palette({ families, onAdd }: PaletteProps) {
   const items = (entries: Entry[]) => (
     <ul className={styles.items}>
       {entries.map((entry) => (
-        <li key={entry.name || entry.kind}>
+        <li key={`${entry.kind} ${entry.name}`}>
           <button
             type="button"
             className={styles.item}
-            title={entry.hint}
+            title={entry.blocked ?? entry.hint}
+            // it still can be pressed: then it says why not
+            aria-disabled={entry.blocked ? true : undefined}
             draggable
             onDragStart={drag(entry)}
             onDragEnd={close}
@@ -121,6 +123,7 @@ export function Palette({ families, onAdd }: PaletteProps) {
               onAdd({ kind: entry.kind, name: entry.name });
             }}
           >
+            {entry.blocked && <Ban size={12} aria-hidden="true" />}
             <Breakable text={entry.label} />
           </button>
         </li>

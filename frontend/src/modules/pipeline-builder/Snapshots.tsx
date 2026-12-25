@@ -18,6 +18,8 @@ export interface Freezing {
   state: SnapshotState | undefined;
   /** Neither it nor what it depends on has a problem. */
   can: boolean;
+  /** Why it is not one that can be frozen, whatever is done before. */
+  never?: string;
   /** It is being taken now. */
   busy: boolean;
   onTake: () => void;
@@ -31,7 +33,8 @@ export function NodeSnapshotField({ node, freezing, onRelease }: {
   const { t, i18n } = useTranslation();
   const number = new Intl.NumberFormat(i18n.language);
   const { snapshot } = node;
-  const { state, can, busy, onTake } = freezing;
+  const { state, never, busy, onTake } = freezing;
+  const can = freezing.can && !never;
   const mark = snapshotMark(state);
   return (
     <div className={styles.explained} role="group" aria-label={t("pipeline.snapshot")}>
@@ -51,7 +54,7 @@ export function NodeSnapshotField({ node, freezing, onRelease }: {
             <p className={forms.hint}>{t(state.outdated === null ? "pipeline.snapshotUnknown" : "pipeline.snapshotCurrent")}</p>
           )}
         </>
-      ) : <p className={forms.hint}>{t(can ? "pipeline.freezeHelp" : "pipeline.freezeNeeds")}</p>}
+      ) : <p className={forms.hint}>{never ?? t(can ? "pipeline.freezeHelp" : "pipeline.freezeNeeds")}</p>}
       <div className={styles.snapshotActions}>
         <button type="button" className={buttons.button} disabled={busy || (!snapshot && !can)} onClick={onTake}>
           {snapshot ? <RefreshCw size={14} aria-hidden="true" /> : <Camera size={14} aria-hidden="true" />}

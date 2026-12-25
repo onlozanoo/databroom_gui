@@ -15,7 +15,7 @@ import { RulesEditor } from "../../operations/rules/RulesEditor";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
-import { BindingDialog, BoundValue, TakeValue, type NodeValues } from "./Bindings";
+import { BindingDialog, BoundValue, canTake, TakeValue, type NodeValues } from "./Bindings";
 import {
   fieldChange, nodeValues, offeredColumns, parametersOf, quickParams, withParameters, type ConfigChange, type Parameters,
 } from "./nodeForm";
@@ -144,7 +144,6 @@ export function PanelParameters({ form, title }: { form: NodeForm; title: string
   /** The parameter whose value is being taken from somewhere else. */
   const [taking, setTaking] = useState<string | null>(null);
   const values = nodeValues(form.operation, form.parameters);
-  const takes = new Set(form.values.takes.params.map((param) => param.name));
   if (!form.operation.params.length) return null;
   return (
     <div className={styles.fields}>
@@ -158,19 +157,20 @@ export function PanelParameters({ form, title }: { form: NodeForm; title: string
         }
         if (param.kind === "mapping" || param.kind === "list") {
           return (
-            <div key={key} className={forms.field}>
+            <div key={key} className={`${forms.field} ${styles.linkable}`}>
               <span className={forms.label}>{param.name}</span>
               <span className={styles.summary}>{summary(values[param.name]) || t("pipeline.notSet")}</span>
               <button type="button" className={buttons.button} onClick={() => setOpen(true)}>
                 {t("pipeline.editParameter", { name: param.name })}
               </button>
+              {canTake(form.values, param.name) && <TakeValue name={param.name} onClick={() => setTaking(param.name)} />}
             </div>
           );
         }
         return (
           <div key={key} className={styles.linkable}>
             <Field form={form} param={param} />
-            {takes.has(param.name) && <TakeValue name={param.name} onClick={() => setTaking(param.name)} />}
+            {canTake(form.values, param.name) && <TakeValue name={param.name} onClick={() => setTaking(param.name)} />}
           </div>
         );
       })}

@@ -6,6 +6,7 @@ import type { Binding, Parameter, ParameterType, Scalar } from "../../api/parame
 import type { NodeBindings, NodeInputs, PortSpec, WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import type { Rule } from "../../operations/rules/rules";
 import { typeOf } from "../../parameters/values";
+import { COLLECTION, FOR_EACH, LOOP_INPUT, overOf, SHOW, shownRows, variableType } from "./loops";
 
 export const IF = "if";
 export const SWITCH = "switch";
@@ -13,11 +14,16 @@ export const SELECT = "select";
 export const ASSERT = "assert";
 
 /** They look at the table that reaches them each time: they can take measures of it, and are never frozen. */
-export const LOOKING: ReadonlySet<string> = new Set([IF, SWITCH, ASSERT]);
+export const LOOKING: ReadonlySet<string> = new Set([IF, SWITCH, ASSERT, SHOW]);
 /** They give the table they get, in the engine it is in. */
 export const PASSING: ReadonlySet<string> = new Set([IF, SWITCH, SELECT, ASSERT]);
 /** No table can take the place of what they choose. */
 export const CHOOSING: ReadonlySet<string> = new Set([IF, SWITCH, SELECT]);
+/** They compute nothing: no engine, no result to keep and nothing to do when they fail. */
+export const PLAIN: ReadonlySet<string> = new Set(["output", SHOW, COLLECTION, LOOP_INPUT]);
+
+/** The value that a collection takes in each round. */
+export const COLLECTED = "value";
 
 /** What a ``switch`` by value looks at, its output when nothing matches, and those of its cases. */
 export const DATUM = "value";
@@ -52,8 +58,8 @@ export interface Settings {
 }
 
 /** What a change makes of a node, as it is when its turn comes: others may be on their way. Without ``bindings``, the
- *  ones it has. */
-export type Reconfigure = (node: WorkflowNode) => Pick<Settings, "config"> & Partial<Settings>;
+ *  ones it has. A text says why it cannot be made, and null that there is nothing to change. */
+export type Reconfigure = (node: WorkflowNode) => (Pick<Settings, "config"> & Partial<Settings>) | string | null;
 
 export const switchMode = (node: WorkflowNode): SwitchMode => (node.config.mode === "conditions" ? "conditions" : "value");
 
@@ -75,6 +81,7 @@ export function firstSettings(kind: string, name: string, filled: string): Setti
   }
   if (kind === SWITCH) return { config: { mode: "value", cases: [{ id: newCaseId(), values: [] }] }, bindings: {} };
   if (kind === SELECT) return { config: {}, bindings: {} };
+  if (kind === SHOW) return { config: { rows: 5 }, bindings: {} };
   if (kind !== ASSERT) return null;
   return {
     config: { checks: [{ type: "table", name: filled, expr: HAS_ROWS, severity: "critical" }] }, bindings: { [ROWS]: SIZE },
@@ -106,7 +113,8 @@ export const mentions = (text: unknown, name: string): boolean => typeof text ==
 /** The names of a node that have to be given a value: those of what is about the whole table, which has no columns. */
 export function neededNames(node: WorkflowNode, takes: NodeBindings): string[] {
   if (node.kind === SWITCH && switchMode(node) === "value") return [DATUM];
-  if (node.kind === IF || node.kind === SWITCH) return takes.names;
+  if (node.kind === COLLECTION) return [COLLECTED];
+  if (node.kind === IF || node.kind === SWITCH || node.kind === SHOW) return takes.names;
   if (node.kind !== ASSERT) return [];
   const conditions = rulesOf(node).filter((rule) => rule.type === "table").map((rule) => rule.expr);
   return takes.names.filter((name) => conditions.some((text) => mentions(text, name)));
@@ -135,6 +143,16 @@ export function valuesFor(
 /** The node without what is still to be written, to tell what is wrong with the rest; null: nothing is written yet. */
 export function written(node: WorkflowNode): WorkflowNode | null {
   if (node.kind === IF) return String(node.config.condition ?? "").trim() ? node : null;
+  if (node.kind === SHOW) return String(node.config.text ?? "").trim() || shownRows(node) ? node : null;
+  if (node.kind === FOR_EACH) {
+    const over = overOf(node);
+    const lacks = (over.kind === "groups" && !over.column) || (over.kind === "values" && !over.values.length);
+    // the rest is told with something in its place
+    return lacks ? { ...node, config: { ...node.config, over: { kind: "groups", column: "?", type: variableType(node) } } } : node;
+  }
+  if (node.kind === "output" && node.config.shape === "columns" && !node.config.value) {
+    return { ...node, config: { ...node.config, value: "?" } };
+  }
   if (node.kind !== SWITCH) return node;
   const cases = casesOf(node).filter((item) => (switchMode(node) === "value" ? item.values?.length : item.condition?.trim()));
   return cases.length ? { ...node, config: { ...node.config, cases } } : null;
@@ -150,6 +168,7 @@ export function bindingType(document: WorkflowDocument, source: Binding | undefi
   if ("measure" in source) return source.type;
   if ("parameter" in source) return document.definition.parameters?.find((item) => item.id === source.parameter)?.type ?? null;
   if ("node" in source) {
+    if (source.port !== undefined) return null; // a collection
     const type = document.definition.nodes.find((item) => item.id === source.node)?.config.type;
     return typeof type === "string" ? type as ParameterType : null;
   }

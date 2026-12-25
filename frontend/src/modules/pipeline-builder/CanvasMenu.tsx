@@ -3,7 +3,7 @@
  * canvas and on the frame of a group; everything else keeps the browser's own menu.
  */
 import * as ContextMenu from "@radix-ui/react-context-menu";
-import { ChevronRight } from "lucide-react";
+import { Ban, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -30,12 +30,15 @@ export function CanvasMenu({ families, onPick, onClose, children }: CanvasMenuPr
   const { t } = useTranslation();
   const entries = (family: Family): ReactNode => family.entries.map((entry) => (
     <ContextMenu.Item
-      key={entry.name || entry.kind}
-      className={menu.item}
-      title={entry.hint}
+      key={`${entry.kind} ${entry.name}`}
+      className={entry.blocked ? `${menu.item} ${styles.blocked}` : menu.item}
+      title={entry.blocked ?? entry.hint}
+      // it still can be chosen: then it says why not
+      aria-disabled={entry.blocked ? true : undefined}
       onSelect={() => onPick({ kind: entry.kind, name: entry.name })}
     >
       {entry.label}
+      {entry.blocked && <Ban size={12} aria-hidden="true" className={menu.more} />}
     </ContextMenu.Item>
   ));
   // not modal: the page is not hidden from screen readers while it holds what can take the focus

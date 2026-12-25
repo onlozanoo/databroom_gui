@@ -6,7 +6,10 @@ import { ChevronDown, ChevronUp, FileDown, LoaderCircle, X } from "lucide-react"
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { givenIn, useRunProfile, useRunRows, type NodeRun, type RunMode, type WorkflowRun } from "../../api/workflowRuns";
+import {
+  givenIn, useRunProfile, useRunRows, type NodeRun, type RoundRun, type RunMode, type TableAsked, type WorkflowRun,
+} from "../../api/workflowRuns";
+import type { Scalar } from "../../api/parameters";
 import type { WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { CheckResults } from "./CheckResults";
 import { ASSERT } from "./decisions";
@@ -21,9 +24,15 @@ import {
   DEFAULT_RESULTS_HEIGHT, isWarned, MAX_RESULTS_HEIGHT, MIN_RESULTS_HEIGHT, SAMPLE_SIZES, shownRun, stateOf, useResults,
   type Execution,
 } from "./execution";
+import { RoundPicker } from "./LoopPath";
+import {
+  firstGiven, GatheredValues, OutputPicker, RoundRows, RoundsTable, saidInRounds, ShownResult,
+} from "./LoopResults";
+import { COLLECTION, FOR_EACH, givenBy, knownRounds, SHOW, SUMMARY, type Rounds } from "./loops";
+import loops from "./Loops.module.css";
 import { NodeStatus } from "./NodeStatus";
 import type { NodeText } from "./nodeText";
-import { nameOf, notMet, omittedText, outcomeNotes, type Named } from "./outcome";
+import { insideOf, nameOf, notMet, omittedText, outcomeNotes, roundFailure, type Named } from "./outcome";
 import { publishableNodes } from "./publishable";
 import { RunHistory } from "./RunHistory";
 import styles from "./Results.module.css";
@@ -32,11 +41,29 @@ import { isNotKept, PAGE, RowsTable, Waiting } from "./RowsTable";
 const TABS = ["preview", "schema", "profile", "logs", "history"] as const;
 /** The rules of a node that has them come first. */
 const CHECKED_TABS = ["checks", ...TABS] as const;
-type Tab = (typeof CHECKED_TABS)[number];
+/** How each round of a loop went, after what it gives. */
+const LOOP_TABS = ["preview", "rounds", "schema", "profile", "logs", "history"] as const;
+/** What gives no table has neither columns nor figures. */
+const PLAIN_TABS = ["preview", "logs", "history"] as const;
+type Tab = (typeof CHECKED_TABS)[number] | (typeof LOOP_TABS)[number];
+
+function tabsOf(kind: string | undefined, inside: boolean): readonly Tab[] {
+  const tabs: readonly Tab[] = kind === ASSERT ? CHECKED_TABS : kind === FOR_EACH ? LOOP_TABS
+    : kind === SHOW || kind === COLLECTION ? PLAIN_TABS : TABS;
+  // what a round gives inside a loop is only to look at: nothing is noted of it
+  return inside ? tabs.filter((tab) => tab !== "history") : tabs;
+}
 
 interface ResultsPanelProps {
   project: string;
   workflow: string;
+  /** What is on screen is the inside of a loop, in one of its rounds. */
+  inside: boolean;
+  /** The round of each loop that a preview runs, and how another one is chosen: undefined, the first one. */
+  rounds: Rounds;
+  onRound: (loop: string, value: Scalar | undefined) => void;
+  /** See the inside of a loop in one of its rounds, with a node of it selected. */
+  onInside: (loop: string, value: Scalar | undefined, node: string | null) => void;
   document: WorkflowDocument;
   describe: (node: WorkflowNode) => NodeText;
   execution: Execution;
@@ -56,11 +83,19 @@ export function ResultsPanel(props: ResultsPanelProps) {
   const number = new Intl.NumberFormat(i18n.language);
   const { runs, states, running, notice, error, start, cancel, dismiss } = execution;
 
+  /** Of a loop: which of the things it gives, and the rows of which round. */
+  const [port, setPort] = useState<string | null>(null);
+  const [round, setRound] = useState<number | null>(null);
+
   // each node opens on its best result
-  useEffect(() => setWanted(null), [selected]);
+  useEffect(() => {
+    setWanted(null);
+    setPort(null);
+    setRound(null);
+  }, [selected]);
   const node = selected === null ? undefined : document.definition.nodes.find((item) => item.id === selected);
   const checks = node?.kind === ASSERT;
-  const tabs: readonly Tab[] = checks ? CHECKED_TABS : TABS;
+  const tabs = tabsOf(node?.kind, props.inside);
   const tab = tabs.includes(picked) ? picked : "preview";
   // a node with rules opens on them, and the next one goes back to its rows
   useEffect(() => setTab((now) => (checks && now === "preview" ? "checks" : !checks && now === "checks" ? "preview" : now)), [checks, selected]);
@@ -114,6 +149,11 @@ export function ResultsPanel(props: ResultsPanelProps) {
         <CheckResults key={`${run.mode} ${node.id}`} project={props.project} workflow={props.workflow} run={run} result={result} node={node} />
       );
     }
+    if (tab === "rounds") {
+      return result.rounds
+        ? <RoundsTable key={run.run_id} result={result} named={named} onInside={(item) => lookInside(node.id, item)} />
+        : <p className={styles.empty}>{t(result.snapshot ? "loops.roundsOfSnapshot" : "loops.noRounds")}</p>;
+    }
     if (result.status === "skipped") {
       return (
         <div className={styles.empty}>
@@ -128,7 +168,14 @@ export function ResultsPanel(props: ResultsPanelProps) {
         </div>
       );
     }
-    if (result.status !== "success") return <Problem result={result} named={named} />;
+    if (result.status !== "success") {
+      const failed = result.rounds?.ran.find((item) => item.status === "failed");
+      return <Problem result={result} named={named} onInside={failed && (() => lookInside(node.id, failed))} />;
+    }
+    const notes = outcomeNotes(t, result, named);
+    const said = notes.length > 0 && <div className={styles.basis} role="status">{notes.map((note) => <p key={note}>{note}</p>)}</div>;
+    if (result.shown) return <>{said}<ShownResult shown={result.shown} name={describe(node).title} /></>;
+    if (node.kind === COLLECTION) return <p className={styles.empty}>{t("loops.gaveValue", { value: valueText(t, result.value) })}</p>;
     // with the results it still has: they could not be saved any more if the new run left them out
     const others = run.mode === "full" ? run.nodes.filter((item) => item.kept === "result" && isIn(item.node_id)).map((item) => item.node_id) : [];
     const again = running[run.mode] ? <Waiting text={t("pipeline.state_running")} /> : (
@@ -137,17 +184,40 @@ export function ResultsPanel(props: ResultsPanelProps) {
         onAgain={() => void start({ mode: run.mode, scope: others.length ? "selection" : "until", targets: [...others, node.id], parameters: givenIn(run) })}
       />
     );
-    if (result.kept === null) return again;
-    const shown = { project: props.project, workflow: props.workflow, run: run.run_id, node: node.id, again };
-    const notes = outcomeNotes(t, result, named);
+    const given = result.rounds ? result.outputs : null;
+    const at = !given ? null : port !== null && port in given ? port : firstGiven(given);
+    const output = at === null ? undefined : given![at];
+    // the rows of a round are apart only where those of all of them go one after the other
+    const apart = mode === "full" && at !== null && at !== SUMMARY && output!.type === "dataset" && result.rounds!.total > 1
+      && givenBy(node, at)?.config.shape !== "columns";
+    const only = apart && result.rounds!.ran.some((item) => item.number === round && item.status === "success") ? round : null;
+    const name = output && at !== SUMMARY ? output.name : describe(node).title;
+    const bar = given && (
+      <div className={loops.bar}>
+        <OutputPicker outputs={given} chosen={at!} onChange={setPort} />
+        {apart && <RoundRows rounds={result.rounds!} chosen={only} onChange={setRound} />}
+        {mode === "preview" && result.rounds && <PreviewRound {...props} node={node} />}
+      </div>
+    );
+    const table: TableAsked = { node: node.id, ...(at === null ? {} : { port: at }), ...(only === null ? {} : { round: only }) };
+    const shown = { project: props.project, workflow: props.workflow, run: run.run_id, table, again };
+    const which = `${run.mode} ${node.id} ${at} ${only}`;
     return (
       <>
-        {notes.length > 0 && <div className={styles.basis} role="status">{notes.map((note) => <p key={note}>{note}</p>)}</div>}
-        {tab === "schema" || tab === "profile" ? <Figures key={run.mode} {...shown} view={tab} />
-          : <Rows key={`${run.mode} ${node.id}`} {...shown} name={describe(node).title} />}
+        {said}
+        {bar}
+        {at !== null && result.rounds!.left_out.includes(at) ? <p className={styles.empty}>{t("loops.nothingThere")}</p>
+          : output?.value ? (tab === "preview" ? <GatheredValues key={which} gathered={output.value} name={name} />
+            : <p className={styles.empty}>{t("loops.valuesHaveNoColumns")}</p>)
+          : result.kept === null ? again
+          : tab === "schema" || tab === "profile" ? <Figures key={which} {...shown} view={tab} />
+          : <Rows key={which} {...shown} name={name} />}
       </>
     );
   };
+
+  const lookInside = (loop: string, item: RoundRun) =>
+    props.onInside(loop, item.number === 1 ? undefined : item.value, item.status === "failed" ? item.node : null);
 
   const limit = notice?.kind === "limit" ? notice.details : null;
   return (
@@ -220,7 +290,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
             ))}
           </select>
         )}
-        <button
+        {!props.inside && <button
           type="button"
           className={buttons.button}
           disabled={!publishable}
@@ -230,7 +300,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
         >
           <FileDown size={14} aria-hidden="true" />
           {t("pipeline.publish")}
-        </button>
+        </button>}
       </div>
       {(error || notice) && (
         <div role="alert" className={styles.notice}>
@@ -293,13 +363,34 @@ function NotKept({ rows, onAgain }: { rows: number | null; onAgain: () => void }
   );
 }
 
-/** Why a node has no rows. */
-function Problem({ result, named }: { result: NodeRun; named: Named }) {
+/** The round of a loop that its preview runs: another one runs as soon as it is chosen. */
+function PreviewRound({ execution, rounds, onRound, node }: Pick<ResultsPanelProps, "execution" | "rounds" | "onRound"> & { node: WorkflowNode }) {
+  const { t } = useTranslation();
+  const known = knownRounds(node, [execution.runs.full, execution.runs.preview]);
+  return (
+    <RoundPicker
+      known={known}
+      chosen={rounds[node.id]}
+      label={t("loops.roundPreviewed")}
+      onChange={(value) => {
+        onRound(node.id, value);
+        const chosen = value === undefined ? known?.values[0] : value;
+        void execution.start({
+          mode: "preview", scope: "until", targets: [node.id], ...(chosen === undefined ? {} : { rounds: { [node.id]: chosen } }),
+        });
+      }}
+    />
+  );
+}
+
+/** Why a node has no rows. ``onInside``: see the round that failed. */
+function Problem({ result, named, onInside }: { result: NodeRun; named: Named; onInside?: () => void }) {
   const { t } = useTranslation();
   return (
     <div role="alert" className={styles.problem}>
       <strong>{t(`pipeline.state_${result.status}`)}</strong>
       <p>{reason(t, result, named) ?? t(`pipeline.why_${result.status}`)}</p>
+      {onInside && <button type="button" className={buttons.button} onClick={onInside}>{t("loops.lookInside")}</button>}
     </div>
   );
 }
@@ -309,24 +400,31 @@ function reason(t: ReturnType<typeof useTranslation>["t"], result: NodeRun, name
   if (result.code === "workflow_checks_failed" && result.checks) {
     return t("rules.stopped", { names: notMet(t, result, named, "critical") });
   }
+  const round = result.rounds?.ran.find((item) => item.status === "failed");
+  if (round) {
+    return t("loops.failedAt", {
+      number: round.number, total: result.rounds!.total, value: valueText(t, round.value),
+      message: roundFailure(t, round, insideOf(named, result.node_id)),
+    });
+  }
   return failureText(t, { index: 0, message: result.message, code: result.code ?? undefined, details: result.details ?? undefined } as
     Parameters<typeof failureText>[1]);
 }
 
-function Rows({ project, workflow, run, node, name, again }: {
-  project: string; workflow: string; run: string; node: string; name: string; again: ReactNode;
+function Rows({ project, workflow, run, table, name, again }: {
+  project: string; workflow: string; run: string; table: TableAsked; name: string; again: ReactNode;
 }) {
   const { t } = useTranslation();
   const [offset, setOffset] = useState(0);
-  const query = useRunRows(project, workflow, run, node, offset, PAGE);
+  const query = useRunRows(project, workflow, run, table, offset, PAGE);
   return <RowsTable query={query} offset={offset} onOffset={setOffset} label={t("pipeline.rowsOf", { name })} again={again} />;
 }
 
-function Figures({ project, workflow, run, node, view, again }: {
-  project: string; workflow: string; run: string; node: string; view: "schema" | "profile"; again: ReactNode;
+function Figures({ project, workflow, run, table, view, again }: {
+  project: string; workflow: string; run: string; table: TableAsked; view: "schema" | "profile"; again: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const query = useRunProfile(project, workflow, run, node);
+  const query = useRunProfile(project, workflow, run, table);
   if (isNotKept(query.error)) return again;
   if (query.isError) return <p role="alert" className={styles.problem}>{errorText(t, query.error)}</p>;
   if (!query.data) return <Waiting text={t("common.loading").replace(/…$/, "")} />;
@@ -356,8 +454,12 @@ function Logs({ run, document, describe, onSelect }: {
     ...(node.snapshot ? [t("pipeline.fromSnapshot", { date: formatMoment(node.snapshot.taken_at, i18n.language) })] : []),
     // those of a decision are in what it chose
     ...Object.entries(node.decision ? {} : node.values ?? {}).map(([target, value]) => `${target} = ${valueText(t, value)}`),
+    ...(node.rounds?.left_out.length
+      ? [t("loops.nothingIn", { names: node.rounds.left_out.map((port) => node.outputs?.[port]?.name ?? port).join(", ") })] : []),
+    ...saidInRounds(t, node, names),
+    ...(node.shown ? [node.shown.text ?? t("loops.showedRows", { count: node.shown.table?.total ?? 0 })] : []),
     ...(node.cached ? [t(`pipeline.fromCache_${node.cached_in ?? "known"}`)] : []),
-    ...(node.kept === "disk" ? [t("pipeline.keptOnDisk")] : node.status === "success" && node.kept === null ? [t("pipeline.notKeptShort")] : []),
+    ...(node.kept === "disk" ? [t("pipeline.keptOnDisk")] : node.status === "success" && node.kept === null && node.rows !== null ? [t("pipeline.notKeptShort")] : []),
     ...node.conversions.map((item) => t(item.node ? "pipeline.converted" : "pipeline.convertedSource", {
       name: named(item.node), from: t(`engine.${item.from}`), to: t(`engine.${item.to}`), count: item.rows,
       total: number.format(item.rows),

@@ -377,10 +377,15 @@ The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files,
    instead of a number written in each one. They are of the workflow, the project or your computer, and **Run with other
    values…** changes them for one run only. A step can also take a value out of a table, such as the highest date, for others
    to use.
-8. Notes, comments and groups document the graph; none of them change what is computed.
-9. Branches run two at a time, and what takes long is kept in the project's folder for the next time you open it. The
-   memory and disk it may use, and how many steps run at once, are in **Settings** and, for one workflow, in the menu beside
-   **Run**.
+8. **Control** has the nodes that decide: **If** and **Switch** choose the branch a table goes on through, **Select** takes
+   the one that ran, and **Assert** stops, or warns, when a table does not meet its rules. **For Each** repeats what it has
+   inside for each group of a column, value of a list or table: open it with a double click, and see any of its rounds
+   there. It gives the rows of all the rounds together, or a column for each, and lists or dictionaries with a value of each
+   round that other steps can use. **Show**, in **Output**, writes a text or some rows in the results and the log.
+9. Notes, comments and groups document the graph; none of them change what is computed.
+10. Branches run two at a time, and what takes long is kept in the project's folder for the next time you open it. The
+    memory and disk it may use, and how many steps run at once, are in **Settings** and, for one workflow, in the menu beside
+    **Run**.
 
 **Export…** writes the workflow as a file that
 [runs from the command line](https://github.com/onlozanoo/databroom_core/blob/main/docs/workflows.md) without the app:

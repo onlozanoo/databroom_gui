@@ -7,12 +7,14 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import { create } from "zustand";
 
+import type { Scalar } from "../../api/parameters";
 import { linksKey, projectKey } from "../../api/projects";
 import type { ProjectState } from "../../api/types";
 import {
   fetchWorkflow, putWorkflow, stepWorkflow, useWorkflow, workflowKey, type Workflow, type WorkflowDocument,
 } from "../../api/workflows";
 import type { Clip } from "./clipboard";
+import { NO_ROUNDS, type Rounds } from "./loops";
 
 interface Draft {
   /** The documents not yet in the project, oldest first; the last one is on screen. */
@@ -29,14 +31,37 @@ interface WorkflowStore {
   stepping: Record<string, boolean>;
   /** What was copied, and how many times it has been pasted. */
   clip: { content: Clip; pastes: number } | null;
+  /** The loop whose inside is on screen, in each workflow. */
+  inside: Record<string, string | null>;
+  /** The round of each loop that was chosen to be looked at, in each workflow. */
+  rounds: Record<string, Rounds>;
 }
 
-export const useWorkflowStore = create<WorkflowStore>(() => ({ open: {}, drafts: {}, stepping: {}, clip: null }));
+export const useWorkflowStore = create<WorkflowStore>(() => ({
+  open: {}, drafts: {}, stepping: {}, clip: null, inside: {}, rounds: {},
+}));
 
 export const openWorkflow = (project: string, id: string) =>
   useWorkflowStore.setState((state) => ({ open: { ...state.open, [project]: id } }));
 
 const draftKey = (project: string, id: string) => `${project}|${id}`;
+
+/** Show the inside of a loop, or the workflow it is in. */
+export const enterLoop = (project: string, id: string, loop: string | null) =>
+  useWorkflowStore.setState((state) => ({ inside: { ...state.inside, [draftKey(project, id)]: loop } }));
+
+/** The round of a loop that is run when it is only one; ``undefined``: the first one, whatever its value is. */
+export const chooseRound = (project: string, id: string, loop: string, value: Scalar | undefined) =>
+  useWorkflowStore.setState((state) => {
+    const { [loop]: _, ...others } = state.rounds[draftKey(project, id)] ?? NO_ROUNDS;
+    return { rounds: { ...state.rounds, [draftKey(project, id)]: value === undefined ? others : { ...others, [loop]: value } } };
+  });
+
+/** The loop open in a workflow and the round chosen in each one. */
+export const usePlaceInside = (project: string, id: string) => ({
+  opened: useWorkflowStore((state) => state.inside[draftKey(project, id)] ?? null),
+  rounds: useWorkflowStore((state) => state.rounds[draftKey(project, id)] ?? NO_ROUNDS),
+});
 const draftOf = (key: string): Draft | undefined => useWorkflowStore.getState().drafts[key];
 
 function setDraft(key: string, draft: Draft | null) {

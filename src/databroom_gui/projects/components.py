@@ -220,7 +220,7 @@ class ComponentsMixin:
         the kind of their node, are left out: Core does not run without them."""
         found: Dict[str, Dict[str, Any]] = {}
         refused = set()
-        for node in document["definition"]["nodes"]:
+        for _, node in core_adapter.every_node(document):
             component = node.get("component") or {}
             if component.get("mode") != LIVE:
                 continue
@@ -245,14 +245,16 @@ class ComponentsMixin:
             document = core_adapter.resolve_components(document, followed)
         return core_adapter.with_parameter_values(document, self._outer_parameters(), given)
 
-    def _component_states(self, document: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    def _component_states(self, document: Dict[str, Any],
+                          loop: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
         """Of each node made from a component: its ``name`` and its ``status``. ``current``: the node is at
         its latest version, or that is the last one that was reviewed; ``changed``: it is not; ``missing``: the project
-        does not have it; ``unreadable``: its file cannot be read. ``digest`` and ``saved_at`` are of the latest one."""
+        does not have it; ``unreadable``: its file cannot be read. ``digest`` and ``saved_at`` are of the latest one.
+        ``loop``: of the nodes inside it."""
         found = {}
-        for node in document["definition"]["nodes"]:
+        for where, node in core_adapter.every_node(document):
             component = node.get("component")
-            if component is None:
+            if component is None or where != loop:
                 continue
             try:
                 latest = self._latest(component["id"])
@@ -265,7 +267,10 @@ class ComponentsMixin:
         return found
 
     def _graph(self, document: Dict[str, Any]) -> Dict[str, Any]:
-        return {**inspect(self._resolved(document)), "components": self._component_states(document),
+        graph = inspect(self._resolved(document))
+        for loop, inside in graph["inside"].items():
+            inside["components"] = self._component_states(document, loop)
+        return {**graph, "components": self._component_states(document),
                 "parameters": core_adapter.parameter_values(document, self._outer_parameters())}
 
     def _as_shown(self, document: Dict[str, Any]) -> Dict[str, Any]:
@@ -278,14 +283,24 @@ class ComponentsMixin:
         with self._lock:
             return self._graph(self._checked(document))
 
-    def collapse_document(self, document: Dict[str, Any], nodes: List[str], label: Optional[str]) -> Dict[str, Any]:
-        """``document`` with a chain of nodes as one subpipeline node (``node_id``)."""
+    def collapse_document(self, document: Dict[str, Any], nodes: List[str], label: Optional[str],
+                          loop: Optional[str] = None) -> Dict[str, Any]:
+        """``document`` with a chain of nodes as one subpipeline node (``node_id``). ``loop``: the one they are in."""
         with self._lock:
             try:
-                made = core_adapter.collapse_workflow(self._checked(document), nodes, label)
+                made = core_adapter.collapse_workflow(self._checked(document), nodes, label, loop)
             except CoreOperationError as exc:
                 raise _error(exc) from exc
             return {**made, "document": self._as_shown(made["document"])}
+
+    @staticmethod
+    def _node_in(document: Dict[str, Any], node_id: str, loop: Optional[str]) -> Dict[str, Any]:
+        """A node of a workflow or, with ``loop``, one inside it."""
+        found = next((node for where, node in core_adapter.every_node(document)
+                      if (where, node["id"]) == (loop, node_id)), None)
+        if found is None:
+            raise ProjectError("not_found", f"There is no node '{node_id}'", status_code=404)
+        return found
 
     # -- putting one in a node --------------------------------------------------------------------------------
     def workflow_operation(self, name: str, kind: str, scope: str) -> Dict[str, Any]:
@@ -323,10 +338,10 @@ class ComponentsMixin:
             datasets[alias] = self._pin(alias, source)
         return content
 
-    def component_change(self, document: Dict[str, Any], node_id: str, mode: str,
-                         digest: Optional[str] = None) -> Dict[str, Any]:
+    def component_change(self, document: Dict[str, Any], node_id: str, mode: str, digest: Optional[str] = None,
+                         loop: Optional[str] = None) -> Dict[str, Any]:
         """What a node of ``document`` would have at another version of its component, or following it another way
-        (``pinned``, ``live`` or ``embedded``: an independent copy). Nothing is changed.
+        (``pinned``, ``live`` or ``embedded``: an independent copy). Nothing is changed. ``loop``: the one it is in.
 
         ``digest``: the version (without it the latest one or, for a copy, the one the node has). The answer has the
         ``config``, the ``component`` and the ``bindings`` of the node; ``changes``: from the version it has, or that
@@ -336,9 +351,7 @@ class ComponentsMixin:
         with self._lock:
             self._require()
             document = self._checked(document)
-            node = next((item for item in document["definition"]["nodes"] if item["id"] == node_id), None)
-            if node is None:
-                raise ProjectError("not_found", f"There is no node '{node_id}'", status_code=404)
+            node = self._node_in(document, node_id, loop)
             component = node.get("component")
             if component is None:
                 raise ProjectError("not_component", "The node is an independent copy: it follows nothing",
@@ -362,16 +375,17 @@ class ComponentsMixin:
                     self._own_content(version["content"])
                 made = core_adapter.use_component(
                     document, node_id, content, None if mode == EMBEDDED else component["id"],
-                    LIVE if mode == LIVE else PINNED, self._name_of(component))
+                    LIVE if mode == LIVE else PINNED, self._name_of(component), loop)
                 changes = None if now is None else core_adapter.compare_components(now["content"], version["content"])
             except CoreOperationError as exc:
                 raise _error(exc) from exc
-            shown = next(item for item in self._as_shown(made)["definition"]["nodes"] if item["id"] == node_id)
+            shown, graph = self._node_in(self._as_shown(made), node_id, loop), self._graph(made)
             before = (node["config"].get("kwargs") or {}).get("params") or {}
             after = (shown["config"].get("kwargs") or {}).get("params") or {}
             bindings, kept = node.get("bindings") or {}, shown.get("bindings") or {}
             return {"config": shown["config"], "component": shown.get("component"), "bindings": kept,
                     "changes": changes, "dropped": [name for name in (*before, *bindings)
                                                     if name not in after and name not in kept],
-                    "issues": [issue for issue in self._graph(made)["issues"] if issue["node_id"] == node_id],
+                    "issues": [issue for issue in (graph if loop is None else graph["inside"][loop])["issues"]
+                               if issue["node_id"] == node_id],
                     "digest": version["digest"], "saved_at": version["saved_at"]}

@@ -10,9 +10,13 @@ cache has them, in memory or in ``.databroom/cache/workflows/``, within the limi
 :mod:`databroom_gui.services.resources` or the workflow's own. A node of a run is *stale* once what made its result
 changed (itself, something before it, a dataset or a file), and only current, complete results are written to files.
 
+What is inside a loop is seen by running one of its rounds: the last one looked at is kept too, as a run of its own
+whose nodes are those of the loop, and nothing of it is written.
+
 :class:`WorkflowRunsMixin` is the part of ``ProjectSession`` that does it."""
 
 import copy
+from functools import partial
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -28,6 +32,8 @@ from databroom_gui.services.core_adapter import CoreOperationError
 CACHE = f"{FOLDER}/cache/workflows"  # results that took long: only for speed, and only of this computer
 STEP_KEYS = ("function", "args", "kwargs", "enabled", "comment")  # what Core reads of a step
 INPUT_SAMPLE_ROWS = 1000  # enough to tell the columns that reach a node
+INSIDE = "inside"  # of a loop: a run of one of its rounds, to see what each node in there gives
+RUN_KEYS = ("full", "preview", f"{INSIDE} full", f"{INSIDE} preview")  # the runs kept of a workflow, one of each
 # What is not run without being asked for: a complete run of larger files, and a preview of larger ones of the types
 # that are read whole to give their first rows
 AUTOMATIC_FULL_BYTES = 200_000_000
@@ -64,8 +70,9 @@ def _stamp(path: str) -> Optional[List[int]]:
 
 class WorkflowRunsMixin:
     # ProjectSession provides _lock, _require, folder, _session_id, _full_inputs, _full_key, _protected_files,
-    # _workflow_entry, _workflow_document, _refuse_cycles, _followed, _resolved, _runs (workflow id -> {mode: run}),
-    # _workflow_cache and _progress ((workflow id, mode) -> {node id: status})
+    # _workflow_entry, _workflow_document, _refuse_cycles, _followed, _resolved, _runs (workflow id -> {what: run}),
+    # _workflow_cache and _progress ((workflow id, what) -> {"nodes": {node id: status}, "rounds": {loop: {"done",
+    # "total"}}}). ``what`` is the mode of the run and, of a round of a loop to see its inside, INSIDE and the mode
 
     def forget_runs(self) -> None:
         """Drop the results of every run."""
@@ -133,13 +140,14 @@ class WorkflowRunsMixin:
         snapshot says it when it can. The file of a linked dataset says its content, to go with the workflow. A node
         that follows the latest version of something has the one there is now."""
         exported = copy.deepcopy(self._resolved(document))
-        for node in exported["definition"]["nodes"]:
-            frozen = "snapshot" in node
+        for loop, node in core_adapter.every_node(exported):
             component = node.get("component") or {}
-            if component.get("mode") == "live" and not frozen:
+            if component.get("mode") == "live" and "snapshot" not in node:
                 name = component.get("name") or component["id"]
                 raise ProjectError("component_missing", f"The latest version of '{name}' cannot be read",
-                                   status_code=409, details={"node_id": node["id"], "name": name})
+                                   status_code=409, details={"node_id": loop or node["id"], "name": name})
+        for node in exported["definition"]["nodes"]:
+            frozen = "snapshot" in node
             try:
                 read = self._source_read(node, missing=frozen)
             except ProjectError:
@@ -192,54 +200,85 @@ class WorkflowRunsMixin:
         return {node_id: {"engine": item["engine"], "level": levels.get(item["level"], item["level"])}
                 for node_id, item in found.items()}
 
+    def loop_engines(self, document: Dict[str, Any], loop: str,
+                     engines: Dict[str, Dict[str, Optional[str]]]) -> Dict[str, Dict[str, Optional[str]]]:
+        """:meth:`workflow_engines` of the nodes inside a loop. ``engines``: those of the workflow."""
+        try:
+            return core_adapter.loop_engines(self._resolved(document), loop, engines[loop]) if loop in engines else {}
+        except CoreOperationError:
+            return {}
+
+    def _engines_of(self, document: Dict[str, Any], loop: Optional[str]) -> Dict[str, Dict[str, Optional[str]]]:
+        engines = self.workflow_engines(document)
+        return engines if loop is None else self.loop_engines(document, loop, engines)
+
     def run_workflow(self, workflow_id: str, base: str, scope: str = "all", targets: Sequence[str] = (),
                      mode: str = "full", sample_rows: int = 1000, engine: Optional[str] = None,
-                     automatic: bool = False, given: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                     automatic: bool = False, given: Optional[Dict[str, Any]] = None,
+                     rounds: Optional[Dict[str, Any]] = None, loop: Optional[str] = None) -> Dict[str, Any]:
         """Run a workflow as it is (``base``: the revision the interface shows). ``engine``: the general one, used
         when neither the workflow nor the project sets one. ``automatic``: nobody asked for it, so it is refused when
-        it would read too much (``automatic_limit``). ``given``: values of its parameters only for this run."""
+        it would read too much (``automatic_limit``). ``given``: values of its parameters only for this run.
+        ``rounds``: the value of the round of each loop that is run when it is only one, by loop. ``loop``: run only
+        one round of that one, to see its inside; ``targets`` are then nodes in there (none: all)."""
         with self._lock:
             document = self._workflow_at(workflow_id, base)[1]
-            ready = self._ready(workflow_id, document, scope, targets, engine, given)
+            ready = self._ready(workflow_id, document, scope, targets, engine, given, loop)
             if automatic:
                 self._check_automatic(ready, mode)
-            engines, session = self.workflow_engines(document), self._session_id
+            engines, session = self._engines_of(document, loop), self._session_id
         inputs, states = ready["inputs"], ready["states"]
-        progress: Dict[str, str] = {node_id: "queued" for node_id in ready["planned"]}
-        self._progress[(workflow_id, mode)] = progress
+        what = mode if loop is None else f"{INSIDE} {mode}"
+        nodes: Dict[str, str] = {node_id: "queued" for node_id in (ready["planned"] if loop is None else targets or [
+            node["id"] for where, node in core_adapter.every_node(document) if where == loop])}
+        done: Dict[str, Dict[str, int]] = {}
+        progress = {"nodes": nodes, "rounds": done}
+        self._progress[(workflow_id, what)] = progress
+        told = {} if loop is not None else {
+            "on_round": lambda node_id, count, total: done.__setitem__(node_id, {"done": count, "total": total})}
         started = now_iso()
         try:
-            result = self._run_ready(ready, mode=mode, sample_rows=sample_rows, progress=progress.__setitem__)
+            result = self._run_ready(ready, mode=mode, sample_rows=sample_rows, progress=nodes.__setitem__, **told,
+                                     loop_rounds=self._chosen_rounds(document, rounds) if what != "full" else None)
         finally:
-            if self._progress.get((workflow_id, mode)) is progress:  # not that of a newer run
-                self._progress.pop((workflow_id, mode), None)
+            if self._progress.get((workflow_id, what)) is progress:  # not that of a newer run
+                self._progress.pop((workflow_id, what), None)
         about = {"revision": base, "started_at": started, "automatic": automatic}
         # a cancelled run changes nothing (a function killed by the cancellation shows as a failed node)
         if core_adapter.run_status(result) == "cancelled" or function_runner.cancelled():
             with self._lock:
-                if mode == "full" and self.manifest is not None and self._session_id == session:
+                if what == "full" and self.manifest is not None and self._session_id == session:
                     self._record_run(workflow_id, core_adapter.run_data(result), **about, status="cancelled")
             raise ProjectError(core_adapter.CANCELLED, "The task was cancelled", status_code=409)
         known = {path for source in inputs.values()  # their changes are in ``states``
                  for path in (source["path"], *(item["path"] for item in source["datasets"].values()))}
         run = {"result": result, "revision": base, "started_at": started, "document": document, "states": states,
                "asked": {"sample_rows": sample_rows, "engine": engine}, "given": given or {}, "about": about,
-               "engines": engines, "digests": core_adapter.workflow_node_digests(ready["resolved"]),
+               "engines": engines, "digests": core_adapter.workflow_node_digests(ready["resolved"], loop),
                "files": {path: _stamp(path) for path in core_adapter.run_files(result) if path not in known}}
         with self._lock:
             if self.manifest is None or self._session_id != session:
                 raise ProjectError("no_project", "The project was closed", status_code=409)
             self._read_again(run)
-            self._runs.setdefault(workflow_id, {})[mode] = run
-            if mode == "full":
+            self._runs.setdefault(workflow_id, {})[what] = run
+            if what == "full":
                 self._record_run(workflow_id, core_adapter.run_data(result), **about)
             return self._described_run(workflow_id, run)
 
+    @staticmethod
+    def _chosen_rounds(document: Dict[str, Any], rounds: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """The ones of the loops there are: one can be gone since its round was chosen."""
+        loops = {node["id"] for node in document["definition"]["nodes"] if node["kind"] == core_adapter.FOR_EACH}
+        return {loop: value for loop, value in (rounds or {}).items() if loop in loops}
+
     def _ready(self, workflow_id: str, document: Dict[str, Any], scope: str, targets: Sequence[str],
-               engine: Optional[str], given: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """What a run of ``document`` takes from the project, so that it needs nothing else of it (nor the lock)."""
+               engine: Optional[str], given: Optional[Dict[str, Any]] = None,
+               loop: Optional[str] = None) -> Dict[str, Any]:
+        """What a run of ``document``, or of a round of ``loop``, takes from the project, so that it needs nothing else
+        of it (nor the lock)."""
         try:
-            planned = core_adapter.plan_workflow(document, scope, targets)
+            planned = core_adapter.plan_workflow(document, scope, targets) if loop is None else \
+                core_adapter.plan_workflow(document, "until", [loop])
             resolved = self._resolved(document, given)
         except CoreOperationError as exc:
             raise _error(exc) from exc
@@ -247,8 +286,9 @@ class WorkflowRunsMixin:
         inputs, states = self._workflow_inputs(document, planned)
         followed = self._followed(document)
         return {"document": document, "planned": planned, "inputs": inputs, "states": states,
-                "resolved": resolved,
-                "options": {"scope": scope, "targets": list(targets), "cache": self._cache(), "components": followed,
+                "resolved": resolved, "loop": loop,
+                "options": {**({"scope": scope} if loop is None else {}), "targets": list(targets),
+                            "cache": self._cache(), "components": followed,
                             "default_engine": self._project_engine() or engine,
                             "parameters": given or {}, **self._outer_parameters(),
                             "base_dir": str(self.folder / "workflows")}}
@@ -258,48 +298,59 @@ class WorkflowRunsMixin:
         # a failure stops the functions of the user that other branches are running, without giving the run up
         asked = function_runner.current()
         own = function_runner.Cancellation(asked)
+        run = core_adapter.run_workflow if ready["loop"] is None else \
+            partial(core_adapter.run_round, loop=ready["loop"])
         try:
             with function_runner.time_limit(None, own):
-                return core_adapter.run_workflow(
+                return run(
                     ready["document"], inputs=ready["inputs"], default_limits=resources.read(),
                     cancel=lambda: asked is not None and asked.given_up,
                     interrupt=lambda: function_runner.functions.give_up(own), **ready["options"], **options)
         except CoreOperationError as exc:
             raise _missing(exc, ready["inputs"]) or _error(exc) from exc
 
-    def workflow_node_inputs(self, workflow_id: str, node_id: str, engine: Optional[str] = None) -> Dict[str, Any]:
+    def workflow_node_inputs(self, workflow_id: str, node_id: str, engine: Optional[str] = None,
+                             loop: Optional[str] = None, rounds: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """The columns and the engine that reach a node, for its forms: what is before it is run on the first rows and
         nothing of it is kept as a run. A connection that cannot be told has ``None``, and ``problem`` says why.
         What a decision leaves out is told as if its branch had been chosen. ``engine``: the one the node works in, so
-        an input in the other one is converted (``None``: not known)."""
+        an input in the other one is converted (``None``: not known). ``loop``: the one the node is in; what reaches it
+        is that of one round, as in ``rounds`` (see :meth:`run_workflow`) or the first one."""
         with self._lock:
             document = self._workflow_document(self._workflow_entry(workflow_id))
-            if not any(node["id"] == node_id for node in document["definition"]["nodes"]):
-                raise ProjectError("not_found", f"There is no node '{node_id}'", status_code=404)
+            self._node_in(document, node_id, loop)
             # its alternative is not something it works on, and nobody waits here for a file to be free
             document = core_adapter.without_retries(document)
-            edges = sorted((edge for edge in document["definition"]["edges"]
+            graph = document if loop is None else core_adapter.loop_document(document, loop)
+            edges = sorted((edge for edge in graph["definition"]["edges"]
                             if edge["to"]["node"] == node_id and edge["to"]["port"] != "fallback"),
                            key=lambda edge: (edge["to"]["port"], edge.get("order", 0), edge["id"]))
             if not edges:
                 return {"inputs": [], "problem": None, "engine": None}
             cache, folder, followed = self._cache(), self.folder, self._followed(document)
             default, outer = self._project_engine() or engine, self._outer_parameters()
-            chosen = self.workflow_engines(document).get(node_id)
+            chosen = self._engines_of(document, loop).get(node_id)
         origins = list(dict.fromkeys(edge["from"]["node"] for edge in edges))
         columns: Dict[Tuple[str, str], Any] = {}
         engines: Dict[str, Any] = {}
         problem = None
 
-        def look(targets: List[str]) -> Any:
-            return core_adapter.run_workflow(
-                document, inputs=sources, scope="until", targets=targets, mode="preview",
-                sample_rows=INPUT_SAMPLE_ROWS, default_engine=default, cache=cache,
-                default_limits=resources.read(), base_dir=str(folder / "workflows"), components=followed, **outer)
+        def look(targets: List[str], rounds: Dict[str, Any] = self._chosen_rounds(document, rounds)) -> Any:
+            run = partial(core_adapter.run_workflow, scope="until") if loop is None else \
+                partial(core_adapter.run_round, loop=loop)
+            try:
+                return run(document, inputs=sources, targets=targets, mode="preview", loop_rounds=rounds,
+                           sample_rows=INPUT_SAMPLE_ROWS, default_engine=default, cache=cache,
+                           default_limits=resources.read(), base_dir=str(folder / "workflows"), components=followed,
+                           **outer)
+            except CoreOperationError as exc:
+                if exc.code != "workflow_unknown_round" or not rounds:
+                    raise
+                return look(targets, {})  # it is not in the first rows: the first one tells the columns too
 
         try:
             with self._lock:
-                planned = core_adapter.plan_workflow(document, "until", origins)
+                planned = core_adapter.plan_workflow(document, "until", origins if loop is None else [loop])
                 sources, _ = self._workflow_inputs(document, planned)
             result = look(origins)
             # one that is asked for alone runs although its branch is not chosen, and the cache has what is shared
@@ -345,15 +396,22 @@ class WorkflowRunsMixin:
             raise ProjectError("automatic_limit", "The files are too large to be run without being asked for",
                                status_code=409, details={"bytes": size, "limit": limit})
 
-    def workflow_progress(self, workflow_id: str) -> Dict[str, Optional[Dict[str, str]]]:
-        """What the runs under way are doing, by mode: node id -> ``queued``, ``running`` or how it ended."""
+    def workflow_progress(self, workflow_id: str) -> Dict[str, Optional[Dict[str, Any]]]:
+        """What the runs under way are doing, by mode: node id -> ``queued``, ``running`` or how it ended. ``inside``:
+        that of the nodes of the loop whose round is run to see its inside. ``rounds``: of each loop of the complete
+        run, how many are ``done`` and how many there are."""
         self._workflow_entry(workflow_id)
-        found = {mode: self._progress.get((workflow_id, mode)) for mode in ("full", "preview")}
-        return {mode: None if nodes is None else dict(nodes) for mode, nodes in found.items()}
+        found = {what: self._progress.get((workflow_id, what)) for what in RUN_KEYS}
+        nodes = {what: None if item is None else dict(item["nodes"]) for what, item in found.items()}
+        looked = [nodes.pop(what) for what in RUN_KEYS if what.startswith(INSIDE)]
+        return {**nodes, "inside": next((item for item in looked if item is not None), None),
+                "rounds": None if found["full"] is None else dict(found["full"]["rounds"])}
 
     def _read_again(self, run: Dict[str, Any]) -> None:
         """A source that was tried again was read later than its ``states`` say: they are those of the file it did read,
         if that is still the one there."""
+        if core_adapter.run_loop(run["result"]) is not None:  # it says nothing of the nodes before the loop
+            return
         retried = [node_id for node_id in run["states"] if run["result"].nodes[node_id].failures]
         try:
             inputs, now = self._workflow_inputs(run["document"], retried)
@@ -367,12 +425,12 @@ class WorkflowRunsMixin:
                      given: Optional[Dict[str, Any]] = None) -> List[str]:
         """The nodes of a run whose results are old: they, or something they depend on, changed since. The values that
         were given to the run are not a change, unless it is compared with a run with others (``given``)."""
-        ran = list(run["result"].nodes)
+        ran, loop = list(run["result"].nodes), core_adapter.run_loop(run["result"])
         try:
             document = self._workflow_document(self._workflow_entry(workflow_id))
             resolved = self._resolved(document, run["given"] if given is None else given)
-            digests = core_adapter.workflow_node_digests(resolved)
-            engines = self.workflow_engines(document)
+            digests = core_adapter.workflow_node_digests(resolved, loop)
+            engines = self._engines_of(document, loop)
         except (ProjectError, CoreOperationError):
             return ran
         if any(_stamp(path) != stamp for path, stamp in run["files"].items()):
@@ -385,8 +443,10 @@ class WorkflowRunsMixin:
             except (ProjectError, CoreOperationError):  # the dataset or its file is gone
                 now = {}
             if now.get(node_id) != state:
+                if loop is not None:
+                    return ran  # the data of the round comes from it
                 changed.append(node_id)
-        old = {*changed, *core_adapter.workflow_descendants(run["document"], changed)} if changed else set()
+        old = {*changed, *core_adapter.workflow_descendants(run["document"], changed, loop)} if changed else set()
         return [node_id for node_id in ran if node_id in old]
 
     def _described_run(self, workflow_id: str, run: Dict[str, Any]) -> Dict[str, Any]:
@@ -399,11 +459,12 @@ class WorkflowRunsMixin:
         return data
 
     def workflow_runs(self, workflow_id: str) -> List[Dict[str, Any]]:
-        """The runs kept: the full one and the preview, without their tables."""
+        """The runs kept: the full one and the preview, and those of the last round that was looked inside (``loop``
+        says which), without their tables."""
         with self._lock:
             self._workflow_entry(workflow_id)
             kept = self._runs.get(workflow_id, {})
-            return [self._described_run(workflow_id, kept[mode]) for mode in ("full", "preview") if mode in kept]
+            return [self._described_run(workflow_id, kept[what]) for what in RUN_KEYS if what in kept]
 
     def _run(self, workflow_id: str, run_id: str) -> Dict[str, Any]:
         self._workflow_entry(workflow_id)
@@ -423,17 +484,21 @@ class WorkflowRunsMixin:
 
     def _check_publishable(self, workflow_id: str, run: Dict[str, Any], nodes: Sequence[str],
                            allow_partial: bool) -> None:
+        if core_adapter.run_loop(run["result"]) is not None:
+            raise ProjectError("workflow_invalid_request", "What a round gives inside a loop is only to look at it",
+                               status_code=422)
         if core_adapter.run_status(run["result"]) == "partial" and not allow_partial:
             raise ProjectError("run_partial", "Some steps of the run failed", status_code=409)
         if set(nodes) & set(self._stale_nodes(workflow_id, run)):
             raise ProjectError("run_stale", "The results are old: run the workflow again", status_code=409)
 
-    def workflow_run_rows(self, workflow_id: str, run_id: str, node_id: str, offset: int,
-                          limit: int) -> Dict[str, Any]:
+    def workflow_run_rows(self, workflow_id: str, run_id: str, node_id: str, offset: int, limit: int,
+                          port: Optional[str] = None, round_number: Optional[int] = None) -> Dict[str, Any]:
+        """``port``: which of the tables of a loop (its first one without it). ``round_number``: only its rows."""
         with self._lock:
             result = self._run(workflow_id, run_id)["result"]
         try:
-            return core_adapter.run_rows(result, node_id, offset, limit)
+            return core_adapter.run_rows(result, node_id, offset, limit, port, round_number)
         except CoreOperationError as exc:
             raise _run_error(exc) from exc
 
@@ -447,12 +512,13 @@ class WorkflowRunsMixin:
         except CoreOperationError as exc:
             raise _run_error(exc) from exc
 
-    def workflow_run_profile(self, workflow_id: str, run_id: str, node_id: str, top: int) -> Dict[str, Any]:
+    def workflow_run_profile(self, workflow_id: str, run_id: str, node_id: str, top: int, port: Optional[str] = None,
+                             round_number: Optional[int] = None) -> Dict[str, Any]:
         """Schema and statistics of what a node gave. Outside the lock: it can take seconds."""
         with self._lock:
             result = self._run(workflow_id, run_id)["result"]
         try:
-            return core_adapter.run_profile(result, node_id, top)
+            return core_adapter.run_profile(result, node_id, top, port, round_number)
         except CoreOperationError as exc:
             raise _run_error(exc) from exc
 

@@ -22,6 +22,7 @@ from databroom_gui.projects.recovery import FOLDER
 FORMAT_NAME = "databroom-runs"
 FORMAT_VERSION = 1
 MAX_RUNS = 100  # of each workflow; the oldest go first
+MAX_ROUNDS = 20  # that failed, of each loop of a run
 
 
 def _file(folder: Path, workflow_id: str) -> Path:
@@ -78,13 +79,27 @@ def forget_others(folder: Path, workflow_ids: List[str]) -> None:
             forget(folder, path.stem)
 
 
+def _noted(node: Dict[str, Any]) -> Dict[str, Any]:
+    """What is kept of a node: not its columns, the rows it showed or what a loop gathered. Of the rounds of a loop, how
+    many there were and went well (``done``), and the first ones that failed."""
+    noted = {key: value for key, value in node.items() if key not in ("columns", "outputs")}
+    if node.get("shown"):
+        noted["shown"] = {**node["shown"], "table": None}
+    if node.get("rounds"):
+        ran = node["rounds"]["ran"]
+        failed = [{key: item[key] for key in ("number", "value", "status", "message", "node")} for item in ran
+                  if item["status"] == "failed"]
+        noted["rounds"] = {"total": node["rounds"]["total"], "failed": len(failed), "ran": failed[:MAX_ROUNDS],
+                           "done": sum(item["status"] == "success" for item in ran)}
+    return noted
+
+
 class RunHistoryMixin:
     # ProjectSession provides _lock, folder and _workflow_entry
 
     def _record_run(self, workflow_id: str, data: Dict[str, Any], **about: Any) -> None:
-        """Keep a run (``core_adapter.run_data``) in the record. The columns of each node are left out."""
-        nodes = [{key: value for key, value in node.items() if key != "columns"} for node in data["nodes"]]
-        keep(self.folder, workflow_id, {**data, "nodes": nodes, **about})
+        """Keep a run (``core_adapter.run_data``) in the record, without what is of its tables (see :func:`_noted`)."""
+        keep(self.folder, workflow_id, {**data, "nodes": [_noted(node) for node in data["nodes"]], **about})
 
     def workflow_history(self, workflow_id: str) -> List[Dict[str, Any]]:
         """The complete runs of a workflow, the newest first."""

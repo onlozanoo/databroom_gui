@@ -48,8 +48,8 @@ export const MISSING_PARAMETER = "workflow_missing_parameter";
 export type Binding =
   | { value: Scalar; type?: ParameterType }
   | { parameter: string }
-  /** A node that takes one value out of a table. */
-  | { node: string }
+  /** A node that takes one value out of a table, or what a loop gathers: ``port`` says which of its collections. */
+  | { node: string; port?: string }
   /** Of parameters. */
   | { expression: string }
   /** Of the table that reaches the node; only for those that decide or check. */

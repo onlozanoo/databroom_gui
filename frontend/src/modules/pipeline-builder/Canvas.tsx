@@ -28,6 +28,7 @@ import type { NodeInfo } from "./execution";
 import type { Family, PaletteItem } from "./families";
 import { sourceText } from "./Bindings";
 import { bindingsOf, isFrozen, toFlow, type Box, type GraphEdit, type Point } from "./graphAdapter";
+import { FOR_EACH } from "./loops";
 import type { NodeText } from "./nodeText";
 
 /** What a palette item carries while it is dragged. */
@@ -50,6 +51,7 @@ export interface CanvasHandle {
   heights(): Record<string, number>;
   /** The middle of what the canvas shows, in the coordinates of the document. */
   center(): Point;
+  focus(): void;
 }
 
 interface CanvasProps {
@@ -67,6 +69,8 @@ interface CanvasProps {
   onSelection: (change: (selection: Selection) => Selection) => void;
   onEdit: (edit: GraphEdit) => void;
   onConnect: (connection: CanvasConnection) => void;
+  /** See the inside of a loop. */
+  onOpen: (loop: string) => void;
   /** What the context menu offers to insert. */
   families: Family[];
   /** An item dropped at a place, or picked in the context menu opened there. */
@@ -89,7 +93,7 @@ function useStable<A extends unknown[]>(handler: (...args: A) => void): (...args
 
 const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
   {
-    document, graph, catalog, describe, selection, states, snapshots, quick, families, onSelection, onEdit, onConnect, onAddItem,
+    document, graph, catalog, describe, selection, states, snapshots, quick, families, onSelection, onEdit, onConnect, onOpen, onAddItem,
   }, ref,
 ) {
   const { t } = useTranslation();
@@ -160,6 +164,9 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
       if (!area) return { x: 0, y: 0 };
       return flow.screenToFlowPosition({ x: area.x + area.width / 2, y: area.y + area.height / 2 });
     },
+    focus() {
+      box.current?.focus({ preventScroll: true });
+    },
   }), [flow]);
 
   const selected = (changes: { id: string; selected: boolean }[], kind: keyof Selection) => {
@@ -184,7 +191,11 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
     onEdit({ type: "resize", id, box: { ...box, ...absolute(id, box) } }));
   const collapse = useStable((id: string, collapsed: boolean) =>
     onEdit({ type: "update", id, change: { collapsed } }));
-  const actions = useMemo<NodeActions>(() => ({ resize, collapse }), [resize, collapse]);
+  const open = useStable((id: string) => onOpen(id));
+  const actions = useMemo<NodeActions>(() => ({ resize, collapse, open }), [resize, collapse, open]);
+  const openLoop = useStable((_: ReactMouseEvent, node: AnyNode) => {
+    if (node.type === "step" && node.data.node.kind === FOR_EACH) onOpen(node.id);
+  });
 
   const onNodesChange = useStable((changes: NodeChangeset<AnyNode>) => {
     setNodes((current) => changes.applyTo(current));
@@ -288,6 +299,7 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={connected}
+              onNodeDoubleClick={openLoop}
               isValidConnection={notToItself}
               onMoveEnd={moveEnded}
               deleteKeyCode={null}

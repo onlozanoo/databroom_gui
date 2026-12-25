@@ -4,8 +4,8 @@ rules that are not met and of the rows that fail them."""
 import pandas as pd
 import pytest
 
-from tests.test_workflow_runs import (build, by_node, data_dir, datasets, failed, get, inputs, names, node,  # noqa: F401
-                                      ok, out_dir, publish, put, rows, run, runs)
+from tests.test_workflow_runs import (build, by_node, data_dir, datasets, failed, get, inputs,  # noqa: F401
+                                      names, node, ok, out_dir, publish, put, rows, run, runs)
 
 ROWS = {"measure": "size", "type": "integer"}
 FILLED = {"type": "table", "name": "rows", "expr": "n_rows > 0", "severity": "critical"}

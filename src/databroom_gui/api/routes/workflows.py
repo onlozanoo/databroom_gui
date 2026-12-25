@@ -1,3 +1,4 @@
+import json
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Query, Request
@@ -5,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from databroom_gui.api.routes.datasets import MAX_WINDOW_ROWS
 from databroom_gui.api.routes.tasks import as_task
+from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.session import ProjectSession
 from databroom_gui.projects.workflows import catalog as node_catalog
 
@@ -39,6 +41,8 @@ class RunBody(BaseModel):
     automatic: bool = False  # nobody asked for it: refused when it would read too much
     engine: Optional[Engine] = None  # the general one: for a workflow and a project that set none
     parameters: Dict[str, Any] = {}  # values of its parameters only for this run
+    rounds: Dict[str, Any] = {}  # loop -> the value of the round that a preview, or a look inside it, runs
+    loop: Optional[str] = None  # run one round of it to see its inside: the targets are nodes in there
 
 
 class OutputTarget(BaseModel):
@@ -84,12 +88,14 @@ class ComponentBody(BaseModel):
     node: str
     mode: Literal["pinned", "live", "embedded"]
     digest: Optional[str] = None  # the version; without it, the latest one
+    loop: Optional[str] = None  # the one the node is in
 
 
 class CollapseBody(BaseModel):
     document: Dict[str, Any]
     nodes: List[str]
     label: Optional[str] = None
+    loop: Optional[str] = None  # the one they are in
 
 
 class NodeSnapshotBody(BaseModel):
@@ -140,14 +146,15 @@ def empty_cache(request: Request) -> Dict[str, Any]:
 def check(body: CheckBody, request: Request) -> Dict[str, Any]:
     """The problems and ports of a document that is being edited, without saving it: ``issues``, ``ports``, the code
     to confirm (``untrusted``), what each node can take from somewhere else (``bindings``), what may not be what was
-    meant (``notices``), what the ``parameters`` are worth and how the ``components`` of its nodes stand."""
+    meant (``notices``), what the ``parameters`` are worth and how the ``components`` of its nodes stand. ``inside`` has
+    the same of the graph of each loop."""
     return _session(request).check_document(body.document)
 
 
 @router.post("/workflows/collapse")
 def collapse(body: CollapseBody, request: Request) -> Dict[str, Any]:
     """``document`` with the chain of ``nodes`` as one subpipeline node (``node_id``). Nothing is saved or run."""
-    return _session(request).collapse_document(body.document, body.nodes, body.label)
+    return _session(request).collapse_document(body.document, body.nodes, body.label, body.loop)
 
 
 @router.post("/workflows/subpipelines")
@@ -174,7 +181,7 @@ def component_versions(component_id: str, request: Request) -> Dict[str, Any]:
 def component(body: ComponentBody, request: Request) -> Dict[str, Any]:
     """What a node would have at another version of what it was made from, or following it another way, what changes and
     the problems it would have. Nothing is saved."""
-    return _session(request).component_change(body.document, body.node, body.mode, body.digest)
+    return _session(request).component_change(body.document, body.node, body.mode, body.digest, body.loop)
 
 
 @router.post("/workflows/snapshots")
@@ -238,18 +245,21 @@ def export(workflow_id: str, body: ExportBody, request: Request) -> Dict[str, An
 @router.post("/workflows/{workflow_id}/run")
 def run(workflow_id: str, body: RunBody, request: Request):
     """Run a workflow as it is at ``revision``: the run (status of every node, outputs, ``parameters`` with the
-    ``level`` of each value, ``stale``), or a task. 422 ``workflow_missing_parameter``: one has no value. A new one
-    cancels the one of the same workflow and mode that is still running."""
+    ``level`` of each value, ``stale``), or a task. 422 ``workflow_missing_parameter``: one has no value. With ``loop``,
+    one round of it, whose nodes are those of the answer (``loop`` says which round). A new one cancels the one of the
+    same workflow and mode that is still running."""
     session = _session(request)
     return as_task(request, "workflow", _name(request, workflow_id), None,
                    lambda: session.run_workflow(workflow_id, body.revision, body.scope, body.targets, body.mode,
-                                                body.sample_rows, body.engine, body.automatic, body.parameters),
-                   key=f"{workflow_id} {body.mode}")
+                                                body.sample_rows, body.engine, body.automatic, body.parameters,
+                                                body.rounds, body.loop),
+                   key=f"{workflow_id} {'' if body.loop is None else 'inside '}{body.mode}")
 
 
 @router.get("/workflows/{workflow_id}/progress")
 def progress(workflow_id: str, request: Request) -> Dict[str, Any]:
-    """How the runs under way go: ``full`` and ``preview``, each node id -> status, or null when none is running."""
+    """How the runs under way go: ``full``, ``preview`` and ``inside`` (a round of a loop), each node id -> status, or
+    null when none is running, and the ``rounds`` of the complete one: loop -> ``done`` and ``total``."""
     return _session(request).workflow_progress(workflow_id)
 
 
@@ -272,24 +282,34 @@ def node_snapshot(workflow_id: str, node_id: str, body: NodeSnapshotBody, reques
 
 
 @router.get("/workflows/{workflow_id}/nodes/{node_id}/inputs")
-def node_inputs(workflow_id: str, node_id: str, request: Request, engine: Optional[Engine] = None) -> Dict[str, Any]:
+def node_inputs(workflow_id: str, node_id: str, request: Request, engine: Optional[Engine] = None,
+                loop: Optional[str] = None, rounds: Optional[str] = None) -> Dict[str, Any]:
     """The columns and engine that reach a node (on the first rows), for its forms: ``inputs``, the ``engine`` the
     node works in and ``problem``. A branch that no decision chooses has its columns too. ``engine``: the general one,
-    as in a run."""
-    return _session(request).workflow_node_inputs(workflow_id, node_id, engine)
+    as in a run. ``loop``: the one the node is in. ``rounds``: as in a run, in JSON."""
+    try:
+        chosen = json.loads(rounds) if rounds else {}
+    except ValueError:
+        chosen = None
+    if not isinstance(chosen, dict):
+        raise ProjectError("invalid_request", "'rounds' is a JSON object", status_code=422)
+    return _session(request).workflow_node_inputs(workflow_id, node_id, engine, loop, chosen)
 
 
 @router.get("/workflows/{workflow_id}/runs")
 def runs(workflow_id: str, request: Request) -> List[Dict[str, Any]]:
-    """The last full run and the last preview."""
+    """The last full run, the last preview and the last ones inside a loop."""
     return _session(request).workflow_runs(workflow_id)
 
 
 @router.get("/workflows/{workflow_id}/runs/{run_id}/rows")
 def run_rows(workflow_id: str, run_id: str, request: Request, node: str = Query(...),
-             offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=MAX_WINDOW_ROWS)) -> Dict[str, Any]:
-    """A window of the rows of one node of a run."""
-    return _session(request).workflow_run_rows(workflow_id, run_id, node, offset, limit)
+             offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=MAX_WINDOW_ROWS),
+             port: Optional[str] = None,
+             round_number: Optional[int] = Query(None, ge=1, alias="round")) -> Dict[str, Any]:
+    """A window of the rows of one node of a run. Of a loop: ``port``, which of its tables (the first one without it),
+    and ``round``, only the rows of that one."""
+    return _session(request).workflow_run_rows(workflow_id, run_id, node, offset, limit, port, round_number)
 
 
 @router.get("/workflows/{workflow_id}/runs/{run_id}/failing-rows")
@@ -303,9 +323,10 @@ def failing_rows(workflow_id: str, run_id: str, request: Request, node: str = Qu
 
 @router.get("/workflows/{workflow_id}/runs/{run_id}/profile")
 def run_profile(workflow_id: str, run_id: str, request: Request, node: str = Query(...),
-                top: int = Query(5, ge=1, le=50)) -> Dict[str, Any]:
-    """Schema and statistics of the rows of one node of a run."""
-    return _session(request).workflow_run_profile(workflow_id, run_id, node, top)
+                top: int = Query(5, ge=1, le=50), port: Optional[str] = None,
+                round_number: Optional[int] = Query(None, ge=1, alias="round")) -> Dict[str, Any]:
+    """Schema and statistics of the rows of one node of a run. ``port`` and ``round`` as for its rows."""
+    return _session(request).workflow_run_profile(workflow_id, run_id, node, top, port, round_number)
 
 
 @router.post("/workflows/{workflow_id}/runs/{run_id}/publish")

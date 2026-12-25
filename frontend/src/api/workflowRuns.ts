@@ -45,6 +45,68 @@ export interface CheckResult {
   values: Record<string, Scalar>;
 }
 
+/** A table as it was shown: its first rows, of ``total``. */
+export interface ShownTable {
+  columns: string[];
+  rows: CellValue[][];
+  total: number;
+}
+
+export interface Shown {
+  text: string | null;
+  table: ShownTable | null;
+}
+
+/** What a loop gathered, in the order of its rounds: of a dictionary, each value with that of its round. */
+export interface Gathered {
+  as: "list" | "tuple" | "set" | "dict";
+  type: string;
+  key_type?: string;
+  items: (Scalar | [Scalar, Scalar])[];
+}
+
+/** One of the things a loop gives. */
+export interface LoopOutput {
+  name: string;
+  type: string;
+  rows: number | null;
+  columns: { name: string; dtype: string }[] | null;
+  value: Gathered | null;
+}
+
+export interface RoundRun {
+  /** From 1. */
+  number: number;
+  value: Scalar;
+  status: "success" | "failed" | "cancelled" | "not_run";
+  message: string | null;
+  /** The node inside that failed. */
+  node: string | null;
+  /** The rules of an assert that stopped it. */
+  checks?: CheckResult[] | null;
+  /** How many each output got. */
+  rows: Record<string, number>;
+  shown: ({ node: string } & Shown)[];
+  left_out: string[];
+}
+
+export interface NodeRounds {
+  total: number;
+  values: Scalar[];
+  /** Those that ran: a single one in a preview. */
+  ran: RoundRun[];
+  /** The outputs that no round gave. */
+  left_out: string[];
+}
+
+export interface Warning {
+  code: string;
+  message: string;
+  /** In a loop: which node inside says it, and in how many rounds, with the values of the first ones. */
+  node?: string;
+  rounds?: { count: number; values: Scalar[] };
+}
+
 export interface NodeRun {
   node_id: string;
   status: NodeStatus;
@@ -83,8 +145,12 @@ export interface NodeRun {
   /** The branches that reached it, and the ones that did not run. */
   branches?: { used: string[]; missing: string[] } | null;
   checks?: CheckResult[] | null;
+  /** Of a loop: how its rounds went, and each thing it gives, by its port. */
+  rounds?: NodeRounds | null;
+  outputs?: Record<string, LoopOutput> | null;
+  shown?: Shown | null;
   /** It went well, but something has to be known. */
-  warnings?: { code: string; message: string }[];
+  warnings?: Warning[];
   /** What made it changed since. */
   stale: boolean;
   /** Where its rows are now; null: they have to be computed again. */
@@ -112,6 +178,8 @@ export interface WorkflowRun {
   skipped_outputs?: Record<string, string>;
   /** What each parameter was worth, and where that came from. */
   parameters?: UsedParameter[];
+  /** The round of a loop that was run to see its inside: the nodes are those in there. */
+  loop?: { node: string; number: number; value: Scalar; total: number; values: Scalar[] } | null;
   nodes: NodeRun[];
 }
 
@@ -126,6 +194,10 @@ export interface RunRequest {
   automatic: boolean;
   /** Values of parameters only for this run. */
   parameters?: Record<string, Scalar>;
+  /** The value of the round of each loop that a preview runs. */
+  rounds?: Record<string, Scalar>;
+  /** Run one round of it to see its inside: the ``targets`` are nodes in there. */
+  loop?: string | null;
 }
 
 /** The values that were only for a run, to have it again. */
@@ -137,7 +209,7 @@ const url = (id: string, rest: string) => `/workflows/${encodeURIComponent(id)}/
 
 export const runsKey = runsOf;
 
-/** The last complete run and the last preview. */
+/** The last complete run and the last preview, and those of the last round that was looked inside. */
 export function useWorkflowRuns(project: string, id: string | null) {
   return useQuery({
     queryKey: runsKey(project, id ?? ""),
@@ -151,7 +223,13 @@ export function useWorkflowRuns(project: string, id: string | null) {
 export const startRun = (id: string, request: RunRequest, onTask: (task: string) => void) =>
   runTask<WorkflowRun>("POST", url(id, "run"), request, undefined, onTask);
 
-export type Progress = Record<RunMode, Record<string, NodeStatus | "queued" | "running" | "retrying"> | null>;
+type NodesUnderWay = Record<string, NodeStatus | "queued" | "running" | "retrying">;
+export interface Progress extends Record<RunMode, NodesUnderWay | null> {
+  /** Of the round that is run to see the inside of a loop. */
+  inside?: NodesUnderWay | null;
+  /** How many each loop of the complete run has done. */
+  rounds?: Record<string, { done: number; total: number }> | null;
+}
 
 /** How the runs under way go, asked while there is one. */
 export function useRunProgress(project: string, id: string | null, running: boolean) {
@@ -174,16 +252,31 @@ export interface RunRows {
   sample: boolean;
 }
 
-export function useRunRows(project: string, id: string, run: string | undefined, node: string, offset: number, limit: number) {
+/** Which of the tables of a node: that of one of its outputs, and only the rows of a round of a loop (from 1). */
+export interface TableAsked {
+  node: string;
+  port?: string;
+  round?: number;
+}
+
+const askedTable = ({ node, port, round }: TableAsked) => new URLSearchParams({
+  node, ...(port === undefined ? {} : { port }), ...(round === undefined ? {} : { round: String(round) }),
+});
+
+export function useRunRows(
+  project: string, id: string, run: string | undefined, table: TableAsked, offset: number, limit: number,
+) {
+  const { node, port = null, round = null } = table;
   return useQuery({
-    queryKey: ["workflow-results", project, id, run, node, "rows", offset],
-    queryFn: () => getJson<RunRows>(url(id, `runs/${run}/rows?node=${encodeURIComponent(node)}&offset=${offset}&limit=${limit}`)),
+    queryKey: ["workflow-results", project, id, run, node, port, round, "rows", offset],
+    queryFn: () => getJson<RunRows>(url(id, `runs/${run}/rows?${askedTable(table)}&offset=${offset}&limit=${limit}`)),
     enabled: run !== undefined,
     retry: false,
     staleTime: Infinity, // the results of a run do not change
     gcTime: 60_000,
-    // while other rows, or a new run, of the same node are on their way
-    placeholderData: (previous: RunRows | undefined, query) => (query?.queryKey[4] === node ? previous : undefined),
+    // while other rows, or a new run, of the same table are on their way
+    placeholderData: (previous: RunRows | undefined, query) =>
+      (query?.queryKey[4] === node && query.queryKey[5] === port && query.queryKey[6] === round ? previous : undefined),
   });
 }
 
@@ -203,10 +296,10 @@ export function useFailingRows(
   });
 }
 
-export function useRunProfile(project: string, id: string, run: string | undefined, node: string) {
+export function useRunProfile(project: string, id: string, run: string | undefined, table: TableAsked) {
   return useQuery({
-    queryKey: ["workflow-results", project, id, run, node, "profile"],
-    queryFn: () => getJson<DatasetProfile & { sample: boolean }>(url(id, `runs/${run}/profile?node=${encodeURIComponent(node)}`)),
+    queryKey: ["workflow-results", project, id, run, table.node, table.port ?? null, table.round ?? null, "profile"],
+    queryFn: () => getJson<DatasetProfile & { sample: boolean }>(url(id, `runs/${run}/profile?${askedTable(table)}`)),
     enabled: run !== undefined,
     retry: false,
     staleTime: Infinity,
@@ -238,7 +331,10 @@ export interface RunRecord {
   /** Missing in older records, as the next one. */
   parameters?: UsedParameter[];
   skipped_outputs?: Record<string, string>;
-  nodes: Omit<NodeRun, "columns" | "stale" | "kept">[];
+  nodes: (Omit<NodeRun, "columns" | "stale" | "kept" | "rounds" | "outputs" | "shown"> & {
+    /** Of a loop, how many went well and how many failed. */
+    rounds?: { total: number; done: number; failed: number } | null;
+  })[];
 }
 
 // under the key of the runs: whatever makes those be asked again does the same with this
@@ -259,8 +355,9 @@ export function useForgetHistory(project: string, id: string) {
   });
 }
 
-/** Put a run that has just ended in what is known, in the place of the one of its mode. */
+/** Put a run that has just ended in what is known, in the place of the one of its mode: of the workflow, or of the inside
+ *  of a loop. */
 export function keepRun(client: QueryClient, project: string, id: string, run: WorkflowRun) {
   client.setQueryData<WorkflowRun[]>(runsKey(project, id), (known = []) =>
-    [...known.filter((item) => item.mode !== run.mode), run]);
+    [...known.filter((item) => item.mode !== run.mode || Boolean(item.loop) !== Boolean(run.loop)), run]);
 }

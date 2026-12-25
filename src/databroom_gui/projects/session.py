@@ -93,11 +93,11 @@ class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistor
         # workflow id -> the documents before the changes made to it, and the ones undone (projects/workflows.py)
         self._workflow_undo: Dict[str, List[Dict[str, Any]]] = {}
         self._workflow_redo: Dict[str, List[Dict[str, Any]]] = {}
-        # workflow id -> {"full" | "preview": the last run of that mode} (projects/workflow_runs.py), and the
-        # results Core keeps between runs
+        # workflow id -> {what: the last run of that} (RUN_KEYS in projects/workflow_runs.py), and the results Core
+        # keeps between runs
         self._runs: Dict[str, Dict[str, Any]] = {}
         self._workflow_cache: Any = None
-        self._progress: Dict[Tuple[str, str], Dict[str, str]] = {}
+        self._progress: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._hashes: Dict[str, Tuple[List[int], str]] = {}  # file -> its stamp and its hash
         self._component_files: Dict[str, Tuple[List[Any], Dict[str, Any]]] = {}  # file -> its stamp and its version
         # Datasets that work on a sample -> the last time all their rows were processed (no data is kept)

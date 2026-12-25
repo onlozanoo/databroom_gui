@@ -11,18 +11,19 @@ import { customKey, projectKey, useProject } from "../../api/projects";
 import { useOperations } from "../../api/queries";
 import type { ProjectState } from "../../api/types";
 import {
-  changeComponent, checkWorkflow, collapseNodes, readOwnOperation, readSubpipeline, sourceOfSnapshot, takeNodeSnapshot,
-  useNodeInputs, useSnapshotStates, useWorkflowCatalog, workflowKey, type FollowMode, type NodeComponent, type NodeSnapshot,
-  type SnapshotState, type Workflow, type WorkflowDocument, type WorkflowNode,
+  changeComponent, collapseNodes, readOwnOperation, readSubpipeline, sourceOfSnapshot, takeNodeSnapshot, useNodeInputs,
+  useSnapshotStates, useWorkflowCatalog, workflowKey, type FollowMode, type GraphIssue, type NodeComponent, type NodeSnapshot,
+  type SnapshotState, type Workflow, type WorkflowDocument, type WorkflowGraph, type WorkflowNode,
 } from "../../api/workflows";
-import { givenIn } from "../../api/workflowRuns";
+import type { Scalar } from "../../api/parameters";
+import { givenIn, useWorkflowRuns } from "../../api/workflowRuns";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import type { WorkflowPlace } from "../../workspace/links";
 import { takesOf, type NodeValues } from "./Bindings";
 import { Canvas, type CanvasConnection, type CanvasHandle, type Selection } from "./Canvas";
-import { copyItems, pasteItems, type Clip } from "./clipboard";
+import { copyItems, misplaced, pasteItems, type Clip } from "./clipboard";
 import { firstSettings, LOOKING, valuesFor, withPlaces, written, type Bindings, type Reconfigure } from "./decisions";
 import { DeleteWorkflowDialog, ExportWorkflowDialog, ImportWorkflowDialog, NewWorkflowDialog } from "./Dialogs";
 import {
@@ -30,8 +31,13 @@ import {
 } from "./graphAdapter";
 import { EngineDialog, useEngineLevels } from "./Engines";
 import {
-  lackingParameters, policyOf, useExecution, type Asked, type ErrorPolicy, type Execution, type ExecutionMode,
+  lackingParameters, policyOf, runnableNodes, useExecution, type Asked, type ErrorPolicy, type Execution, type ExecutionMode,
 } from "./execution";
+import { LoopPath } from "./LoopPath";
+import {
+  bodyOf, COLLECTION, firstLoop, FOR_EACH, INPUTS, isInner, isNotInside, knownRounds, LOOP_INPUT, loopIn, NAMED, ROUND,
+  tablesOf, variableFrom, viewOf, withTableFrom,
+} from "./loops";
 import { NodePanel } from "./NodePanel";
 import {
   applyChange, carriedBy, carriedOperation, nodeOperation, parametersOf, quickParams, withParameters, type ConfigChange,
@@ -45,7 +51,8 @@ import { ResultsPanel } from "./ResultsPanel";
 import { RunMenu } from "./RunMenu";
 import { QuickParameters, type NodeForm } from "./Parameters";
 import styles from "./PipelineBuilder.module.css";
-import { openWorkflow, useWorkflowEditor, useWorkflowStore } from "./store";
+import { useScope, type Scope } from "./scope";
+import { chooseRound, enterLoop, openWorkflow, usePlaceInside, useWorkflowEditor, useWorkflowStore } from "./store";
 import { measuresOf } from "./ValueSettings";
 import { ParametersOfWorkflow, RunValuesDialog } from "./WorkflowParameters";
 
@@ -59,11 +66,11 @@ const NODE = { width: 220, height: 80, below: 140 };
 /** How far a copy is put from what it copies. */
 const PASTE_OFFSET = 40;
 
-/** The name of a new output: "result", or "result_2"... when it is taken. */
-function outputName(nodes: WorkflowNode[]): string {
-  const taken = new Set(nodes.filter((node) => node.kind === "output").map((node) => node.config.name));
-  let name = "result";
-  for (let number = 2; taken.has(name); number++) name = `result_${number}`;
+/** The name of a new output, or of what a loop gathers: "result", or "result_2"... when it is taken. */
+function newName(nodes: WorkflowNode[], stem = "result"): string {
+  const taken = new Set(nodes.filter((node) => NAMED.has(node.kind)).map((node) => node.config.name));
+  let name = stem;
+  for (let number = 2; taken.has(name); number++) name = `${stem}_${number}`;
   return name;
 }
 
@@ -71,6 +78,26 @@ export function PipelineBuilder() {
   const project = useProject();
   if (!project.data) return null;
   return <Builder key={project.data.path} project={project.data} />;
+}
+
+/** What a run of all of it would be. */
+const FOR_ALL: Pick<Asked, "scope" | "targets"> = { scope: "all", targets: [] };
+const NO_NODE: WorkflowNode = { id: "", kind: "", config: {} };
+
+/** Why no round of a loop can run, whatever is inside: something of its own (``issue``), or before it. */
+function whyClosed(flow: WorkflowDocument, graph: WorkflowGraph, loop: string): { issue: GraphIssue | null } | null {
+  // that it gives nothing yet does not matter to who looks inside
+  const issues = graph.issues.filter((issue) => issue.node_id !== loop || !(isInner(issue) || issue.code === "workflow_nothing_given"));
+  if (runnableNodes(flow, { ...graph, issues }).has(loop)) return null;
+  return { issue: issues.find((issue) => issue.node_id === loop) ?? null };
+}
+
+/** Every problem of a workflow: those of the inside of a loop as they are said in there. */
+function allIssues(flow: WorkflowDocument, graph: WorkflowGraph) {
+  type Listed = { issue: GraphIssue; inside: WorkflowNode | null; document: WorkflowDocument };
+  const own = graph.issues.filter((issue) => !isInner(issue)).map((issue): Listed => ({ issue, inside: null, document: flow }));
+  return [...own, ...flow.definition.nodes.flatMap((node): Listed[] => (graph.inside?.[node.id]?.issues ?? [])
+    .map((issue) => ({ issue, inside: node, document: viewOf(flow, node.id) ?? flow })))];
 }
 
 /** Put a new node where it was asked for. */
@@ -111,8 +138,23 @@ function Builder({ project }: { project: ProjectState }) {
   const origins = useMemo(
     () => [datasets, pipelines, ownFiles, ofProject, computer], [datasets, pipelines, ownFiles, ofProject, computer],
   );
-  const { document, graph, edit, read } = editor;
-  const engine = useEngineLevels(document, (project.manifest.settings as { engine?: unknown } | undefined)?.engine);
+  /** The workflow, whatever is on screen; ``document`` and what goes with it are those of the inside of a loop, when one is
+   *  open. */
+  const { document: flow, graph: flowGraph } = editor;
+  const { opened, rounds } = usePlaceInside(project.path, current?.id ?? "");
+  const loopNode = loopIn(flow, opened);
+  const loop = loopNode?.id ?? null;
+  const runsKept = useWorkflowRuns(project.path, current?.id ?? null).data;
+  const roundsKnown = useMemo(() => (loopNode ? knownRounds(loopNode, runsKept ?? []) : null), [loopNode, runsKept]);
+  const round: Scalar | undefined = loop !== null && loop in rounds ? rounds[loop] : roundsKnown?.values[0];
+  const outer = useScope(editor, null);
+  const scope = useScope(editor, loop, round);
+  const { document, graph, edit, read, check } = scope;
+  // it was removed, here or by undoing
+  useEffect(() => {
+    if (flow && current && opened !== null && loop === null) enterLoop(project.path, current.id, null);
+  }, [flow, current, opened, loop, project.path]);
+  const engine = useEngineLevels(flow, (project.manifest.settings as { engine?: unknown } | undefined)?.engine);
   const untrusted = graph?.untrusted;
   const describe = useCallback(
     (node: WorkflowNode) => nodeText(
@@ -132,6 +174,7 @@ function Builder({ project }: { project: ProjectState }) {
   useEffect(() => {
     if (!place?.workflow) return;
     setSelection({ nodes: place.node ? [place.node] : [], edges: [] });
+    enterLoop(project.path, place.workflow, null);
     openWorkflow(project.path, place.workflow);
   }, [place, project.path]);
   const added = (state: ProjectState & { workflow: Workflow }) => {
@@ -139,6 +182,22 @@ function Builder({ project }: { project: ProjectState }) {
     setDialog(null);
     select(state.workflow.id);
   };
+
+  /** The focus goes to the canvas once the workflow is on screen again. */
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (loop === null && leaving.current) canvas.current?.focus();
+    leaving.current = false;
+  }, [loop]);
+  /** Show the inside of a loop, or the workflow, with something of it selected. */
+  const goTo = (inside: string | null, chosen: Selection = NOTHING) => {
+    if (!current) return;
+    leaving.current = inside === null;
+    if (inside !== loop) setNotice(null);
+    enterLoop(project.path, current.id, inside);
+    setSelection(chosen);
+  };
+  const pickRound = (of: string, value: Scalar | undefined) => current && chooseRound(project.path, current.id, of, value);
 
   /** A free place for something new: under the selected node or note, else in the middle of what is shown. */
   const spot = (): Point => {
@@ -178,6 +237,9 @@ function Builder({ project }: { project: ProjectState }) {
   const add = (item: PaletteItem, position?: Point) => {
     const base = read();
     if (!base) return;
+    if (loop !== null && isNotInside(item.kind)) {
+      return setNotice(t(item.kind === FOR_EACH ? "loops.noNested" : "loops.noSources"));
+    }
     if (item.kind === "group") return group(position);
     if (item.kind === "note" || item.kind === "markdown") {
       const id = newId("a");
@@ -196,7 +258,13 @@ function Builder({ project }: { project: ProjectState }) {
     if (item.kind === "snapshot") {
       return void inThisWorkflow(() => sourceOfSnapshot(item.name), ({ source, snapshot }) => place({ source }, undefined, { snapshot }));
     }
-    if (item.kind === "output") return place({ name: outputName(base.definition.nodes) });
+    if (item.kind === "output") return place({ name: newName(base.definition.nodes) });
+    if (item.kind === COLLECTION) return place({ name: newName(base.definition.nodes, "values"), as: "list", type: "string" });
+    if (item.kind === LOOP_INPUT) return place(item.name === ROUND ? {} : { input: item.name });
+    if (item.kind === FOR_EACH) {
+      return place(firstLoop("result", [newId("n"), newId("n"), newId("e")],
+        variableFrom("", (base.definition.parameters ?? []).map((parameter) => parameter.id))));
+    }
     if (item.kind === "custom") {
       const found = ownItem(own, item.name);
       return found && void inThisWorkflow(() => readOwnOperation(found), ({ label, config, component, state }) => {
@@ -219,7 +287,7 @@ function Builder({ project }: { project: ProjectState }) {
 
   /** The workflow on screen: what was asked of one is not put in another. */
   const shown = useRef("");
-  shown.current = current?.id ?? "";
+  shown.current = `${current?.id ?? ""} ${loop ?? ""}`;
   /** Do ``use`` with what the server answers, or say why it cannot; nothing of it once another workflow is on screen. */
   const inThisWorkflow = async <T,>(ask: () => Promise<T | null>, use: (answer: T) => void) => {
     const workflow = shown.current;
@@ -257,7 +325,7 @@ function Builder({ project }: { project: ProjectState }) {
     for (;;) {
       const base = read();
       if (!base) return null;
-      const made = await changeComponent(base, node, mode, digest);
+      const made = await changeComponent(scope.whole(base), node, mode, digest, loop);
       if (read() === base) return made; // else it changed meanwhile: from what it is now
     }
   }, ({ config, component, bindings }) => edit((doc) => applyGraphEdit(doc, {
@@ -276,14 +344,16 @@ function Builder({ project }: { project: ProjectState }) {
         const frames = groupsOf(base).filter((item) => chosenIds.includes(item.id));
         const inside = new Set([...chosenIds, ...frames.flatMap((item) => item.nodes ?? [])]);
         const nodes = base.definition.nodes.filter((node) => inside.has(node.id)).map((node) => node.id);
-        const made = await collapseNodes(base, nodes, frames.length === 1 ? frames[0].label || undefined : undefined);
+        const made = await collapseNodes(
+          scope.whole(base), nodes, frames.length === 1 ? frames[0].label || undefined : undefined, loop,
+        );
         if (shown.current !== workflow) return;
         if (read() !== base) continue; // it changed meanwhile: from what it is now
-        const empty = groupsOf(made.document).filter((item) => frames.some((frame) => frame.id === item.id)
+        const now = loop === null ? made.document : viewOf(made.document, loop)!;
+        const empty = groupsOf(now).filter((item) => frames.some((frame) => frame.id === item.id)
           && !item.annotations?.length && (item.nodes ?? []).every((id) => id === made.node_id));
         edit(() => (empty.length
-          ? applyGraphEdit(made.document, { type: "remove", nodes: empty.map((item) => item.id), edges: [] })
-          : made.document));
+          ? applyGraphEdit(now, { type: "remove", nodes: empty.map((item) => item.id), edges: [] }) : now));
         return chosen(made.node_id);
       }
     } catch (error) {
@@ -297,6 +367,11 @@ function Builder({ project }: { project: ProjectState }) {
 
   /** Put ``content`` in the workflow, ``times`` offsets away from where it was copied, and select it. */
   const put = (content: Clip, times: number) => {
+    const wrong = misplaced(content, loop !== null);
+    if (wrong.length) {
+      return setNotice(t(loop === null ? "loops.onlyInside" : wrong.some((node) => node.kind === FOR_EACH) ? "loops.noNested"
+        : "loops.noSources"));
+    }
     let made: string[] = [];
     edit((doc) => {
       const result = pasteItems(doc, content, { x: times * PASTE_OFFSET, y: times * PASTE_OFFSET });
@@ -361,7 +436,7 @@ function Builder({ project }: { project: ProjectState }) {
       if (!candidate || candidate === base) return null;
       const set = Object.keys(change.set);
       if (set.length) {
-        const checked = await checkWorkflow(candidate);
+        const checked = await check(candidate);
         const refused = checked.issues.find((issue) => issue.node_id === nodeId && issue.code === "workflow_invalid_config"
           && set.some((name) => issue.message.includes(`parameter '${name}'`)));
         if (refused) return issueText(t, refused, candidate, describe);
@@ -373,13 +448,16 @@ function Builder({ project }: { project: ProjectState }) {
     return next;
   };
 
-  /** Keep a change once Core has read it and it brings no new problem to ``node``. */
-  const attempt = (change: (doc: WorkflowDocument) => WorkflowDocument, node?: string): Promise<string | null> => {
+  /** Keep a change of the workflow, or of the inside of a loop, once Core has read it and it brings no new problem to
+   *  ``node``. */
+  const attemptIn = ({ graph, read, check, edit }: Scope) => (
+    change: (doc: WorkflowDocument) => WorkflowDocument, node?: string,
+  ): Promise<string | null> => {
     const next = configuring.current.then(async () => {
       const base = read();
       const candidate = base && change(base);
       if (!candidate || candidate === base) return null;
-      const checked = await checkWorkflow(candidate);
+      const checked = await check(candidate);
       const before = new Set(graph?.issues.map((issue) => issue.code + issue.message));
       const refused = checked.issues.find((issue) => (issue.node_id === node || issue.code === "workflow_cycle")
         && !before.has(issue.code + issue.message));
@@ -406,18 +484,20 @@ function Builder({ project }: { project: ProjectState }) {
       const base = now && first(now);
       const node = base?.definition.nodes.find((item) => item.id === nodeId);
       if (!base || !node) return null;
-      const put = (made: WorkflowNode) => applyGraphEdit(base, {
-        type: "config", node: nodeId, config: made.config, bindings: made.bindings ?? {},
+      const put = (item: WorkflowNode) => applyGraphEdit(base, {
+        type: "config", node: nodeId, config: item.config, bindings: item.bindings ?? {},
       });
-      const { config, bindings: given = node.bindings ?? {} } = change(node);
+      const made = change(node);
+      if (made === null || typeof made === "string") return made;
+      const { config, bindings: given = node.bindings ?? {} } = made;
       const wanted = { ...node, config, bindings: given };
-      const names = (await checkWorkflow(put(wanted))).bindings?.[nodeId];
+      const names = (await check(put(wanted))).bindings?.[nodeId];
       const { bindings, lacking } = valuesFor(wanted, names, base.definition.parameters ?? []);
       const whole = written({ ...wanted, bindings: withPlaces(bindings, lacking) });
       if (whole) {
         const before = new Set(graph?.issues.map((issue) => issue.code + issue.message));
         const candidate = put(whole);
-        const refused = (await checkWorkflow(candidate)).issues.find((issue) => issue.node_id === nodeId
+        const refused = (await check(candidate)).issues.find((issue) => issue.node_id === nodeId && !isInner(issue)
           && OF_SETTINGS.has(issue.code) && !before.has(issue.code + issue.message));
         if (refused) return issueText(t, refused, candidate, describe);
       }
@@ -441,9 +521,13 @@ function Builder({ project }: { project: ProjectState }) {
   const operation = !selected || !catalog.data ? null
     : selected.kind === "custom" ? carriedOperation(ownDefinition, operations.data ?? [])
     : nodeOperation(selected, catalog.data, operations.data ?? []);
-  const known = selected && selected.kind !== "source" && selected.kind !== "output" && editor.saved?.document.definition.nodes.some((node) => node.id === selected.id);
+  const savedNodes = loop === null ? editor.saved?.document.definition.nodes
+    : bodyOf(loopIn(editor.saved?.document, loop) ?? NO_NODE).nodes;
+  // inside a loop an output says how the tables of the rounds go together, by their columns
+  const looks = selected && !(loop === null ? ["source", "output"] : [LOOP_INPUT, COLLECTION]).includes(selected.kind);
+  const known = looks && savedNodes?.some((node) => node.id === selected.id);
   const reaching = useNodeInputs(project.path, current?.id ?? "", known ? selected.id : null, editor.saved?.revision ?? "",
-    engine.general);
+    engine.general, { loop, rounds });
 
   /** The steps selected: what a part of a run is asked with. */
   const chosenSteps = selection.nodes.filter((id) => document?.definition.nodes.some((node) => node.id === id));
@@ -451,21 +535,29 @@ function Builder({ project }: { project: ProjectState }) {
     await configuring.current; // what was being typed
     return editor.settle();
   }, [editor.settle]);
+  /** The parameters without a value that would be needed; a round of a loop needs those of all of it. */
+  const lackingFor = useCallback((what?: Pick<Asked, "scope" | "targets">) => (!flow || !flowGraph ? []
+    : lackingParameters(flow, flowGraph, what && loop !== null ? { scope: "until", targets: [loop] } : what)), [flow, flowGraph, loop]);
+  const closed = useMemo(() => {
+    const problem = flow && flowGraph && loop !== null ? whyClosed(flow, flowGraph, loop) : null;
+    return { why: problem, problem: problem !== null, waits: loop !== null && lackingFor(FOR_ALL).length > 0 };
+  }, [flow, flowGraph, loop, lackingFor]);
+  const onRoundGone = useCallback(() => {
+    if (current && loop !== null) chooseRound(project.path, current.id, loop, undefined);
+  }, [current, loop, project.path]);
   const running = useExecution({
     project: project.path, id: current?.id ?? null, document, graph, revision: editor.saved?.revision ?? null, origins,
-    unsent: editor.unsent, settle, engine: engine.general, selected: selected?.id ?? null,
+    unsent: editor.unsent, settle, engine: engine.general, selected: selected?.id ?? null, loop, rounds, closed, onRoundGone,
   });
   /** The run that waits for the values of its parameters. */
   const [asking, setAsking] = useState<Asked | null>(null);
-  const lacking = useMemo(
-    () => (document && graph ? lackingParameters(document, graph) : []), [document, graph],
-  );
-  const declared = document?.definition.parameters ?? NO_PARAMETERS;
+  const lacking = useMemo(() => lackingFor(), [lackingFor]);
+  const declared = flow?.definition.parameters ?? NO_PARAMETERS;
   const execution: Execution = {
     ...running,
     start: async (what) => {
       // what was asked with other values has them already, unless one is missing since
-      const missing = document && graph ? lackingParameters(document, graph, what).filter((id) => !(id in (what.parameters ?? {}))) : [];
+      const missing = lackingFor(what).filter((id) => !(id in (what.parameters ?? {})));
       if (missing.length) setAsking(what);
       else await running.start(what);
     },
@@ -483,8 +575,9 @@ function Builder({ project }: { project: ProjectState }) {
     }, ({ snapshot }) => edit((doc) => applyGraphEdit(doc, { type: "snapshot", node, snapshot })));
     setFreezing(null);
   };
-  const setMode = (mode: ExecutionMode) => edit((doc) => ({ ...doc, execution: { ...doc.execution, mode } }));
-  const setPolicy = (policy: ErrorPolicy) => edit((doc) => ({ ...doc, execution: { ...doc.execution, error_policy: policy } }));
+  const setMode = (mode: ExecutionMode) => editor.edit((doc) => ({ ...doc, execution: { ...doc.execution, mode } }));
+  const setPolicy = (policy: ErrorPolicy) =>
+    editor.edit((doc) => ({ ...doc, execution: { ...doc.execution, error_policy: policy } }));
 
   const columnsHint = (): string | null => {
     if (!operation?.params.some((param) => param.kind === "column" || param.kind === "columns") || !document) return null;
@@ -495,7 +588,7 @@ function Builder({ project }: { project: ProjectState }) {
     return t("pipeline.columnsUnknown", { message });
   };
   const values: NodeValues | null = selected && document && graph && catalog.data ? {
-    node: selected, document, takes: takesOf(graph, selected.id), worth: graph.parameters ?? [], describe, attempt,
+    node: selected, document, takes: takesOf(graph, selected.id), worth: graph.parameters ?? [], describe, attempt: attemptIn(scope),
     columns: known && reaching.data && reaching.data.inputs.every((input) => input.columns)
       ? reaching.data.inputs.flatMap((input) => input.columns!.map((column) => column.name)) : null,
     measures: LOOKING.has(selected.kind) ? measuresOf(catalog.data, selected.kind) : null,
@@ -562,12 +655,16 @@ function Builder({ project }: { project: ProjectState }) {
       const there = (node: string) => doc.definition.nodes.some((item) => item.id === node);
       if (!there(connection.source) || !there(connection.target)) return doc;
       const free = replaces ? applyGraphEdit(doc, { type: "remove", nodes: [], edges: [replaces] }) : doc;
-      return applyGraphEdit(free, { type: "connect", id, ...connection, ordered: Boolean(port?.variadic) });
+      const made = applyGraphEdit(free, { type: "connect", id, ...connection, ordered: Boolean(port?.variadic) });
+      if (target.kind !== FOR_EACH || connection.targetPort !== INPUTS) return made;
+      const giver = doc.definition.nodes.find((item) => item.id === connection.source)!;
+      const config = withTableFrom(made, target.id, { node: giver.id, port: connection.sourcePort }, describe(giver).title);
+      return config ? applyGraphEdit(made, { type: "config", node: target.id, config }) : made;
     };
     const candidate = change(base);
     if (candidate === base) return;
     try {
-      const checked = await checkWorkflow(candidate);
+      const checked = await check(candidate);
       const refused = checked.issues.find((issue) => issue.edge_id === id)
         ?? checked.issues.find((issue) => issue.code === "workflow_cycle"
           && !graph.issues.some((old) => old.code === issue.code && old.message === issue.message));
@@ -605,34 +702,34 @@ function Builder({ project }: { project: ProjectState }) {
   const engineDialog = dialog === "engine" && (
     <EngineDialog
       levels={engine}
-      onWorkflow={(chosenEngine) => edit((doc) => (
+      onWorkflow={(chosenEngine) => editor.edit((doc) => (
         { ...doc, execution: { ...doc.execution, engine: chosenEngine } }
       ))}
       onClose={() => setDialog(null)}
     />
   );
-  const resourcesDialog = dialog === "resources" && document && (
+  const resourcesDialog = dialog === "resources" && flow && (
     <ResourcesDialog
-      document={document}
-      onChange={(change) => edit((doc) => ({ ...doc, execution: change(doc.execution) }))}
+      document={flow}
+      onChange={(change) => editor.edit((doc) => ({ ...doc, execution: change(doc.execution) }))}
       onClose={() => setDialog(null)}
     />
   );
-  const parametersDialog = dialog === "parameters" && document && graph && (
+  const parametersDialog = dialog === "parameters" && flow && flowGraph && (
     <ParametersOfWorkflow
-      document={document}
-      worth={graph.parameters ?? []}
+      document={flow}
+      worth={flowGraph.parameters ?? []}
       project={ofProject}
       describe={describe}
-      attempt={attempt}
+      attempt={attemptIn(outer)}
       onClose={() => setDialog(null)}
     />
   );
-  const runValuesDialog = asking && document && graph && (
+  const runValuesDialog = asking && flowGraph && (
     <RunValuesDialog
       parameters={declared}
-      worth={graph.parameters ?? []}
-      needed={lackingParameters(document, graph, asking)}
+      worth={flowGraph.parameters ?? []}
+      needed={lackingFor(asking)}
       last={execution.runs.full ? givenIn(execution.runs.full) : {}}
       asked={asking}
       onRun={(what) => void running.start(what)}
@@ -660,9 +757,11 @@ function Builder({ project }: { project: ProjectState }) {
     );
   }
 
-  const families = catalog.data
-    ? nodeFamilies(t, { catalog: catalog.data, operations: operations.data ?? [], manifest: project.manifest, own }) : [];
-  const issues = graph?.issues ?? [];
+  const families = catalog.data ? nodeFamilies(t, {
+    catalog: catalog.data, operations: operations.data ?? [], manifest: project.manifest, own,
+    tables: loopNode ? tablesOf(loopNode) : null,
+  }) : [];
+  const issues = flow && flowGraph ? allIssues(flow, flowGraph) : [];
   const loading = editor.loading || catalog.isPending || operations.isPending;
   const failure = editor.loadError ?? catalog.error ?? operations.error;
   const history = (way: "undo" | "redo", Icon: typeof Undo2) => {
@@ -703,6 +802,7 @@ function Builder({ project }: { project: ProjectState }) {
             onPolicy={setPolicy}
             onResources={() => setDialog("resources")}
             onOther={declared.length ? () => setAsking({ mode: "full", scope: "all", targets: [] }) : undefined}
+            inside={loop !== null}
           />
         )}
         {action("new", t("pipeline.new"), FilePlus2)}
@@ -729,18 +829,19 @@ function Builder({ project }: { project: ProjectState }) {
           </button>
         )}
       </div>
-      {listing && document && issues.length > 0 && (
+      {listing && issues.length > 0 && (
         <ul className={styles.problemList} aria-label={t("pipeline.problemList")}>
-          {issues.map((issue, index) => (
+          {issues.map(({ issue, inside, document: there }, index) => (
             <li key={index}>
               <button
                 type="button"
                 className={styles.problem}
-                onClick={() => setSelection(issue.node_id
+                onClick={() => goTo(inside?.id ?? null, issue.node_id
                   ? { nodes: [issue.node_id], edges: [] }
                   : { nodes: [], edges: issue.edge_id ? [issue.edge_id] : [] })}
               >
-                {issueText(t, issue, document, describe)}
+                {inside ? t("loops.issueInside", { name: describe(inside).title, message: issueText(t, issue, there, describe) })
+                  : issueText(t, issue, there, describe)}
               </button>
             </li>
           ))}
@@ -768,9 +869,22 @@ function Builder({ project }: { project: ProjectState }) {
       ) : (
         <div className={styles.stage}>
           <Palette families={families} onAdd={(item) => add(item)} />
+          {loopNode && (
+            <LoopPath
+              key={loopNode.id}
+              workflow={current.name}
+              loop={describe(loopNode).title}
+              known={roundsKnown}
+              chosen={rounds[loopNode.id]}
+              onRound={(value) => pickRound(loopNode.id, value)}
+              onLeave={() => goTo(null, { nodes: [loopNode.id], edges: [] })}
+              problem={!closed.why ? null : closed.why.issue
+                ? t("loops.closedBy", { message: issueText(t, closed.why.issue, flow!, describe) }) : t("loops.closedBefore")}
+            />
+          )}
           <div className={styles.body}>
             <Canvas
-              key={current.id}
+              key={shown.current}
               ref={canvas}
               document={document}
               graph={graph}
@@ -785,13 +899,16 @@ function Builder({ project }: { project: ProjectState }) {
               onSelection={setSelection}
               onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
               onConnect={(connection) => void connect(connection)}
+              onOpen={(id) => goTo(id)}
               families={families}
               onAddItem={add}
             />
             <NodePanel
               form={form}
               values={values}
-              engines={editor.engines}
+              inside={loopNode ?? null}
+              onOpen={(id) => goTo(id)}
+              engines={(loop === null ? editor.engines : flowGraph?.inside?.[loop]?.engines) ?? {}}
               reaching={known ? reaching.data : undefined}
               document={document}
               graph={graph}
@@ -805,6 +922,7 @@ function Builder({ project }: { project: ProjectState }) {
                 busy: freezing !== null, onTake: () => void (selected && freeze(selected.id)),
               }}
               onFollow={follow}
+              onAskVersion={(node, mode, digest) => changeComponent(scope.whole(document), node, mode, digest, loop)}
               describe={describe}
               onEdit={(change) => edit((doc) => applyGraphEdit(doc, change))}
               onConnect={(connection, replaces) => void connect(connection, replaces)}
@@ -816,9 +934,16 @@ function Builder({ project }: { project: ProjectState }) {
             />
           </div>
           <ResultsPanel
-            key={current.id}
+            key={shown.current}
             project={project.path}
             workflow={current.id}
+            inside={loop !== null}
+            rounds={rounds}
+            onRound={pickRound}
+            onInside={(of, value, node) => {
+              pickRound(of, value);
+              goTo(of, { nodes: node ? [node] : [], edges: [] });
+            }}
             document={document}
             describe={describe}
             execution={execution}
@@ -833,7 +958,7 @@ function Builder({ project }: { project: ProjectState }) {
       {resourcesDialog}
       {parametersDialog}
       {runValuesDialog}
-      {dialog === "publish" && execution.runs.full && (
+      {dialog === "publish" && loop === null && execution.runs.full && (
         <PublishDialog
           project={project.path}
           workflow={current.id}

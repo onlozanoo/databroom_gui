@@ -119,8 +119,9 @@ class WorkflowsMixin:
     def _described(self, workflow_id: str, document: Dict[str, Any]) -> Dict[str, Any]:
         """A workflow as the interface gets it. ``history``: the changes that can be undone and redone, and whether
         the next one of each changes what is computed. ``engines``: the engine set for each node and where. The
-        issues of ``graph`` are those of Core and the cycles through datasets of the project. ``revision`` is of the
-        document as it is kept (see :mod:`databroom_gui.projects.components`)."""
+        issues of ``graph`` are those of Core and the cycles through datasets of the project. Its ``inside`` has the
+        ``engines`` of the nodes of each loop too. ``revision`` is of the document as it is kept (see
+        :mod:`databroom_gui.projects.components`)."""
         history, resolved = {}, self._resolved(document)
         for way, stacks in (("undo", self._workflow_undo), ("redo", self._workflow_redo)):
             stack = stacks.get(workflow_id) or []
@@ -128,8 +129,11 @@ class WorkflowsMixin:
             history[f"{way}_changes_results"] = bool(stack) and _computes_otherwise(self._resolved(stack[-1]), resolved)
         graph = self._graph(document)
         graph["issues"].extend(self._cycle_issues(workflow_id))
+        engines = self.workflow_engines(document)
+        for loop, inside in graph["inside"].items():
+            inside["engines"] = self.loop_engines(document, loop, engines)
         return {"id": workflow_id, "revision": revision(document), "document": self._as_shown(document), "graph": graph,
-                "engines": self.workflow_engines(document), "history": history}
+                "engines": engines, "history": history}
 
     def _workflow_entry(self, workflow_id: str) -> Dict[str, Any]:
         entry = next((item for item in self._require()["workflows"] if item["id"] == workflow_id), None)
@@ -297,8 +301,8 @@ class WorkflowsMixin:
             exported = self._portable(document)
             self._send_along(exported, target)
             write_file(exported, target)
-            names = [node["component"].get("name") or node["component"]["id"] for node, now in
-                     zip(document["definition"]["nodes"], exported["definition"]["nodes"])
+            names = [node["component"].get("name") or node["component"]["id"] for (_, node), (_, now) in
+                     zip(core_adapter.every_node(document), core_adapter.every_node(exported))
                      if node.get("component", {}).get("mode") != now.get("component", {}).get("mode")]
             own = {item["id"] for item in document["definition"].get("parameters", []) if "default" in item}
             inherited = [item["id"] for item in exported["definition"].get("parameters", [])
