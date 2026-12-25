@@ -16,7 +16,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const DESCRIPTIONS = {
   cleaning: /^Data CleaningLimpieza y transformación de datasets/,
-  code: /^CódigoCódigo reproducible de cada dataset/,
+  code: /^CódigoCódigo de datasets y workflows/,
 };
 
 describe("ModuleMenu", () => {
@@ -37,7 +37,7 @@ describe("ModuleMenu", () => {
     const description = await screen.findByTestId("module-description");
     expect(description).toHaveTextContent(DESCRIPTIONS.cleaning); // the one in use, at first
     const code = screen.getByRole("menuitem", { name: "Código" });
-    expect(code).toHaveAccessibleDescription(/^Código reproducible de cada dataset/);
+    expect(code).toHaveAccessibleDescription(/^Código de datasets y workflows/);
     await user.hover(code);
     expect(description).toHaveTextContent(DESCRIPTIONS.code);
     await user.unhover(code);

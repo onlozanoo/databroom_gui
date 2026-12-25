@@ -72,6 +72,32 @@ class CheckBody(BaseModel):
     document: Dict[str, Any]
 
 
+class OrderBody(BaseModel):
+    document: Dict[str, Any]
+    scope: str = "all"
+    targets: List[str] = []
+
+
+class CodeBody(BaseModel):
+    revision: str
+    language: str
+    scope: str = "all"
+    targets: List[str] = []
+    engine: Optional[Engine] = None  # the general one, as in a run
+    automatic: bool = False  # nobody asked for it: refused when it would read too much
+
+
+class NotebookBody(BaseModel):
+    revision: str
+    language: str
+    name: str
+    scope: str = "all"
+    targets: List[str] = []
+    engine: Optional[Engine] = None
+    folder: Optional[str] = None  # export to this folder; None = the project's scripts/ folder
+    overwrite: bool = False
+
+
 class SubpipelineBody(BaseModel):
     pipeline: Optional[str] = None  # one of the project's, or
     dataset: Optional[str] = None   # the history of one of its datasets
@@ -149,6 +175,14 @@ def check(body: CheckBody, request: Request) -> Dict[str, Any]:
     meant (``notices``), what the ``parameters`` are worth and how the ``components`` of its nodes stand. ``inside`` has
     the same of the graph of each loop."""
     return _session(request).check_document(body.document)
+
+
+@router.post("/workflows/order")
+def order(body: OrderBody, request: Request) -> Dict[str, Any]:
+    """The order in which a script writes the nodes of a document that is being edited, without saving it: ``nodes``,
+    the ``choices`` where another one could go, what each one ``needs`` to go after and what of its
+    ``export_preferences`` does not fit the graph any more (``added``, ``removed``, ``moved``)."""
+    return _session(request).workflow_order(body.document, body.scope, body.targets)
 
 
 @router.post("/workflows/collapse")
@@ -254,6 +288,29 @@ def run(workflow_id: str, body: RunBody, request: Request):
                                                 body.sample_rows, body.engine, body.automatic, body.parameters,
                                                 body.rounds, body.loop),
                    key=f"{workflow_id} {'' if body.loop is None else 'inside '}{body.mode}")
+
+
+@router.post("/workflows/{workflow_id}/code")
+def code(workflow_id: str, body: CodeBody, request: Request):
+    """The script that does what a workflow does, or the part of it that ``scope`` and ``targets`` need, or a task: a
+    new one cancels the one that is being written. What the language cannot do is in ``problems``, and the script
+    stops there. Except in Databroom's own language the data of every node is looked at: 409 ``untrusted_code`` or
+    ``automatic_limit``."""
+    session = _session(request)
+    return as_task(request, "code", _name(request, workflow_id), None,
+                   lambda: session.workflow_code(workflow_id, body.revision, body.language, body.scope, body.targets,
+                                                 body.engine, body.automatic),
+                   key=f"{workflow_id} code")
+
+
+@router.post("/workflows/{workflow_id}/notebook")
+def notebook(workflow_id: str, body: NotebookBody, request: Request):
+    """Write that script as a Jupyter notebook and return the path written, or a task."""
+    session = _session(request)
+    return as_task(request, "notebook", _name(request, workflow_id), None,
+                   lambda: session.export_workflow_notebook(workflow_id, body.revision, body.language, body.name,
+                                                            body.scope, body.targets, body.engine, body.folder,
+                                                            body.overwrite))
 
 
 @router.get("/workflows/{workflow_id}/progress")

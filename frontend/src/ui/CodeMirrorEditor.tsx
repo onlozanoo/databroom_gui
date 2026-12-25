@@ -65,9 +65,10 @@ const theme = EditorView.theme({
   },
   ".cm-selectionMatch": { backgroundColor: "color-mix(in srgb, var(--accent) 14%, transparent)" },
   ".cm-panels": { backgroundColor: "var(--surface-alt)", color: "var(--ink)" },
-  // lines of the chosen step: a tint and a bar on the left edge (not only a color)
+  // lines of the chosen step: a tint and a bar on the left edge (not only a color); a stronger tint would leave the
+  // keywords, which are of the same color, under the contrast of AA
   ".cm-db-marked": {
-    backgroundColor: "color-mix(in srgb, var(--accent) 12%, transparent)",
+    backgroundColor: "color-mix(in srgb, var(--accent) 8%, transparent)",
     boxShadow: "inset 3px 0 0 var(--accent)",
   },
 });

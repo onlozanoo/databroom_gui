@@ -2,6 +2,7 @@
 import type { TFunction } from "i18next";
 
 import { ApiError } from "../../api/client";
+import { kindText, nodeTitle } from "../../code/nodeTitle";
 import type { DatasetEntry, Operation } from "../../api/types";
 import type { GraphIssue, WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { errorText } from "../../i18n/errors";
@@ -12,6 +13,8 @@ import {
   bodyOf, COLLECTION, collectedAs, FOR_EACH, givenBy, LOOP_INPUT, OUT, overOf, SHOW, shownRows, SUMMARY, tableOf,
 } from "./loops";
 
+export { kindText };
+
 export interface NodeText {
   title: string;
   subtitle: string;
@@ -19,11 +22,7 @@ export interface NodeText {
   warning?: string;
 }
 
-const KINDS = ["source", "operation", "combine", "validation", "custom", "subpipeline", "value", "output", IF, SWITCH, SELECT, ASSERT,
-  FOR_EACH, LOOP_INPUT, COLLECTION, SHOW];
 const PORTS = ["input", "inputs", "left", "right", "result", "dataset", "fallback", "value", "true", "false", OTHER, "data", "report"];
-
-export const kindText = (t: TFunction, kind: string) => (KINDS.includes(kind) ? t(`pipeline.kind_${kind}`) : kind);
 
 export const portText = (t: TFunction, port: string) =>
   PORTS.includes(port) ? t(`pipeline.port_${port}`) : port === SUMMARY ? t("loops.summary") : port.replace(/^(ref|table):/, "");
@@ -49,12 +48,6 @@ export const outputText = (t: TFunction, node: WorkflowNode | undefined, port: s
   return node && item ? caseText(t, node, item.id) : t("flow.caseGone");
 };
 
-/** The name of the function or the macro of a custom node. */
-function carriedName(node: WorkflowNode): string {
-  const kwargs = (node.config.kwargs ?? {}) as { name?: unknown; definition?: { title?: string; name?: string } | null };
-  return String(kwargs.name ?? (kwargs.definition?.title || kwargs.definition?.name) ?? "");
-}
-
 /** The step of its dataset's history a source stays at, if it does not follow the last one. */
 export function stepOf(node: WorkflowNode): string | null {
   const state = node.config.state as { step?: unknown } | string | null | undefined;
@@ -77,27 +70,18 @@ export function overText(t: TFunction, node: WorkflowNode): string {
   return over.column ? t("loops.eachGroup", { column: over.column }) : t("loops.noColumn");
 }
 
-/** A loop, and the nodes that say what goes in and out of it, or that show something. */
-function loopNodeText(t: TFunction, node: WorkflowNode): NodeText {
-  const label = typeof node.label === "string" ? node.label.trim() : "";
-  if (node.kind === FOR_EACH) return { title: label || kindText(t, node.kind), subtitle: overText(t, node) };
-  if (node.kind === LOOP_INPUT) {
-    const table = tableOf(node);
-    return table === null ? { title: label || t("loops.roundData"), subtitle: kindText(t, node.kind) }
-      : { title: label || table, subtitle: t("loops.sameInAll") };
-  }
-  if (node.kind === COLLECTION) {
-    return { title: String(node.config.name || t("pipeline.noName")), subtitle: t(`loops.gathered_${collectedAs(node)}`) };
-  }
+/** What a loop does, and the nodes that say what goes in and out of it, or that show something, in one line. */
+function loopNodeText(t: TFunction, node: WorkflowNode): string {
+  if (node.kind === FOR_EACH) return overText(t, node);
+  if (node.kind === LOOP_INPUT) return tableOf(node) === null ? kindText(t, node.kind) : t("loops.sameInAll");
+  if (node.kind === COLLECTION) return t(`loops.gathered_${collectedAs(node)}`);
   const said = String(node.config.text ?? "").trim().split("\n")[0];
-  return {
-    title: label || kindText(t, node.kind),
-    subtitle: said || (shownRows(node) ? t("loops.showsRows", { count: shownRows(node) }) : t("loops.showsNothing")),
-  };
+  return said || (shownRows(node) ? t("loops.showsRows", { count: shownRows(node) }) : t("loops.showsNothing"));
 }
 
 /** The kinds that ``loopNodeText`` is about. */
 const OF_LOOPS: ReadonlySet<string> = new Set([FOR_EACH, LOOP_INPUT, COLLECTION, SHOW]);
+const DECIDES: ReadonlySet<string> = new Set([IF, SWITCH, SELECT, ASSERT]);
 /** How many nodes a loop has inside. */
 export const insideText = (t: TFunction, node: WorkflowNode): string => t("loops.nodesInside", { count: bodyOf(node).nodes.length });
 
@@ -106,6 +90,7 @@ export function nodeText(
   /** The nodes with code this computer has not confirmed. */
   untrusted: ReadonlySet<string> = new Set(),
 ): NodeText {
+  const title = nodeTitle(t, node, operations);
   if (node.kind === "source") {
     const name = String(node.config.source ?? "");
     const dataset = datasets.find((item) => item.name === name);
@@ -113,23 +98,10 @@ export function nodeText(
     const warning = !dataset ? t("pipeline.datasetMissing", { name })
       : step !== null && !dataset.steps.some((item) => item.id === step) ? t("pipeline.stepGone") : undefined;
     // one that gives its snapshot needs neither
-    return { title: name || t("pipeline.noDataset"), subtitle: kindText(t, node.kind), warning: isFrozen(node) ? undefined : warning };
+    return { title, subtitle: kindText(t, node.kind), warning: isFrozen(node) ? undefined : warning };
   }
-  if (OF_LOOPS.has(node.kind)) return loopNodeText(t, node);
-  if (node.kind === "output") return { title: String(node.config.name || t("pipeline.noName")), subtitle: kindText(t, node.kind) };
-  if (node.kind === "value") {
-    const { measure, column } = node.config as { measure?: string; column?: string };
-    const label = typeof node.label === "string" ? node.label.trim() : "";
-    const name = measure ? t(`pipeline.measure_${measure}`, { defaultValue: measure }) : kindText(t, node.kind);
-    return { title: label || (column ? t("pipeline.measureOf", { measure: name, column }) : name), subtitle: kindText(t, node.kind) };
-  }
-  if (node.kind === IF || node.kind === SWITCH || node.kind === SELECT || node.kind === ASSERT) {
-    const label = typeof node.label === "string" ? node.label.trim() : "";
-    return { title: label || kindText(t, node.kind), subtitle: decisionText(t, node) };
-  }
-  const id = node.kind === "custom" ? carriedName(node) : typeof node.config.operation === "string" ? node.config.operation : "";
-  const label = typeof node.label === "string" ? node.label.trim() : "";
-  const title = label || (operations.find((operation) => operation.name === id)?.title ?? (id || kindText(t, node.kind)));
+  if (OF_LOOPS.has(node.kind)) return { title, subtitle: loopNodeText(t, node) };
+  if (DECIDES.has(node.kind)) return { title, subtitle: decisionText(t, node) };
   return {
     title, subtitle: kindText(t, node.kind),
     warning: untrusted.has(node.id) ? t("pipeline.notReviewed") : undefined,

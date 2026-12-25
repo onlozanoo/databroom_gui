@@ -197,6 +197,8 @@ describe("asking for a run", () => {
     await user.click(results().getByRole("tab", { name: "Profile" }));
     expect(await results().findByText("Computed on all the data (250 rows).")).toBeInTheDocument();
     await user.keyboard("{ArrowRight}");
+    expect(results().getByRole("tab", { name: "Code" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
     expect(results().getByRole("tab", { name: "Logs" })).toHaveFocus();
     expect(results().getByRole("region", { name: "What each node did" })).toHaveTextContent("result");
     await user.click(results().getByRole("button", { name: "ventas" }));

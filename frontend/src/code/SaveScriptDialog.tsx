@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../api/client";
 import { useExportNotebook, useSaveScript } from "../api/code";
+import { useExportWorkflowNotebook, type CodePart, type CodeSource } from "../api/workflowCode";
 import type { CodeLanguage } from "../api/types";
 import { errorText } from "../i18n/errors";
 import { FolderBrowser } from "../projects/FolderBrowser";
@@ -211,7 +212,8 @@ function CodeFileDialog({
 interface SaveScriptDialogProps {
   code: string;
   language: CodeLanguage;
-  datasetId: string;
+  /** The dataset it rebuilds; null: that of a workflow. */
+  datasetId: string | null;
   defaultName: string;
   onClose: () => void;
 }
@@ -271,6 +273,30 @@ export function ExportNotebookDialog({ language, datasetId, pipelineId, at, defa
       write={async (target) =>
         (await exportNotebook.mutateAsync({ ...target, datasetId, pipelineId, language: language.id, at })).written
       }
+      resetError={exportNotebook.reset}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Export the code of a workflow, or of a part of it, as a Jupyter notebook: a cell for each step. */
+export function WorkflowNotebookDialog({ language, source, part, defaultName, onClose }: {
+  language: CodeLanguage; source: CodeSource; part: CodePart; defaultName: string; onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const exportNotebook = useExportWorkflowNotebook(source);
+  return (
+    <CodeFileDialog
+      title={t("code.notebookTitle")}
+      description={t("flowCode.notebookIntro", { language: language.label })}
+      defaultName={defaultName}
+      extension=".ipynb"
+      inProject={t("code.notebookInProject")}
+      savedText={t("code.notebookSaved")}
+      submitText={t("code.export")}
+      pending={exportNotebook.isPending}
+      error={exportNotebook.isError ? exportNotebook.error : null}
+      write={async (target) => (await exportNotebook.mutateAsync({ ...target, ...part, language: language.id })).written}
       resetError={exportNotebook.reset}
       onClose={onClose}
     />

@@ -1,0 +1,165 @@
+/* The code of a workflow, and the order of its steps in it */
+.view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+}
+
+.bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.space {
+  flex: 1;
+  min-width: 0;
+}
+
+.picker {
+  max-width: 320px;
+}
+
+.notices {
+  flex: 0 1 auto;
+  min-height: 30px;
+  max-height: 40%;
+  overflow: auto;
+}
+
+.said,
+.lines {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.said svg {
+  flex: none;
+}
+
+/* the same bar as the marked lines in the editor */
+.linesBar {
+  flex: none;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.editor {
+  flex: 1;
+  min-height: 96px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow: auto;
+}
+
+/* The order */
+.modes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 0;
+}
+
+.modes legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+}
+
+.mode {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.mode[data-chosen] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.mode input {
+  margin: 2px 0 0;
+}
+
+.mode small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.order {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.placed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.dragging {
+  position: relative;
+  z-index: 1;
+  border-color: var(--accent);
+}
+
+.number {
+  flex: none;
+  min-width: 20px;
+  border: 1px solid var(--muted);
+  border-radius: 10px;
+  font: var(--text-label);
+  text-align: center;
+}
+
+.placedName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.choice {
+  flex: 1;
+}
+
+.moveSaid {
+  min-height: 16px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* a step inside a loop, in the list of steps */
+.inner {
+  padding-left: 40px;
+}

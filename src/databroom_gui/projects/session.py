@@ -25,6 +25,7 @@ from databroom_gui.projects.pickles import OpenedPickle
 from databroom_gui.projects.published import PublishedMixin
 from databroom_gui.projects.run_history import RunHistoryMixin
 from databroom_gui.projects.subpipelines import SubpipelinesMixin
+from databroom_gui.projects.workflow_code import WorkflowCodeMixin
 from databroom_gui.projects.workflow_runs import WorkflowRunsMixin
 from databroom_gui.projects.workflow_snapshots import WorkflowSnapshotsMixin, delete_unused, frozen_files
 from databroom_gui.projects.workflows import WorkflowsMixin, saved_paths
@@ -55,7 +56,7 @@ def _prepare_target(parent: str, name: str) -> Path:
 
 
 class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistoryMixin, SubpipelinesMixin,
-                     WorkflowRunsMixin, WorkflowSnapshotsMixin, WorkflowsMixin):
+                     WorkflowCodeMixin, WorkflowRunsMixin, WorkflowSnapshotsMixin, WorkflowsMixin):
     def __init__(self) -> None:
         self._lock = threading.RLock()
         # One dataset is processed whole at a time (memory). Taken before _lock, never while holding it

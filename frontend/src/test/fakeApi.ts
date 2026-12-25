@@ -294,6 +294,15 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       state.project = { ...state.project!, dirty: true, manifest: { ...state.project!.manifest, workflows: entries } };
       return state.project;
     },
+    language: (id) => CODE_LANGUAGES.find((item) => item.id === id)!,
+    writeNotebook: (body, text) => {
+      const target = `${body.folder ?? `${state.project!.path}\\scripts`}\\${body.name}.ipynb`;
+      if (target in state.scriptFiles && !body.overwrite) {
+        return json({ detail: { code: "file_exists", message: "exists", path: target } }, 409);
+      }
+      state.scriptFiles[target] = text;
+      return json({ written: target });
+    },
     addDataset: (name, source) => {
       const { manifest } = state.project!;
       const id = `ds_new${manifest.datasets.length}`;

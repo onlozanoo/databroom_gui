@@ -3,7 +3,7 @@
  * run did. It says always what the rows are: of a sample or of all the data, and whether they are old.
  */
 import { ChevronDown, ChevronUp, FileDown, LoaderCircle, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -12,6 +12,7 @@ import {
 import type { Scalar } from "../../api/parameters";
 import type { WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { CheckResults } from "./CheckResults";
+import { CodeResults, type CodeAsked } from "./CodeResults";
 import { ASSERT } from "./decisions";
 import { errorText, issueText as failureText } from "../../i18n/errors";
 import { usedText, valueText } from "../../parameters/values";
@@ -38,13 +39,13 @@ import { RunHistory } from "./RunHistory";
 import styles from "./Results.module.css";
 import { isNotKept, PAGE, RowsTable, Waiting } from "./RowsTable";
 
-const TABS = ["preview", "schema", "profile", "logs", "history"] as const;
+const TABS = ["preview", "schema", "profile", "code", "logs", "history"] as const;
 /** The rules of a node that has them come first. */
 const CHECKED_TABS = ["checks", ...TABS] as const;
 /** How each round of a loop went, after what it gives. */
-const LOOP_TABS = ["preview", "rounds", "schema", "profile", "logs", "history"] as const;
+const LOOP_TABS = ["preview", "rounds", "schema", "profile", "code", "logs", "history"] as const;
 /** What gives no table has neither columns nor figures. */
-const PLAIN_TABS = ["preview", "logs", "history"] as const;
+const PLAIN_TABS = ["preview", "code", "logs", "history"] as const;
 type Tab = (typeof CHECKED_TABS)[number] | (typeof LOOP_TABS)[number];
 
 function tabsOf(kind: string | undefined, inside: boolean): readonly Tab[] {
@@ -71,13 +72,17 @@ interface ResultsPanelProps {
   selected: string | null;
   onSelect: (node: string) => void;
   onPublish: () => void;
+  /** The workflow whose code is shown, and what of it is selected. */
+  code: CodeAsked;
+  /** The code is what was seen: it still is when the inside of a loop is opened, or left. */
+  codeSeen: RefObject<boolean>;
 }
 
 export function ResultsPanel(props: ResultsPanelProps) {
-  const { document, describe, execution, selected, onPublish } = props;
+  const { document, describe, execution, selected, onPublish, codeSeen } = props;
   const { t, i18n } = useTranslation();
   const { height, collapsed, sampleRows, set } = useResults();
-  const [picked, setTab] = useState<Tab>("preview");
+  const [picked, setTab] = useState<Tab>(codeSeen.current ? "code" : "preview");
   const [wanted, setWanted] = useState<RunMode | null>(null);
   const id = useId();
   const number = new Intl.NumberFormat(i18n.language);
@@ -97,6 +102,9 @@ export function ResultsPanel(props: ResultsPanelProps) {
   const checks = node?.kind === ASSERT;
   const tabs = tabsOf(node?.kind, props.inside);
   const tab = tabs.includes(picked) ? picked : "preview";
+  useEffect(() => {
+    codeSeen.current = tab === "code";
+  }, [codeSeen, tab]);
   // a node with rules opens on them, and the next one goes back to its rows
   useEffect(() => setTab((now) => (checks && now === "preview" ? "checks" : !checks && now === "checks" ? "preview" : now)), [checks, selected]);
   const named: Named = { document, describe };
@@ -127,6 +135,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
     if (tab === "history") {
       return <RunHistory project={props.project} workflow={props.workflow} document={document} describe={describe} />;
     }
+    if (tab === "code") return <CodeResults {...props.code} />;
     if (!node) return <p className={styles.empty}>{t("pipeline.selectForResults")}</p>;
     if (!result || !run) {
       if (running.preview || running.full) return <Waiting text={t("pipeline.state_running")} />;

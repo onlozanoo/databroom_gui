@@ -382,8 +382,10 @@ The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files,
    inside for each group of a column, value of a list or table: open it with a double click, and see any of its rounds
    there. It gives the rows of all the rounds together, or a column for each, and lists or dictionaries with a value of each
    round that other steps can use. **Show**, in **Output**, writes a text or some rows in the results and the log.
-9. Notes, comments and groups document the graph; none of them change what is computed.
-10. Branches run two at a time, and what takes long is kept in the project's folder for the next time you open it. The
+9. **Code**, beside the results, is the script of the selected step, of a part or of the whole workflow, in Python, R or SQL
+   Server. **Order…** sets in which order its steps are written.
+10. Notes, comments and groups document the graph; none of them change what is computed.
+11. Branches run two at a time, and what takes long is kept in the project's folder for the next time you open it. The
     memory and disk it may use, and how many steps run at once, are in **Settings** and, for one workflow, in the menu beside
     **Run**.
 
@@ -411,6 +413,8 @@ polars), **R** (tidyverse) or **SQL Server** (T-SQL). Choose a step to see its l
 
 You can copy the script, edit it, save it in the project or export it as a **Jupyter notebook**. A step that a language
 cannot express is listed, and the script stops there instead of doing something different.
+
+**Code source** changes from the dataset to a saved pipeline or to a workflow of the project, whole or up to one of its steps.
 
 ### Run scripts
 

@@ -34,26 +34,50 @@ export const targetName = (target: CodeTarget) =>
 export const targetKey = (target: CodeTarget) =>
   target.kind === "dataset" ? target.dataset.id : pipelineKey(target.pipeline.id, target.dataset.id);
 
-export interface DatasetCode {
+export interface DatasetCode extends EditedCode {
   languages: CodeLanguage[];
   /** The generated code of the dataset state shown (``undefined`` while loading or after an error). */
   generated: GeneratedCode | undefined;
   error: unknown;
   /** The dataset works on a sample: the code is generated with every row of its file, which takes longer. */
   sampled: boolean;
-  /** What the editor shows: the edited draft (current state only) or the generated code. */
-  text: string;
   /** Edits are possible on the current state only; an earlier state is shown read-only. */
   editable: boolean;
+}
+
+/** Generated code without its "Date:" header line, which changes each time the code is generated. */
+const withoutDate = (code: string) => code.replace(/^(#|--) Date: .*$/m, "");
+
+export interface EditedCode {
+  /** What the editor shows: the edited draft or the generated code. */
+  text: string;
   draft: CodeDraft | undefined;
-  /** The history changed after the draft was edited: the draft no longer matches the steps. */
+  /** What it is generated from changed after the draft was edited: it no longer matches. */
   outdated: boolean;
   edit: (code: string) => void;
   regenerate: () => void;
 }
 
-/** Generated code without its "Date:" header line, which changes each time the code is generated. */
-const withoutDate = (code: string) => code.replace(/^(#|--) Date: .*$/m, "");
+/** The generated code ``generated`` with the user's edits, kept with ``key`` (none when it is not ``editable``). */
+export function useDraft(key: string, generated: string | undefined, editable = true): EditedCode {
+  const kept = useCodeWorkspace((state) => state.drafts[key]);
+  const setDraft = useCodeWorkspace((state) => state.setDraft);
+  const discardDraft = useCodeWorkspace((state) => state.discardDraft);
+  const draft = editable ? kept : undefined;
+  const edit = useCallback(
+    (code: string) => {
+      if (generated !== undefined) setDraft(key, { code, base: kept?.base ?? generated });
+    },
+    [key, generated, kept, setDraft],
+  );
+  return {
+    text: draft?.code ?? generated ?? "",
+    draft,
+    outdated: Boolean(draft && generated !== undefined && withoutDate(draft.base) !== withoutDate(generated)),
+    edit,
+    regenerate: () => discardDraft(key),
+  };
+}
 
 /**
  * The code of the target in the chosen language: generated from the dataset's steps or the pipeline's (state
@@ -68,10 +92,6 @@ export function useCode(target: CodeTarget, viewed: number | null): DatasetCode 
   const datasetQuery = useGeneratedCode(target.dataset, language, viewed, !pipeline);
   const pipelineQuery = usePipelineCode(pipeline, target.dataset, language, viewed, Boolean(pipeline));
   const query = pipeline ? pipelineQuery : datasetQuery;
-  const key = draftKey(targetKey(target), language);
-  const draft = useCodeWorkspace((state) => state.drafts[key]);
-  const setDraft = useCodeWorkspace((state) => state.setDraft);
-  const discardDraft = useCodeWorkspace((state) => state.discardDraft);
 
   // placeholder data of another dataset, pipeline, language or state is not shown as this one's code
   const generated =
@@ -80,27 +100,7 @@ export function useCode(target: CodeTarget, viewed: number | null): DatasetCode 
       ? query.data
       : undefined;
   const editable = viewed === null;
-  const shownDraft = editable ? draft : undefined;
-  const text = shownDraft?.code ?? generated?.code ?? "";
+  const edited = useDraft(draftKey(targetKey(target), language), generated?.code, editable);
 
-  const edit = useCallback(
-    (code: string) => {
-      if (!generated) return;
-      setDraft(key, { code, base: draft?.base ?? generated.code });
-    },
-    [key, generated, draft, setDraft],
-  );
-
-  return {
-    languages: languages.data ?? [],
-    generated,
-    error: query.error,
-    sampled,
-    text,
-    editable,
-    draft: shownDraft,
-    outdated: Boolean(shownDraft && generated && withoutDate(shownDraft.base) !== withoutDate(generated.code)),
-    edit,
-    regenerate: () => discardDraft(key),
-  };
+  return { languages: languages.data ?? [], generated, error: query.error, sampled, editable, ...edited };
 }

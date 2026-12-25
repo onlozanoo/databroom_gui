@@ -12,10 +12,11 @@ import { useOperations } from "../../api/queries";
 import type { ProjectState } from "../../api/types";
 import {
   changeComponent, collapseNodes, readOwnOperation, readSubpipeline, sourceOfSnapshot, takeNodeSnapshot, useNodeInputs,
-  useSnapshotStates, useWorkflowCatalog, workflowKey, type FollowMode, type GraphIssue, type NodeComponent, type NodeSnapshot,
+  useSnapshotStates, useWorkflowCatalog, useWorkflowOrigins, workflowKey, type FollowMode, type GraphIssue, type NodeComponent, type NodeSnapshot,
   type SnapshotState, type Workflow, type WorkflowDocument, type WorkflowGraph, type WorkflowNode,
 } from "../../api/workflows";
 import type { Scalar } from "../../api/parameters";
+import { withOrder } from "../../api/workflowCode";
 import { givenIn, useWorkflowRuns } from "../../api/workflowRuns";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
@@ -132,12 +133,9 @@ function Builder({ project }: { project: ProjectState }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [listing, setListing] = useState(false);
 
-  const { datasets, pipelines, operations: ownFiles } = project.manifest;
+  const { datasets } = project.manifest;
   const ofProject = (project.manifest.settings as { parameters?: Parameter[] } | undefined)?.parameters ?? NO_PARAMETERS;
-  /** What the results of a workflow come from, besides itself. */
-  const origins = useMemo(
-    () => [datasets, pipelines, ownFiles, ofProject, computer], [datasets, pipelines, ownFiles, ofProject, computer],
-  );
+  const origins = useWorkflowOrigins(project);
   /** The workflow, whatever is on screen; ``document`` and what goes with it are those of the inside of a loop, when one is
    *  open. */
   const { document: flow, graph: flowGraph } = editor;
@@ -286,6 +284,7 @@ function Builder({ project }: { project: ProjectState }) {
   };
 
   /** The workflow on screen: what was asked of one is not put in another. */
+  const codeSeen = useRef(false);
   const shown = useRef("");
   shown.current = `${current?.id ?? ""} ${loop ?? ""}`;
   /** Do ``use`` with what the server answers, or say why it cannot; nothing of it once another workflow is on screen. */
@@ -950,6 +949,15 @@ function Builder({ project }: { project: ProjectState }) {
             selected={selected?.id ?? null}
             onSelect={(id) => setSelection({ nodes: [id], edges: [] })}
             onPublish={() => setDialog("publish")}
+            code={{
+              source: { project: project.path, id: current.id, document: flow!, origins, engine: engine.general, settle },
+              name: current.name, loop, selected: chosenSteps, operations: operations.data ?? [],
+              // with a problem, or a value that is missing, only what does not need it can be written
+              // (nor is what only feeds a snapshot in the whole script)
+              whole: !issues.length && !lacking.length && !frozen,
+              onOrder: (preference) => editor.edit((doc) => withOrder(doc, preference)),
+            }}
+            codeSeen={codeSeen}
           />
         </div>
       )}

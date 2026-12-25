@@ -431,6 +431,6 @@ describe("what shows something", () => {
     await user.click(screen.getByRole("button", { name: "Run" }));
     const shown = await results().findByRole("region", { name: "What Say it shows" });
     expect(shown).toHaveTextContent("All of themFirst 2 of 250 rowsamount1null");
-    expect(results().getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Preview", "Logs", "History"]);
+    expect(results().getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Preview", "Code", "Logs", "History"]);
   });
 });

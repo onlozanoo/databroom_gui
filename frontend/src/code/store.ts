@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import { setFunctionLimit } from "../api/client";
 import type { CodeLanguageId, EditorBackup, OwnScope } from "../api/types";
+import type { CodePart } from "../api/workflowCode";
 import type { FormValues } from "../operations/form";
 import { useScale } from "../theme/scale";
 
@@ -90,6 +91,15 @@ export const functionTab = (id: string): CodeTabId => `function:${id}`;
 export const draftKey = (datasetId: string, language: CodeLanguageId) => `${datasetId}:${language}`;
 /** Key of a pipeline's code applied to a dataset, in place of a dataset id (drafts, chosen step). */
 export const pipelineKey = (pipelineId: string, datasetId: string) => `pipeline:${pipelineId}@${datasetId}`;
+/** Key of the drafts of a workflow's code, or of that of a part of it. */
+export const workflowDraftKey = (workflowId: string, { scope, targets }: CodePart) =>
+  `workflow:${workflowId}@${scope}${targets.length ? `:${[...targets].sort().join(",")}` : ""}`;
+
+/** The workflow whose code the Code module shows, and which part of it. */
+export interface WorkflowChoice {
+  id: string;
+  part: CodePart;
+}
 
 interface CodeWorkspaceState {
   /** Language of the generated code (remembered on this computer). */
@@ -106,6 +116,10 @@ interface CodeWorkspaceState {
   /** Source of the generated code: ``null`` = the active dataset's steps, or a project pipeline's id. */
   codeSource: string | null;
   setCodeSource: (pipelineId: string | null) => void;
+  /** Or the code of a workflow, whatever ``codeSource`` is. */
+  codeWorkflow: WorkflowChoice | null;
+  /** Show the code of a workflow, or of a part of it. */
+  showWorkflow: (choice: WorkflowChoice) => void;
   /** The dataset whose source file each pipeline is applied to (the active one until another is chosen). */
   pipelineDataset: Record<string, string>;
   setPipelineDataset: (pipelineId: string, datasetId: string) => void;
@@ -189,7 +203,9 @@ export const useCodeWorkspace = create<CodeWorkspaceState>((set) => ({
   at: {},
   setAt: (datasetId, at) => set((state) => ({ at: { ...state.at, [datasetId]: at } })),
   codeSource: null,
-  setCodeSource: (codeSource) => set({ codeSource }),
+  setCodeSource: (codeSource) => set({ codeSource, codeWorkflow: null }),
+  codeWorkflow: null,
+  showWorkflow: (codeWorkflow) => set({ codeWorkflow, active: "generated" }),
   pipelineDataset: {},
   setPipelineDataset: (pipelineId, datasetId) =>
     set((state) => ({ pipelineDataset: { ...state.pipelineDataset, [pipelineId]: datasetId } })),
@@ -275,7 +291,7 @@ export const useCodeWorkspace = create<CodeWorkspaceState>((set) => ({
       const keeps = state.active === "generated" || (state.active.startsWith("function:")
         && functions.some((fn) => functionTab(fn.id) === state.active));
       return {
-        scripts, functions, drafts: { ...(editor?.drafts ?? {}) }, at: {}, codeSource: null, pipelineDataset: {},
+        scripts, functions, drafts: { ...(editor?.drafts ?? {}) }, at: {}, codeSource: null, codeWorkflow: null, pipelineDataset: {},
         active: keeps ? state.active : "generated",
       };
     }),

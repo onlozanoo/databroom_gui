@@ -11,6 +11,7 @@ import type { DatasetLink } from "../api/published";
 import type { DataSource, DatasetEntry, Engine, EngineChoice, OwnOperation, ProjectState } from "../api/types";
 import type { NewDataset } from "../api/published";
 import type { Parameter } from "../api/parameters";
+import { codeIn, noCode, orderIn, type CodeBody, type FakeCode } from "./fakeCode";
 import { checkedRun, DECISION_NODES, omissions, portsIn } from "./fakeDecisions";
 import {
   insideOfLoop, insides, LOOP_NODES, loopsIn, portOfInput, portsOfLoop, ranLoop, roundValues, withRound, type FakeRounds,
@@ -166,6 +167,8 @@ export interface FakeWorkflows {
   refuseSnapshot: { code: string; message: string } | null;
   /** What nodes are made from, by id: its versions, the latest first. ``gone``: the project has only the earlier ones. */
   components: Record<string, { name: string; gone?: boolean; versions: FakeVersion[] }>;
+  /** What the code of the workflows is like. */
+  code: FakeCode;
 }
 
 export interface FakeVersion {
@@ -186,7 +189,7 @@ export const fakeSnapshot = (taken: number): NodeSnapshot => ({
 export const noWorkflows = (): FakeWorkflows => ({
   documents: {}, refuse: null, exported: [], files: {}, columns: {}, engines: {}, subpipelines: {},
   rounds: {}, runs: {}, history: {}, failing: {}, chosen: {}, checks: {}, notices: [], dtypes: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [], snapshots: {}, links: {},
-  refuseDatasets: null, issues: [], refuseSnapshot: null, components: {},
+  refuseDatasets: null, issues: [], refuseSnapshot: null, components: {}, code: noCode(),
 });
 
 interface Server {
@@ -204,6 +207,9 @@ interface Server {
   list: (entries: NonNullable<ProjectState["manifest"]["workflows"]>) => ProjectState;
   /** The project with one more dataset; marked unsaved. */
   addDataset: (name: string, source: DataSource) => DatasetEntry;
+  /** The language of a script, and how a file with ``text`` is written: the answer has its path. */
+  language: (id: string) => { label: string; extension: string; notebook?: boolean };
+  writeNotebook: (body: { name: string; folder?: string; overwrite?: boolean }, text: string) => Response;
 }
 
 export function workflowRoutes(state: FakeWorkflows, server: Server) {
@@ -585,6 +591,25 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
         id: versions[1], name: made.gone ? null : made.name, type: "pipeline",
         versions: made.versions.map(({ digest, saved_at }, index) => ({ digest, saved_at, current: index === 0 && !made.gone })),
       }) : server.fail("component_missing", 404);
+    }
+    if (path === "/api/workflows/order") {
+      const { issues } = checked(body.document);
+      const cycle = issues.find((issue) => issue.code === "workflow_cycle");
+      return cycle ? server.json({ detail: cycle }, 422)
+        : server.json(orderIn(body.document, { scope: body.scope ?? "all", targets: body.targets ?? [] }));
+    }
+    const written = path.match(/^\/api\/workflows\/([^/]+)\/(code|notebook)$/);
+    if (written) {
+      const asked = body as CodeBody;
+      state.code.asked.push(asked);
+      if (asked.revision !== described(written[1]).revision) return server.fail("revision_conflict", 409);
+      const refused = state.code.refuse?.(asked);
+      if (refused) return server.fail(refused.code, refused.status ?? 409, refused.details);
+      const { label, extension, notebook } = server.language(asked.language);
+      if (written[2] === "notebook" && !notebook) return server.fail("notebook_unavailable");
+      const made = codeIn(shown(state.documents[written[1]]), written[1], asked, state.code, state.code.asked.length, { label, extension });
+      return written[2] === "code" ? server.json(made)
+        : server.writeNotebook(body as { name: string }, JSON.stringify({ language: asked.language, scope: asked.scope, targets: asked.targets }));
     }
     if (path === "/api/workflows/component") return change(body.document, body.node, body.mode, body.digest);
     if (path === "/api/workflows/collapse") return collapsed(body.document, body.nodes, body.label);
