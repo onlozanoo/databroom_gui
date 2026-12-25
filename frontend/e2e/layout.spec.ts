@@ -249,16 +249,3 @@ test("the notices of a dataset are tabs at the right edge: they take no room and
   await page.keyboard.press("Escape");
   await expect(sample).toBeFocused();
 });
-
-test("the menus of nodes and their search are one row on a 1280 px window", async ({ page, t, api, server }) => {
-  await newProject(page, api, server, `Menús ${test.info().project.name}`);
-  await api("POST", "/workflows", { name: "Menús" });
-  await page.goto("/m/pipeline-builder");
-  const palette = page.getByRole("region", { name: t("pipeline.palette"), exact: true });
-  const first = await box(palette.getByRole("button").first());
-  const search = await box(palette.getByRole("searchbox"));
-  // a second row would leave less room for the canvas, and its nodes smaller
-  expect(search.y).toBeLessThan(first.y + first.height);
-  expect((await box(palette)).height).toBeLessThan(1.5 * search.height);
-  expect(search.width).toBeGreaterThanOrEqual(128);
-});

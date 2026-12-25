@@ -158,7 +158,7 @@ test("the menus of nodes hang under their buttons and fit a narrow window", asyn
   await create.getByRole("button", { name: t("pipeline.create") }).click();
 
   const palette = page.getByRole("region", { name: t("pipeline.palette") });
-  const families = ["Sources", "Transform", "Combine", "Output", "Document"].map((name) => t(`pipeline.group${name}`));
+  const families = [...["Sources", "Transform", "Combine", "Output", "Document"].map((name) => t(`pipeline.group${name}`)), t("flow.group")];
   const fits = async (family: string) => {
     const trigger = palette.getByRole("button", { name: family, exact: true });
     const from = (await trigger.boundingBox())!; // before: an item of the menu may have the same name
@@ -175,6 +175,10 @@ test("the menus of nodes hang under their buttons and fit a narrow window", asyn
     await page.keyboard.press("Escape");
   };
   for (const family of families) await fits(family);
+  // all of them and the search in one row: a second one would leave a shorter canvas, with smaller nodes
+  const search = (await palette.getByRole("searchbox").boundingBox())!;
+  expect((await palette.boundingBox())!.height).toBeLessThan(1.5 * search.height);
+  expect(search.width).toBeGreaterThanOrEqual(128);
 
   // the narrowest window the app takes, with the workspace panel as wide as it goes and the node panel open
   await page.setViewportSize({ width: 1024, height: 1000 }); // tall: the interface stays at 100 %
