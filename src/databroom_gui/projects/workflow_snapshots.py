@@ -21,6 +21,7 @@ from databroom_gui.services import core_adapter, function_runner
 from databroom_gui.services.core_adapter import CoreOperationError
 
 PINNED = "snapshots"  # inside the workflows folder
+NEVER_FROZEN = ("output", "if", "switch", "assert")  # they give the table they get, and have to look at it each time
 OWN_NAME = re.compile(r"[0-9a-f]{64}(\.[A-Za-z0-9]+)?")
 # Why the last run does not serve to keep what a node gives, but another one may
 RUN_AGAIN = ("workflow_not_kept", "workflow_no_data", "workflow_changed", "workflow_fallback_used", NOT_LINKABLE)
@@ -79,8 +80,8 @@ class WorkflowSnapshotsMixin:
             node = next((item for item in document["definition"]["nodes"] if item["id"] == node_id), None)
             if node is None:
                 raise ProjectError("not_found", f"There is no node '{node_id}'", status_code=404)
-            if node["kind"] == "output":
-                raise ProjectError("workflow_invalid_request", "An output gives the table it gets: freeze the node "
+            if node["kind"] in NEVER_FROZEN:
+                raise ProjectError("workflow_invalid_request", "This step gives the table it gets: freeze the one "
                                                                "before it", status_code=422)
             session = self._session_id
             run = None if "snapshot" in node else self._current_run(workflow_id, node_id)

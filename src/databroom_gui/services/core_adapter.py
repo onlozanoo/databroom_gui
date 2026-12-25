@@ -301,14 +301,28 @@ def live_document(document: Dict[str, Any], node_id: str) -> Dict[str, Any]:
     return _workflow(lambda core: core.set_snapshot(core.parse_workflow(document), node_id, None).document)
 
 
+BRANCH_NOT_CHOSEN = "branch_not_chosen"
+
+
+def _refuse_left_out(result, node_id: str) -> None:
+    """A node in a branch that no decision chose gave nothing, and running it again would not change that."""
+    node = result.nodes.get(node_id)
+    if node is not None and node.status == "skipped":
+        decision = node.omitted_by["node"]
+        raise CoreOperationError(BRANCH_NOT_CHOSEN, f"'{decision}' chose another branch: this step gives nothing now",
+                                 {"node_id": node_id, "decision": decision})
+
+
 def take_snapshot(result, node_id: str, folder: str, base_dir: str) -> Dict[str, Any]:
     """Keep what a node gave in a full run in ``folder``: the ``snapshot`` of the node, with its path from
     ``base_dir``."""
+    _refuse_left_out(result, node_id)
     return _workflow(lambda core: core.take_snapshot(result, node_id, folder, base_dir=base_dir))
 
 
 def publish_table(result, node_id: str, folder: str, allow_partial: bool) -> Dict[str, Any]:
     """Keep what a node or an output gave in a full run as a file of ``folder`` (Core ``publish_table``)."""
+    _refuse_left_out(result, node_id)
     return _workflow(lambda core: core.publish_table(result, node_id, folder, allow_partial=allow_partial))
 
 
@@ -353,23 +367,27 @@ def file_sha256(path: str) -> str:
 def inspect_workflow(document: Dict[str, Any]) -> Dict[str, Any]:
     """What stops the graph from running (``issues``, coded like the errors), the ports of each node that can tell
     them (``ports``), what each one can take from somewhere else (``bindings``: ``params`` with their ``types``, and
-    ``names`` of its expressions) and the users' functions its nodes carry that this computer does not trust
-    (``untrusted``)."""
+    ``names`` of its expressions), the users' functions its nodes carry that this computer does not trust
+    (``untrusted``) and what does not stop it but may not be what was meant (``notices``, as the issues)."""
     def inspect(core):
         parsed = core.parse_workflow(document)
         ports, bindings = {}, {}
         for node in parsed.nodes:
-            try:
-                ports[node["id"]] = core.node_ports(node)
-                bindings[node["id"]] = core.node_bindings(node)
-            except core.WorkflowError:  # check_graph reports it
-                pass
+            # each on its own: a condition being written has no valid configuration, but it has names to give a value to
+            for found, tell in ((ports, core.node_ports), (bindings, core.node_bindings)):
+                try:
+                    found[node["id"]] = tell(node)
+                except core.WorkflowError:  # check_graph reports it
+                    pass
         issues = [{"code": f"workflow_{problem.code}", "message": problem.message, "node_id": problem.node_id,
                    "edge_id": problem.edge_id} for problem in core.check_graph(parsed)]
         untrusted = [{"node_id": node["id"], **code} for node in parsed.nodes if "snapshot" not in node  # not run
                      for code in untrusted_functions(_node_steps(node))]
         taken = {node_id: item for node_id, item in bindings.items() if item["params"] or item["names"]}
-        return {"issues": issues, "ports": ports, "bindings": taken, "untrusted": untrusted}
+        notices = [{"code": f"workflow_{notice.code}", "message": notice.message, "node_id": notice.node_id,
+                    "edge_id": None, "details": {"values": list(notice.values)}}
+                   for notice in core.graph_notices(parsed)]
+        return {"issues": issues, "ports": ports, "bindings": taken, "untrusted": untrusted, "notices": notices}
 
     return _workflow(inspect)
 
@@ -802,6 +820,32 @@ def run_rows(result, node_id: str, offset: int, limit: int) -> Dict[str, Any]:
     node = result.nodes[node_id]
     return {"columns": node.columns, "rows": _json_rows(window), "total": node.rows, "offset": offset,
             "sample": node.sample}
+
+
+def run_columns(result, node_id: str, port: str) -> Optional[List[Dict[str, Any]]]:
+    """The columns of what a node gave by one of its outputs (``None``: it gave nothing). Only the report of an
+    ``assert`` is another table than the one its rows are of."""
+    node = result.nodes.get(node_id)
+    if node is None or port != "report" or node.checks is None:
+        return None if node is None else node.columns
+    return _workflow(lambda core: [{"name": column["name"], "dtype": column["dtype"]}
+                                   for column in _columns(result.data(node_id, port=port))])
+
+
+def run_left_out(result, node_id: str) -> bool:
+    """Whether a node did not run because a decision chose another branch."""
+    return node_id in result.nodes and result.nodes[node_id].status == "skipped"
+
+
+def run_failing_rows(result, node_id: str, check: int, columns: Optional[str], offset: int,
+                     limit: int) -> Dict[str, Any]:
+    """A window of the rows that do not meet a rule of an ``assert`` (Core ``failing_rows``), as :func:`run_rows`."""
+    from databroom.core import engine as eng
+
+    found = _workflow(lambda core: result.failing_rows(node_id, check, columns))
+    window = found.slice(offset, limit) if eng.is_polars(found) else found.iloc[offset:offset + limit]
+    return {"columns": _columns(found), "rows": _json_rows(window), "total": eng.shape(found)[0], "offset": offset,
+            "sample": result.nodes[node_id].sample}
 
 
 def run_profile(result, node_id: str, top: int) -> Dict[str, Any]:
