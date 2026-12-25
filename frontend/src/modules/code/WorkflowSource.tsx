@@ -16,7 +16,6 @@ import { useDraft } from "../../code/useCode";
 import { WorkflowCodeView, type CodeStep } from "../../code/WorkflowCodeView";
 import codeStyles from "../../code/WorkflowCode.module.css";
 import { errorText } from "../../i18n/errors";
-import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import type { WorkflowPlace } from "../../workspace/links";
 import { useWorkspaceDialogs } from "../../workspace/store";
@@ -71,7 +70,7 @@ function Loaded({ project, entry, part: asked, script, tab, workflow, origins }:
   const showWorkflow = useCodeWorkspace((state) => state.showWorkflow);
   const engine = useWorkspaceDialogs((state) => state.defaultEngine);
   const operations = useOperations(i18n.resolvedLanguage ?? "en").data;
-  const [step, setStep] = useState<CodeStep | null>(null);
+  const [chosen, setChosen] = useState<CodeStep | null>(null);
   const saveOrder = useSaveOrder(project.path, entry.id);
 
   const { document } = workflow;
@@ -85,6 +84,8 @@ function Loaded({ project, entry, part: asked, script, tab, workflow, origins }:
   const source: CodeSource = { project: project.path, id: entry.id, document, origins, engine, settle };
   const query = useWorkflowCode(source, part, language);
   const edited = useDraft(draftKey(workflowDraftKey(entry.id, part), language), query.data?.code);
+  // one that is not in the part shown is not seen
+  const step = chosen && (!query.data || query.data.order.nodes.includes(chosen.inside ?? chosen.node)) ? chosen : null;
   const named = part.targets.map((id) => titles(id)).join(", ");
   const valueOf = (item: CodePart) => `${item.scope}|${item.targets.join("|")}`;
   const upTo = nodes.map((node): CodePart => ({ scope: "until", targets: [node.id] }));
@@ -96,7 +97,7 @@ function Loaded({ project, entry, part: asked, script, tab, workflow, origins }:
         query={query}
         titles={titles}
         chosen={step}
-        onChoose={(next) => setStep((now) => (now?.node === next.node && now.inside === next.inside ? null : next))}
+        onChoose={(next) => setChosen(step?.node === next.node && step.inside === next.inside ? null : next)}
       />
       <div id="code-tabpanel" role="tabpanel" aria-labelledby={tab} className={styles.code}>
         {script ?? (
@@ -126,12 +127,10 @@ function Loaded({ project, entry, part: asked, script, tab, workflow, origins }:
                 </optgroup>
               </select>
             )}
-            actions={(
-              <button type="button" className={buttons.button} onClick={() => void navigate("/m/pipeline-builder", { state: place })}>
-                <WorkflowIcon size={14} aria-hidden="true" />
-                {t("links.openWorkflow")}
-              </button>
-            )}
+            action={{
+              icon: WorkflowIcon, label: t("links.openWorkflow"),
+              onClick: () => void navigate("/m/pipeline-builder", { state: place }),
+            }}
           />
         )}
       </div>

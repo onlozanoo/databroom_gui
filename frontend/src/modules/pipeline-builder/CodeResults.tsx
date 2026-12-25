@@ -13,7 +13,6 @@ import { titlesOf } from "../../code/nodeTitle";
 import { CODE_MODULE_ID, useCodeWorkspace } from "../../code/store";
 import { WorkflowCodeView, type CodeStep } from "../../code/WorkflowCodeView";
 import codeStyles from "../../code/WorkflowCode.module.css";
-import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 
 /** What is seen of the code: ``step``, only the lines of the selected one. */
@@ -84,20 +83,14 @@ export function CodeResults({ source, name, loop, selected, operations, whole, o
           {choices.map((item) => <option key={item} value={item}>{text(item)}</option>)}
         </select>
       )}
-      actions={(
-        <button
-          type="button"
-          className={buttons.button}
-          title={t("flowCode.openHint")}
-          onClick={() => {
-            showWorkflow({ id: source.id, part: toEdit });
-            void navigate(`/m/${CODE_MODULE_ID}`);
-          }}
-        >
-          <SquareArrowOutUpRight size={14} aria-hidden="true" />
-          {t("flowCode.open")}
-        </button>
-      )}
+      compact
+      action={{
+        icon: SquareArrowOutUpRight, label: t("flowCode.open"), hint: t("flowCode.openHint"),
+        onClick: () => {
+          showWorkflow({ id: source.id, part: toEdit });
+          void navigate(`/m/${CODE_MODULE_ID}`);
+        },
+      }}
     />
   );
 }

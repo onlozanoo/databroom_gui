@@ -7,6 +7,8 @@ import type { WorkflowDocument, WorkflowNode } from "../api/workflows";
 export interface FakeCode {
   /** The nodes that no language can write but Databroom's, with why. */
   problems: Record<string, string>;
+  /** The code of why, for those that have one. */
+  reasons: Record<string, string>;
   notes: WorkflowCode["notes"];
   /** Answer what is asked with an error, or with the code (null). */
   refuse: ((body: CodeBody) => { code: string; status?: number; details?: unknown } | null) | null;
@@ -14,7 +16,7 @@ export interface FakeCode {
   asked: CodeBody[];
 }
 
-export const noCode = (): FakeCode => ({ problems: {}, notes: [], refuse: null, asked: [] });
+export const noCode = (): FakeCode => ({ problems: {}, reasons: {}, notes: [], refuse: null, asked: [] });
 
 export interface CodeBody extends CodePart {
   revision: string;
@@ -87,7 +89,7 @@ export function codeIn(document: WorkflowDocument, id: string, body: CodeBody, f
   return {
     workflow: id, revision: body.revision, language: body.language, ...language, code: `${lines.join("\n")}\n`, spans,
     problems: body.language === "broom" ? [] : spans.filter((span) => fake.problems[span.node])
-      .map(({ node, inside }) => ({ node, inside, reason: fake.problems[node] })),
+      .map(({ node, inside }) => ({ node, inside, reason: fake.problems[node], code: fake.reasons[node] ?? null })),
     notes: fake.notes, order, variables: {}, names: Object.fromEntries(order.nodes.map((node) => [node, nameOf(find(node))])),
   };
 }

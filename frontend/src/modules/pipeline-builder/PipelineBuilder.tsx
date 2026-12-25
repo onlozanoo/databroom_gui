@@ -284,6 +284,7 @@ function Builder({ project }: { project: ProjectState }) {
   };
 
   /** The workflow on screen: what was asked of one is not put in another. */
+  const codeSeen = useRef(false);
   const shown = useRef("");
   shown.current = `${current?.id ?? ""} ${loop ?? ""}`;
   /** Do ``use`` with what the server answers, or say why it cannot; nothing of it once another workflow is on screen. */
@@ -956,6 +957,7 @@ function Builder({ project }: { project: ProjectState }) {
               whole: !issues.length && !lacking.length && !frozen,
               onOrder: (preference) => editor.edit((doc) => withOrder(doc, preference)),
             }}
+            codeSeen={codeSeen}
           />
         </div>
       )}

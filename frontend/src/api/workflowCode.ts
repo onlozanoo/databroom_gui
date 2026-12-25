@@ -56,7 +56,8 @@ export interface WorkflowCode {
   code: string;
   spans: CodeSpan[];
   /** What the language cannot do: the script stops there. */
-  problems: { node: string; inside: string | null; reason: string }[];
+  /** ``code``: what the language does not have, when it is not a matter of the data. */
+  problems: { node: string; inside: string | null; reason: string; code: string | null }[];
   /** What the script does in another way: its text in English, and what is needed to say it in other words. */
   notes: { code: string; text: string; values: Record<string, string> }[];
   order: ExportOrder;

@@ -3,7 +3,7 @@
  * run did. It says always what the rows are: of a sample or of all the data, and whether they are old.
  */
 import { ChevronDown, ChevronUp, FileDown, LoaderCircle, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -74,13 +74,15 @@ interface ResultsPanelProps {
   onPublish: () => void;
   /** The workflow whose code is shown, and what of it is selected. */
   code: CodeAsked;
+  /** The code is what was seen: it still is when the inside of a loop is opened, or left. */
+  codeSeen: RefObject<boolean>;
 }
 
 export function ResultsPanel(props: ResultsPanelProps) {
-  const { document, describe, execution, selected, onPublish } = props;
+  const { document, describe, execution, selected, onPublish, codeSeen } = props;
   const { t, i18n } = useTranslation();
   const { height, collapsed, sampleRows, set } = useResults();
-  const [picked, setTab] = useState<Tab>("preview");
+  const [picked, setTab] = useState<Tab>(codeSeen.current ? "code" : "preview");
   const [wanted, setWanted] = useState<RunMode | null>(null);
   const id = useId();
   const number = new Intl.NumberFormat(i18n.language);
@@ -100,6 +102,9 @@ export function ResultsPanel(props: ResultsPanelProps) {
   const checks = node?.kind === ASSERT;
   const tabs = tabsOf(node?.kind, props.inside);
   const tab = tabs.includes(picked) ? picked : "preview";
+  useEffect(() => {
+    codeSeen.current = tab === "code";
+  }, [codeSeen, tab]);
   // a node with rules opens on them, and the next one goes back to its rows
   useEffect(() => setTab((now) => (checks && now === "preview" ? "checks" : !checks && now === "checks" ? "preview" : now)), [checks, selected]);
   const named: Named = { document, describe };

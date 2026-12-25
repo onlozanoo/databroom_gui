@@ -96,8 +96,10 @@ describe("the code of a workflow in the Code module", () => {
     type("# mine");
     await waitFor(() => expect(text()).toContain("# mine"));
     expect(screen.getByText(/^Editado a mano/)).toBeInTheDocument();
+    await user.click(steps().getByRole("button", { name: "Limpiar" }));
     await user.selectOptions(part(), "Drop columns");
     await waitFor(() => expect(text()).toContain("# drop_columns"));
+    expect(screen.queryByTestId("step-lines")).toBeNull(); // the step chosen before is not in this part
     expect(text()).not.toContain("# mine");
     expect(text()).not.toContain("# Cada ciudad");
     expect(asked.at(-1)).toMatchObject({ scope: "until", targets: ["b"] });

@@ -138,7 +138,7 @@ def test_what_a_language_cannot_do_is_said_with_its_node(api, each):  # noqa: F8
     made = ok(code(api, each, "tsql"))
     assert made["extension"] == ".sql" and "THROW" in made["code"]
     [problem] = [item for item in made["problems"] if item["node"] == "each"]
-    assert problem["inside"] is None and "loop" in problem["reason"]
+    assert problem["inside"] is None and problem["code"] == "loop" and "loop" in problem["reason"]
 
 
 def test_nothing_is_changed_by_asking(api, totals):  # noqa: F811

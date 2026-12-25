@@ -2,7 +2,7 @@
  * The code of a workflow, or of a part of it: the language, what is to be known of it, its lines and what can be done
  * with it. The Pipeline Builder shows it beside the results, and the Code module lets it be edited.
  */
-import { AlertTriangle, Copy, Info, ListOrdered, LoaderCircle, NotebookPen, RotateCcw, Save } from "lucide-react";
+import { AlertTriangle, Copy, Info, ListOrdered, LoaderCircle, NotebookPen, RotateCcw, Save, type LucideIcon } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -43,6 +43,12 @@ function noteText(t: TFunction, note: WorkflowCode["notes"][number], titles: Tit
   return t(`flowCode.note_${note.code}`, { ...values, name: node === undefined ? "" : titles(node), defaultValue: note.text });
 }
 
+/** Why a step cannot be written: in the language of the interface when it is something that the script never has. */
+function reasonText(t: TFunction, { code, reason }: WorkflowCode["problems"][number], source: CodeSource, titles: Titles): string {
+  const said = withTitles(reason, source.document, titles);
+  return code ? t(`flowCode.reason_${code}`, { defaultValue: said }) : said;
+}
+
 /** What is to be known of the code shown; with ``only``, of that step. */
 function Notices({ code, source, titles, only, edited }: {
   code: WorkflowCode; source: CodeSource; titles: Titles; only: CodeStep | null; edited?: EditedCode;
@@ -54,7 +60,7 @@ function Notices({ code, source, titles, only, edited }: {
     ...code.problems.filter((problem) => isShown(problem.node, problem.inside)).map((problem) => ({
       key: `problem ${problem.inside} ${problem.node}`, warn: true,
       text: t(only ? "flowCode.problemOnly" : "flowCode.problem", {
-        name: titles(problem.node, problem.inside), language: code.label, reason: withTitles(problem.reason, source.document, titles),
+        name: titles(problem.node, problem.inside), language: code.label, reason: reasonText(t, problem, source, titles),
       }),
     })),
     ...code.notes.filter((note) => !only || note.values.node === only.node
@@ -66,7 +72,8 @@ function Notices({ code, source, titles, only, edited }: {
   ];
   if (!items.length) return null;
   return (
-    <ul className={`${codeStyles.notices} ${styles.notices}`} aria-label={t("code.notices")}>
+    // it scrolls when they do not fit, also with the keyboard
+    <ul className={`${codeStyles.notices} ${styles.notices}`} aria-label={t("code.notices")} tabIndex={0}>
       {items.map((item) => (
         <li key={item.key} className={item.warn ? codeStyles.warn : codeStyles.notice}>
           {item.warn ? <AlertTriangle size={14} aria-hidden="true" /> : <Info size={14} aria-hidden="true" />}
@@ -128,14 +135,25 @@ interface WorkflowCodeViewProps {
   onOrder: (preference: OrderPreference) => unknown;
   /** What part is shown, before the language. */
   picker?: ReactNode;
-  /** More that can be done with the code. */
-  actions?: ReactNode;
+  /** There is little height: what can be done with the code is a row of icons. */
+  compact?: boolean;
+  /** One more thing that can be done with the code. */
+  action: CodeAction;
+}
+
+export interface CodeAction {
+  icon: LucideIcon;
+  label: string;
+  /** More about it, or why it cannot be done. */
+  hint?: string;
+  disabled?: boolean;
+  onClick: () => void;
 }
 
 const fileName = (name: string) => name.replace(/[<>:"/\\|?*]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 
 export function WorkflowCodeView({
-  source, query, part, name, titles, step, only = false, edited, onOrder, picker, actions,
+  source, query, part, name, titles, step, only = false, edited, onOrder, picker, compact = false, action,
 }: WorkflowCodeViewProps) {
   const { t } = useTranslation();
   const languages = useCodeLanguages().data ?? [];
@@ -154,6 +172,21 @@ export function WorkflowCodeView({
     : span ? t(span.first === span.last ? "flowCode.stepLine" : "flowCode.stepLines", {
       name: titles(step.node, step.inside), first: span.first, last: span.last,
     }) : t("flowCode.stepNoLines", { name: titles(step.node, step.inside) });
+  const actions: CodeAction[] = [
+    { icon: Copy, label: t("code.copy"), disabled: !ready, onClick: () => void copy(text) },
+    {
+      icon: NotebookPen, label: t("code.exportNotebook"), hint: noNotebook, disabled: !ready || Boolean(noNotebook),
+      onClick: () => setDialog("notebook"),
+    },
+    { icon: Save, label: t("code.saveScript"), hint: whole, disabled: !ready || only, onClick: () => setDialog("script") },
+    action,
+  ];
+  const lines = where && (
+    <p className={styles.lines} data-testid="step-lines">
+      {span && <span className={styles.linesBar} aria-hidden="true" />}
+      {where}
+    </p>
+  );
   return (
     <div className={styles.view}>
       <div className={styles.bar}>
@@ -163,35 +196,31 @@ export function WorkflowCodeView({
           <ListOrdered size={14} aria-hidden="true" />
           {t("flowCode.order")}
         </button>
-        <span className={styles.space} />
+        <div className={styles.space}>{compact && lines}</div>
         {edited?.draft && (
           <button type="button" className={buttons.button} onClick={edited.regenerate}>
             <RotateCcw size={14} aria-hidden="true" />
             {t("code.regenerate")}
           </button>
         )}
-        <button type="button" className={buttons.button} disabled={!ready} onClick={() => void copy(text)}>
-          <Copy size={14} aria-hidden="true" />
-          {t("code.copy")}
-        </button>
-        <button type="button" className={buttons.button} disabled={!ready || Boolean(noNotebook)} title={noNotebook} onClick={() => setDialog("notebook")}>
-          <NotebookPen size={14} aria-hidden="true" />
-          {t("code.exportNotebook")}
-        </button>
-        <button type="button" className={buttons.button} disabled={!ready || only} title={whole} onClick={() => setDialog("script")}>
-          <Save size={14} aria-hidden="true" />
-          {t("code.saveScript")}
-        </button>
-        {actions}
+        {actions.map(({ icon: Icon, label, hint, disabled, onClick }) => (
+          <button
+            key={label}
+            type="button"
+            className={compact ? buttons.icon : buttons.button}
+            aria-label={compact ? label : undefined}
+            title={compact ? [label, hint].filter(Boolean).join(" · ") : hint}
+            disabled={disabled}
+            onClick={onClick}
+          >
+            <Icon size={compact ? 16 : 14} aria-hidden="true" />
+            {!compact && label}
+          </button>
+        ))}
       </div>
       {copied && <p role="status" className={styles.said}>{t(copied === "ok" ? "code.copied" : "code.copyFailed")}</p>}
       {code && <Notices code={code} source={source} titles={titles} only={only ? step : null} edited={edited} />}
-      {where && (
-        <p className={styles.lines} data-testid="step-lines">
-          {span && <span className={styles.linesBar} aria-hidden="true" />}
-          {where}
-        </p>
-      )}
+      {!compact && lines}
       <div className={styles.editor}>
         {!source.document.definition.nodes.length ? <p className={codeStyles.state}>{t("flowCode.empty")}</p>
           : !code ? <Waits query={query} source={source} titles={titles} />

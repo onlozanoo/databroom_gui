@@ -151,7 +151,8 @@ describe("the code of a workflow beside its results", () => {
 
   it("says what a language cannot write and what the script does in another way", async () => {
     const { user, api } = await open(workflow(), (state) => {
-      state.code.problems = { b: "it uses 'a' in a way of its own" };
+      state.code.problems = { b: "it uses 'a' in a way of its own", x: "in English" };
+      state.code.reasons = { x: "rules" };
       state.code.notes = [
         { code: "no_retry", text: "in English", values: { node: "a" } }, { code: "new_one", text: "Something Core added", values: {} },
       ];
@@ -163,6 +164,8 @@ describe("the code of a workflow beside its results", () => {
     expect(notices).toHaveTextContent("it uses 'Sorted' in a way of its own");
     expect(notices).toHaveTextContent("“Sorted”: the script does not try again when it fails.");
     expect(notices).toHaveTextContent("Something Core added");
+    expect(notices).toHaveTextContent("It checks the rules of a table, which only the Python scripts do.");
+    expect(notices).not.toHaveTextContent("in English");
     choose("b");
     await waitFor(() => expect(within(results().getByRole("list", { name: "About this code" })).getAllByRole("listitem")).toHaveLength(1));
     expect(results().getByRole("list", { name: "About this code" })).toHaveTextContent("“Filled” cannot be written in Python (pandas). it uses");
@@ -244,7 +247,7 @@ describe("the code of a workflow beside its results", () => {
     await waitFor(() => expect(written()).toContain("# Each city"));
     await user.click(screen.getByRole("button", { name: "Open Each city" }));
     await waitFor(() => expect(node("k")).not.toBeNull());
-    await user.click(results().getByRole("tab", { name: "Code" }));
+    expect(results().getByRole("tab", { name: "Code" })).toHaveAttribute("aria-selected", "true"); // it is still seen
     expect(options()).toEqual(["“Each city” and what it needs", "The whole workflow"]);
     await waitFor(() => expect(asked.at(-1)).toMatchObject({ scope: "until", targets: ["a"] }));
     choose("k");
