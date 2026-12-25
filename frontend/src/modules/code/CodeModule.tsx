@@ -24,6 +24,7 @@ import { useActiveDataset, useDatasetIssue, useDatasetPreview } from "../../api/
 import { useProject } from "../../api/projects";
 import { useCancelRun, useRun, useRunScript, useRuns } from "../../api/runs";
 import { useSample } from "../../api/samples";
+import { WHOLE } from "../../api/workflowCode";
 import type { CellValue, DatasetEntry, GeneratedCode, PipelineEntry, StepIssue } from "../../api/types";
 import codeStyles from "../../code/Code.module.css";
 import { CodeBody, CodeNotices, LanguageSelect, useCopy } from "../../code/parts";
@@ -41,6 +42,7 @@ import { useSampleText } from "../../workspace/sampleDraft";
 import { useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./CodeModule.module.css";
 import { FunctionView } from "./FunctionView";
+import { useWorkflowChoice, WorkflowSource } from "./WorkflowSource";
 
 const PREVIEW_ROWS = 50;
 
@@ -658,19 +660,27 @@ function EditorTabs({ name }: { name: string | null }) {
   );
 }
 
+const WORKFLOW = "workflow:";
+
 /**
- * Source of the generated code: the active dataset's steps or a project pipeline, applied to the source file of a
- * dataset chosen next to it (the active one at first). Only shown when the project has pipelines.
+ * Source of the generated code: the active dataset's steps (none without data), a project pipeline, applied to the
+ * source file of a dataset chosen next to it (the active one at first), or a workflow. Only shown when the project has
+ * pipelines or workflows.
  */
-function SourcePicker({ active, target }: { active: DatasetEntry; target: CodeTarget }) {
+function SourcePicker({ active, target, workflow }: {
+  active: DatasetEntry | null; target: CodeTarget | null; workflow: string | null;
+}) {
   const { t } = useTranslation();
   const project = useProject();
   const setCodeSource = useCodeWorkspace((state) => state.setCodeSource);
+  const showWorkflow = useCodeWorkspace((state) => state.showWorkflow);
   const setPipelineDataset = useCodeWorkspace((state) => state.setPipelineDataset);
   const activate = useCodeWorkspace((state) => state.activate);
-  const pipelines = project.data?.manifest.pipelines ?? [];
+  const pipelines = active ? project.data?.manifest.pipelines ?? [] : []; // they are applied to data
   const datasets = project.data?.manifest.datasets ?? [];
-  if (pipelines.length === 0) return null;
+  const workflows = project.data?.manifest.workflows ?? [];
+  if (pipelines.length === 0 && workflows.length === 0) return null;
+  const pipeline = workflow === null && target?.kind === "pipeline" ? target : null;
   return (
     <div className={styles.origin}>
       <label className={styles.barLabel} htmlFor="code-origin">
@@ -679,22 +689,31 @@ function SourcePicker({ active, target }: { active: DatasetEntry; target: CodeTa
       <select
         id="code-origin"
         className={codeStyles.select}
-        value={target.kind === "pipeline" ? target.pipeline.id : ""}
+        value={workflow !== null ? WORKFLOW + workflow : pipeline?.pipeline.id ?? ""}
         onChange={(event) => {
-          setCodeSource(event.target.value || null);
+          const { value } = event.target;
+          if (value.startsWith(WORKFLOW)) return showWorkflow({ id: value.slice(WORKFLOW.length), part: WHOLE });
+          setCodeSource(value || null);
           activate("generated"); // the code of the new source is what the user wants to see
         }}
       >
-        <option value="">{t("modules.code.originDataset", { name: active.name })}</option>
-        <optgroup label={t("modules.code.originPipelines")}>
-          {pipelines.map((pipeline) => (
-            <option key={pipeline.id} value={pipeline.id}>
-              {pipeline.name ?? pipeline.path}
-            </option>
-          ))}
-        </optgroup>
+        <option value="">{active ? t("modules.code.originDataset", { name: active.name }) : t("pipeline.noDataset")}</option>
+        {pipelines.length > 0 && (
+          <optgroup label={t("modules.code.originPipelines")}>
+            {pipelines.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name ?? item.path}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {workflows.length > 0 && (
+          <optgroup label={t("modules.code.originWorkflows")}>
+            {workflows.map((item) => <option key={item.id} value={WORKFLOW + item.id}>{item.name}</option>)}
+          </optgroup>
+        )}
       </select>
-      {target.kind === "pipeline" && (
+      {pipeline && (
         <>
           <label className={styles.barLabel} htmlFor="code-applied-to">
             {t("modules.code.appliedTo")}
@@ -702,8 +721,8 @@ function SourcePicker({ active, target }: { active: DatasetEntry; target: CodeTa
           <select
             id="code-applied-to"
             className={codeStyles.select}
-            value={target.dataset.id}
-            onChange={(event) => setPipelineDataset(target.pipeline.id, event.target.value)}
+            value={pipeline.dataset.id}
+            onChange={(event) => setPipelineDataset(pipeline.pipeline.id, event.target.value)}
           >
             {datasets.map((dataset) => (
               <option key={dataset.id} value={dataset.id}>
@@ -724,7 +743,8 @@ function useOpenFunctions() {
   return functions.filter((fn) => fn.project === null || fn.project === project);
 }
 
-/** The Code module: steps | code | data preview, for the active dataset or a project pipeline applied to one. */
+/** The Code module: steps | code | data preview, for the active dataset or a project pipeline applied to one; or the steps
+ *  and the code of a workflow. */
 export function CodeModule() {
   const { t } = useTranslation();
   const dataset = useActiveDataset();
@@ -737,6 +757,9 @@ export function CodeModule() {
   const previewOpen = useCodeWorkspace((state) => state.previewOpen);
   const setPreviewOpen = useCodeWorkspace((state) => state.setPreviewOpen);
   const show = useWorkspaceDialogs((state) => state.show);
+  const project = useProject().data;
+  const flow = useWorkflowChoice();
+  const shownName = flow ? flow.entry.name : target ? targetName(target) : null;
 
   const fn = useOpenFunctions().find((item) => functionTab(item.id) === active);
 
@@ -744,9 +767,9 @@ export function CodeModule() {
     return (
       <div className={styles.module}>
         <div className={styles.header}>
-          <h1 className={styles.title}>{target ? targetName(target) : t("modules.code.title")}</h1>
+          <h1 className={styles.title}>{shownName ?? t("modules.code.title")}</h1>
         </div>
-        <EditorTabs name={target ? targetName(target) : null} />
+        <EditorTabs name={shownName} />
         <div
           id="code-tabpanel"
           role="tabpanel"
@@ -755,6 +778,31 @@ export function CodeModule() {
         >
           <FunctionView key={fn.id} fn={fn} dataset={dataset} />
         </div>
+      </div>
+    );
+  }
+
+  const script = scripts.find((item) => scriptTab(item.id) === active);
+  const activeTab: CodeTabId = script ? active : "generated";
+  const tab = `code-tab-${activeTab.replace(":", "-")}`;
+
+  if (flow && project) {
+    return (
+      <div className={styles.module}>
+        <div className={styles.header}>
+          <h1 className={styles.title}>{flow.entry.name}</h1>
+          <SourcePicker active={dataset} target={target} workflow={flow.entry.id} />
+        </div>
+        <EditorTabs name={flow.entry.name} />
+        <WorkflowSource
+          key={flow.entry.id}
+          project={project}
+          entry={flow.entry}
+          part={flow.part}
+          script={script ? <ScriptView key={script.id} script={script} /> : null}
+          tab={tab}
+        />
+        <ConsoleDrawer />
       </div>
     );
   }
@@ -768,18 +816,17 @@ export function CodeModule() {
           <FileUp size={16} aria-hidden="true" />
           {t("datasets.import")}
         </button>
+        <SourcePicker active={null} target={null} workflow={null} />
       </div>
     );
   }
 
-  const script = scripts.find((item) => scriptTab(item.id) === active);
-  const activeTab: CodeTabId = script ? active : "generated";
   const name = targetName(target);
   return (
     <div className={styles.module}>
       <div className={styles.header}>
         <h1 className={styles.title}>{name}</h1>
-        <SourcePicker active={dataset} target={target} />
+        <SourcePicker active={dataset} target={target} workflow={null} />
         {!previewOpen && (
           <button type="button" className={styles.toggle} onClick={() => setPreviewOpen(true)}>
             <PanelRightOpen size={14} aria-hidden="true" />
@@ -802,7 +849,7 @@ export function CodeModule() {
         <div
           id="code-tabpanel"
           role="tabpanel"
-          aria-labelledby={`code-tab-${activeTab.replace(":", "-")}`}
+          aria-labelledby={tab}
           className={styles.code}
         >
           {script ? <ScriptView key={script.id} script={script} /> : <GeneratedView target={target} at={at} />}

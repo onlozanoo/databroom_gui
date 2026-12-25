@@ -280,4 +280,3 @@ def test_the_script_is_saved_as_any_other(api, totals):  # noqa: F811
     [entry] = state["manifest"]["scripts"]
     assert (entry["path"], entry["dataset"], entry["language"]) == ("scripts/Totals.py", None, "polars")
     assert pd.api.types.is_list_like(executed(Path(state["written"]).read_text(encoding="utf-8"))["totals"])
-

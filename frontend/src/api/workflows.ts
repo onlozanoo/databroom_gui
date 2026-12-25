@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { getJson, runTask, sendJson } from "./client";
 import { useProjectMutation, workflowsKey } from "./projects";
-import type { Binding, Parameter, ParameterType, ParameterValue, Scalar } from "./parameters";
+import { useComputerParameters, type Binding, type Parameter, type ParameterType, type ParameterValue, type Scalar } from "./parameters";
 import type { UntrustedFunction } from "./review";
 import type { Engine, EngineChoice, OwnOperation, ProjectState } from "./types";
 
@@ -261,6 +261,15 @@ export function useWorkflow(project: string, id: string | null) {
     enabled: id !== null,
     retry: false,
   });
+}
+
+/** What the results and the code of a workflow come from, besides itself: the data, the operations and the parameters of
+ *  the project, and the parameters of this computer. */
+export function useWorkflowOrigins({ manifest }: Pick<ProjectState, "manifest">): readonly unknown[] {
+  const computer = useComputerParameters().data;
+  const { datasets, pipelines, operations } = manifest;
+  const parameters = (manifest.settings as { parameters?: Parameter[] } | undefined)?.parameters;
+  return useMemo(() => [datasets, pipelines, operations, parameters, computer], [datasets, pipelines, operations, parameters, computer]);
 }
 
 export function useWorkflowCatalog() {

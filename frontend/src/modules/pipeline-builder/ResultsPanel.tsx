@@ -12,6 +12,7 @@ import {
 import type { Scalar } from "../../api/parameters";
 import type { WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { CheckResults } from "./CheckResults";
+import { CodeResults, type CodeAsked } from "./CodeResults";
 import { ASSERT } from "./decisions";
 import { errorText, issueText as failureText } from "../../i18n/errors";
 import { usedText, valueText } from "../../parameters/values";
@@ -38,13 +39,13 @@ import { RunHistory } from "./RunHistory";
 import styles from "./Results.module.css";
 import { isNotKept, PAGE, RowsTable, Waiting } from "./RowsTable";
 
-const TABS = ["preview", "schema", "profile", "logs", "history"] as const;
+const TABS = ["preview", "schema", "profile", "code", "logs", "history"] as const;
 /** The rules of a node that has them come first. */
 const CHECKED_TABS = ["checks", ...TABS] as const;
 /** How each round of a loop went, after what it gives. */
-const LOOP_TABS = ["preview", "rounds", "schema", "profile", "logs", "history"] as const;
+const LOOP_TABS = ["preview", "rounds", "schema", "profile", "code", "logs", "history"] as const;
 /** What gives no table has neither columns nor figures. */
-const PLAIN_TABS = ["preview", "logs", "history"] as const;
+const PLAIN_TABS = ["preview", "code", "logs", "history"] as const;
 type Tab = (typeof CHECKED_TABS)[number] | (typeof LOOP_TABS)[number];
 
 function tabsOf(kind: string | undefined, inside: boolean): readonly Tab[] {
@@ -71,6 +72,8 @@ interface ResultsPanelProps {
   selected: string | null;
   onSelect: (node: string) => void;
   onPublish: () => void;
+  /** The workflow whose code is shown, and what of it is selected. */
+  code: CodeAsked;
 }
 
 export function ResultsPanel(props: ResultsPanelProps) {
@@ -127,6 +130,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
     if (tab === "history") {
       return <RunHistory project={props.project} workflow={props.workflow} document={document} describe={describe} />;
     }
+    if (tab === "code") return <CodeResults {...props.code} />;
     if (!node) return <p className={styles.empty}>{t("pipeline.selectForResults")}</p>;
     if (!result || !run) {
       if (running.preview || running.full) return <Waiting text={t("pipeline.state_running")} />;
