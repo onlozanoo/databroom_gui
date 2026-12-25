@@ -528,6 +528,18 @@ def untrusted_functions(steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             if not trust.is_function_trusted(code["sha256"])]
 
 
+def untrusted_in_nodes(document: Dict[str, Any], nodes: List[str],
+                       inputs: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """:func:`untrusted_functions` of all that these nodes run, with what is inside the loops and the history of the
+    datasets they read (``inputs``). A frozen one runs nothing."""
+    steps = [step for source in inputs.values() for step in source["steps"]]
+    frozen = {node["id"] for node in document["definition"]["nodes"] if "snapshot" in node}
+    for loop, node in every_node(document):
+        if (loop or node["id"]) in nodes and "snapshot" not in node and loop not in frozen:
+            steps.extend(_node_steps(node))
+    return untrusted_functions(steps)
+
+
 def updated_function(kwargs: Dict[str, Any], source: str) -> Dict[str, Any]:
     """The parameters of a step that runs a function, with other code: the values of the fields that still exist
     are kept. ``missing_values`` when a new field needs one."""
@@ -1898,6 +1910,32 @@ def generate_notebook(source: Recipe, language: str, data_path: str, read_option
                                          **options)
     except Exception as exc:  # an operation the emitter cannot read (corrupt step), template errors
         raise CoreOperationError("code_failed", str(exc)) from exc
+
+
+# -- of a workflow -------------------------------------------------------------------------------------------------
+
+@_runs_steps
+def workflow_code(document: Dict[str, Any], language: str, **options):
+    """Core ``workflow_code``: the script of a workflow, as an opaque result (:func:`code_data`,
+    :func:`code_notebook`). ``options``: those of Core; ``scope`` and ``targets`` say which part of it."""
+    return _workflow(lambda core: core.workflow_code(core.parse_workflow(document), language, **options))
+
+
+def code_data(made) -> Dict[str, Any]:
+    """The script and what is known of it, as the interface gets it."""
+    return made.to_dict()
+
+
+def code_notebook(made) -> str:
+    """The script as the text of a Jupyter notebook."""
+    return made.notebook()
+
+
+def export_order(document: Dict[str, Any], scope: str, targets) -> Dict[str, Any]:
+    """The order in which a script writes the nodes: ``nodes``, where another could go (``choices``), what each one goes
+    after (``needs``) and what of the preference does not fit the graph any more (``added``, ``removed``, ``moved``)."""
+    return _workflow(lambda core: core.export_order(core.parse_workflow(document), scope=scope,
+                                                    targets=targets).to_dict())
 
 
 # ---------------------------------------------------------------------------
