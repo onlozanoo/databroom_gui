@@ -12,7 +12,7 @@ import { Dialog } from "../../ui/Dialog";
 import { formatSize } from "../../ui/format";
 import { isWarned } from "./execution";
 import type { NodeText } from "./nodeText";
-import { decisionText, nameOf, notMet, type Named } from "./outcome";
+import { decisionText, failedRounds, nameOf, notMet, warningTexts, type Named } from "./outcome";
 import styles from "./Results.module.css";
 
 const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
@@ -43,8 +43,11 @@ export function RunHistory({ project, workflow, document, describe }: {
       const chose = decisionText(t, node, names);
       return chose ? [`${named(node.node_id)}: ${chose}`] : [];
     }),
-    ...run.nodes.filter((node) => node.status === "success" && isWarned(node))
-      .map((node) => `${named(node.node_id)}: ${t("rules.warned", { names: notMet(t, node, names, "warning") })}`),
+    ...run.nodes.flatMap(({ node_id: id, rounds }) => (rounds
+      ? [`${named(id)}: ${t("loops.roundsRan", { count: rounds.total, total: rounds.total })}${
+        failedRounds(rounds) ? ` ${t("loops.roundsFailed", { count: failedRounds(rounds) })}` : ""}`] : [])),
+    ...run.nodes.filter((node) => node.status === "success" && isWarned({ warnings: node.warnings }))
+      .map((node) => `${named(node.node_id)}: ${warningTexts(t, node, names).join(" ")}`),
     ...(Object.keys(run.skipped_outputs ?? {}).length
       ? [t("flow.outputsSkipped", { names: Object.values(run.skipped_outputs!).join(", ") })] : []),
     ...run.nodes.flatMap((node) => (node.fallback

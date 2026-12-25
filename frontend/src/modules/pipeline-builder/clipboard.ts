@@ -4,6 +4,7 @@
  */
 import type { Parameter } from "../../api/parameters";
 import type { CanvasAnnotation, CanvasGroup, WorkflowDocument, WorkflowEdge, WorkflowNode } from "../../api/workflows";
+import { COLLECTION, isNotInside, LOOP_INPUT, NAMED, roundOf, withParameterNamed } from "./loops";
 import {
   annotationsOf, applyGraphEdit, bindingsOf, groupBox, groupOf, groupsOf, itemBoxes, newId, notesOf, usesParameter, type Box,
   type Point,
@@ -19,7 +20,17 @@ export interface Clip {
   parameters: Parameter[];
   /** Where each node, note and group was. */
   places: Record<string, Box>;
+  /** How the inside of each loop is drawn. */
+  inside?: Record<string, WorkflowDocument["presentation"]>;
+  /** Copied from inside a loop: the name that the value of the round has there. */
+  round?: string;
 }
+
+/** The nodes of a copy that cannot be where it is pasted: in the workflow, or inside a loop. */
+export const misplaced = (clip: Clip, inside: boolean): WorkflowNode[] => clip.nodes.filter(({ kind }) =>
+  (inside ? isNotInside(kind) : kind === LOOP_INPUT || kind === COLLECTION));
+
+const isNamed = (node: WorkflowNode) => NAMED.has(node.kind);
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -37,13 +48,16 @@ export function copyItems(document: WorkflowDocument, ids: string[]): Clip | nul
     ...[...nodes, ...notes].map((item) => [item.id, items[item.id]]),
     ...groups.map((group) => [group.id, groupBox(document, group, items)]),
   ]);
+  const drawn = Object.entries(document.presentation?.inside ?? {}).filter(([id]) => copied.has(id));
   return copy({
     nodes,
     edges: document.definition.edges.filter((edge) => copied.has(edge.from.node) && copied.has(edge.to.node)),
     annotations: [...notes, ...comments],
     groups,
-    parameters: (document.definition.parameters ?? []).filter((item) => nodes.some((node) => usesParameter(node, item.id))),
+    parameters: (document.definition.parameters ?? []).filter((item) => !item.round && nodes.some((node) => usesParameter(node, item.id))),
     places,
+    ...(drawn.length ? { inside: Object.fromEntries(drawn) } : {}),
+    round: roundOf(document),
   });
 }
 
@@ -65,14 +79,17 @@ export function pasteItems(document: WorkflowDocument, clip: Clip, offset: Point
   const moved = (id: string) => ({ x: clip.places[id].x + offset.x, y: clip.places[id].y + offset.y });
   const size = (id: string) => ({ width: clip.places[id].width, height: clip.places[id].height });
 
-  const taken = new Set<unknown>(document.definition.nodes.filter((node) => node.kind === "output").map((node) => node.config.name));
+  const taken = new Set<unknown>(document.definition.nodes.filter(isNamed).map((node) => node.config.name));
+  // the value of the round is that of the loop it is pasted in
+  const round = roundOf(document);
   const nodes = clip.nodes.map((node) => {
-    const made = { ...copy(node), id: names.get(node.id)! };
+    const mine = clip.round && round && clip.round !== round ? withParameterNamed(node, clip.round, round) : node;
+    const made = { ...copy(mine), id: names.get(node.id)! };
     for (const [target, source] of bindingsOf(made)) {
       // the value of a node that was not copied is still that of the one there
-      if ("node" in source) made.bindings![target] = { node: names.get(source.node) ?? source.node };
+      if ("node" in source) made.bindings![target] = { ...source, node: names.get(source.node) ?? source.node };
     }
-    if (node.kind === "output") {
+    if (isNamed(node)) {
       made.config.name = free(taken, node.config.name);
       taken.add(made.config.name);
     }
@@ -120,6 +137,12 @@ export function pasteItems(document: WorkflowDocument, clip: Clip, offset: Point
       },
     },
   };
+  if (clip.inside) {
+    result.presentation!.inside = {
+      ...document.presentation?.inside,
+      ...Object.fromEntries(Object.entries(copy(clip.inside)).map(([id, drawn]) => [names.get(id)!, drawn])),
+    };
+  }
   if (annotations.length) result.presentation!.annotations = [...annotationsOf(document), ...annotations];
   if (groups.length) result.presentation!.groups = [...groupsOf(document), ...groups];
 

@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import type { Operation } from "../../api/types";
 import {
-  changeComponent, useComponentVersions, type ComponentChange, type ComponentState, type FollowMode, type NodeComponent,
+  useComponentVersions, type ComponentChange, type ComponentState, type FollowMode, type NodeComponent,
   type StepChange, type WorkflowDocument, type WorkflowNode,
 } from "../../api/workflows";
 import { errorText } from "../../i18n/errors";
@@ -23,6 +23,8 @@ const MODES: FollowMode[] = ["pinned", "live", "embedded"];
 
 /** Put a node at another version of what it was made from, or make it follow it another way. */
 export type Follow = (node: string, mode: FollowMode, digest?: string) => Promise<void>;
+/** What a node would be at a version of what it was made from. */
+export type AskVersion = (node: string, mode: FollowMode, digest?: string) => Promise<ComponentChange>;
 
 interface Shared {
   node: WorkflowNode;
@@ -30,6 +32,7 @@ interface Shared {
   operations: Operation[];
   describe: (node: WorkflowNode) => NodeText;
   onFollow: Follow;
+  onAsk: AskVersion;
 }
 
 export function NodeComponentField({ state, ...shared }: Shared & { state: ComponentState | undefined }) {
@@ -102,7 +105,7 @@ interface Choice {
 }
 
 function VersionsDialog({
-  node, document, operations, describe, onFollow, component, name, status, latest, following, onClose,
+  node, document, operations, describe, onFollow, onAsk, component, name, status, latest, following, onClose,
 }: Shared & {
   component: NodeComponent;
   name: string;
@@ -125,7 +128,7 @@ function VersionsDialog({
   const live = following || (component.mode === "live" && chosen === latest);
   const change = useQuery({
     queryKey: ["component-change", node.id, component, live, chosen, latest],
-    queryFn: () => changeComponent(document, node.id, live ? "live" : "pinned", chosen ?? undefined),
+    queryFn: () => onAsk(node.id, live ? "live" : "pinned", chosen ?? undefined),
     enabled: chosen !== null && !query.isPending,
     gcTime: 0,
     retry: false,

@@ -73,7 +73,7 @@ const dialog = async (name: string) => within(await screen.findByRole("dialog", 
 describe("the rules of an assert", () => {
   it("come with one: that the table has rows", async () => {
     const { user, api } = await open(workflow(checking()));
-    await user.click(screen.getByRole("button", { name: "Decisions" }));
+    await user.click(screen.getByRole("button", { name: "Control" }));
     await user.click(await screen.findByRole("button", { name: "Assert: check the table" }));
     await waitFor(() => expect(api.workflows.documents.wf_a.definition.nodes.at(-1)).toMatchObject({
       kind: "assert", config: { checks: [{ type: "table", expr: "n_rows > 0", severity: "critical" }] },

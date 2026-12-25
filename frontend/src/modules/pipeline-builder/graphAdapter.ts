@@ -10,6 +10,7 @@ import type {
   WorkflowDocument, WorkflowEdge, WorkflowGraph, WorkflowNode,
 } from "../../api/workflows";
 import { ASSERT, casePort, casesOf, referenceInputs, SWITCH, switchOutputs, type Bindings } from "./decisions";
+import { bodyOf, FOR_EACH, givingOf, intoLoop, loopPorts, variableOf } from "./loops";
 import { parametersOf, withParameters } from "./nodeForm";
 
 export interface Point {
@@ -49,8 +50,10 @@ export const SIZE = {
 const OUTPUT_WIDTH = 84;
 
 /** How wide a node is drawn: one with many outputs has room for the name of each. */
-export const stepWidth = (node: WorkflowNode): number =>
-  (node.kind === SWITCH ? Math.max(SIZE.step.width, switchOutputs(node).length * OUTPUT_WIDTH) : SIZE.step.width);
+export function stepWidth(node: WorkflowNode): number {
+  const outputs = node.kind === SWITCH ? switchOutputs(node).length : node.kind === FOR_EACH ? givingOf(node).length + 1 : 1;
+  return Math.max(SIZE.step.width, outputs * OUTPUT_WIDTH);
+}
 
 /** The room a group leaves around its members: at the sides, and above them for its label. */
 const PADDING = 24;
@@ -119,14 +122,15 @@ export const bindingsOf = (node: WorkflowNode): [string, Binding][] => Object.en
 /** The values that nodes take from others, as connections: they are drawn, but are not among those of the document. */
 export function valueLinks(document: WorkflowDocument): WorkflowEdge[] {
   return document.definition.nodes.flatMap((node) => bindingsOf(node).flatMap(([target, source]) => ("node" in source ? [{
-    id: `value:${node.id}:${target}`, from: { node: source.node, port: VALUE }, to: { node: node.id, port: target },
+    id: `value:${node.id}:${target}`, from: { node: source.node, port: source.port ?? VALUE }, to: { node: node.id, port: target },
   }] : [])));
 }
 
-/** Whether a node takes a value from a parameter, by itself or in an expression. */
+/** Whether a node, or one inside it, takes a value from a parameter, by itself or in an expression. */
 export const usesParameter = (node: WorkflowNode, id: string): boolean => bindingsOf(node).some(([, source]) =>
   ("parameter" in source ? source.parameter === id
-    : "expression" in source && new RegExp(`(^|[^\\w"'\`])${id}($|[^\\w"'\`])`).test(source.expression)));
+    : "expression" in source && new RegExp(`(^|[^\\w"'\`])${id}($|[^\\w"'\`])`).test(source.expression)))
+  || (variableOf(node) !== id && bodyOf(node).nodes.some((inner) => usesParameter(inner, id)));
 
 /** Everything that makes a node wait for another. */
 export const dependencies = (document: WorkflowDocument): WorkflowEdge[] =>
@@ -146,6 +150,7 @@ export function newId(prefix: "n" | "e" | "a" | "g"): string {
 
 /** The ports of a node whose configuration does not say them yet: those of its kind or operation. */
 function catalogPorts(node: WorkflowNode, catalog: WorkflowCatalog): NodePorts {
+  if (node.kind === FOR_EACH) return loopPorts(node);
   const found = portsOfKind(node, catalog);
   if (node.kind === SWITCH) return { ...found, outputs: switchOutputs(node) };
   if (node.kind === ASSERT) return { ...found, inputs: [...found.inputs, ...referenceInputs(node)] };
@@ -527,6 +532,10 @@ function remove(document: WorkflowDocument, ids: string[], links: string[]): Wor
   if (saved && Object.keys(saved).some((id) => removed.has(id))) {
     next = presented(next, { positions: Object.fromEntries(Object.entries(saved).filter(([id]) => !removed.has(id))) });
   }
+  const drawn = document.presentation?.inside;
+  if (drawn && Object.keys(drawn).some((id) => removed.has(id))) {
+    next = presented(next, { inside: Object.fromEntries(Object.entries(drawn).filter(([id]) => !removed.has(id))) });
+  }
   const annotations = annotationsOf(document);
   const keptNotes = annotations.filter((item) => !gone.has(item.id) && !(item.type === "comment" && removed.has(item.node ?? "")));
   if (keptNotes.length !== annotations.length) next = presented(next, { annotations: keptNotes });
@@ -671,6 +680,8 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
       const changed = (!edit.bindings ? { ...node, config: edit.config } : {
         ...plain, config: edit.config, ...(Object.keys(edit.bindings).length ? { bindings: edit.bindings } : {}),
       }) as WorkflowNode;
+      const replaced = nodes.map((item) => (item === node ? changed : item));
+      if (node.kind === FOR_EACH) return defined(document, { nodes: replaced, edges: intoLoop(node, changed, edges) });
       // the connections of a case go with it
       const gone = node.kind === SWITCH ? casesOf(node).filter((item) => !casesOf(changed).some((other) => other.id === item.id))
         .map((item) => casePort(item.id)) : [];
@@ -680,7 +691,7 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
       const fresh = names(changed).filter((name) => !names(node).includes(name));
       const renamed = lost.length === 1 && fresh.length === 1;
       return defined(document, {
-        nodes: nodes.map((item) => (item === node ? changed : item)),
+        nodes: replaced,
         ...(gone.length || lost.length ? {
           edges: edges.filter((edge) => !(edge.from.node === node.id && gone.includes(edge.from.port))).flatMap((edge) => (
             edge.to.node !== node.id || !lost.includes(edge.to.port) ? [edge]

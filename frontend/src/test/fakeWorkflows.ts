@@ -12,6 +12,9 @@ import type { DataSource, DatasetEntry, Engine, EngineChoice, OwnOperation, Proj
 import type { NewDataset } from "../api/published";
 import type { Parameter } from "../api/parameters";
 import { checkedRun, DECISION_NODES, omissions, portsIn } from "./fakeDecisions";
+import {
+  insideOfLoop, insides, LOOP_NODES, loopsIn, portOfInput, portsOfLoop, ranLoop, roundValues, withRound, type FakeRounds,
+} from "./fakeLoops";
 import { lackingIn, MEASURES, takesOf, usedIn, valueIssues, valuesIn, worthOf } from "./fakeParameters";
 import { NODE_PARAMS } from "./workflowOperations";
 
@@ -42,6 +45,7 @@ export const WORKFLOW_CATALOG: WorkflowCatalog = {
       measures: MEASURES.map((item) => ({ ...item, types: [...item.types] })),
     },
     ...DECISION_NODES,
+    ...LOOP_NODES,
     { kind: "output", inputs: [port("input")], outputs: [] },
   ],
 };
@@ -61,6 +65,8 @@ function check(document: WorkflowDocument, untrusted: Server["untrusted"]): Work
   const inputs = (id: string) => {
     const node = nodes.find((item) => item.id === id)!;
     const kind = WORKFLOW_CATALOG.nodes.find((item) => item.kind === node.kind)!;
+    const ofLoop = portsOfLoop(node)?.inputs;
+    if (ofLoop) return ofLoop;
     const own = [...(kind.operations?.find((item) => item.name === node.config.operation)?.inputs ?? kind.inputs ?? []), ...portsIn(node)];
     return node.on_error?.fallback === "connection" ? [...own, port("fallback")] : own;
   };
@@ -105,7 +111,8 @@ function check(document: WorkflowDocument, untrusted: Server["untrusted"]): Work
     const takes = takesOf(node);
     return takes ? [[node.id, takes]] : [];
   }));
-  return { issues: [...issues, ...valueIssues(document)], ports: {}, untrusted: code, bindings };
+  const inner = insides(document, (view) => check(view, untrusted));
+  return { issues: [...issues, ...valueIssues(document), ...inner.issues], ports: {}, untrusted: code, bindings, inside: inner.inside };
 }
 
 export interface FakeWorkflows {
@@ -123,8 +130,10 @@ export interface FakeWorkflows {
   engines: Record<string, "pandas" | "polars">;
   /** What a subpipeline made from ``pipeline:<id>`` or ``dataset:<id>`` is; without it, there are no steps. */
   subpipelines: Record<string, SubpipelineSource>;
-  /** The runs kept, by workflow and mode, each with the document it ran. */
-  runs: Record<string, Partial<Record<RunMode, { run: WorkflowRun; document: WorkflowDocument }>>>;
+  /** How the rounds of each loop go. */
+  rounds: Record<string, FakeRounds>;
+  /** The runs kept, by workflow and mode (``inside``: of a round of a loop), each with the document it ran. */
+  runs: Record<string, Partial<Record<RunMode | "inside", { run: WorkflowRun; document: WorkflowDocument }>>>;
   /** The record of the complete runs, the newest first. */
   history: Record<string, RunRecord[]>;
   /** The nodes that fail, with their message. */
@@ -176,7 +185,7 @@ export const fakeSnapshot = (taken: number): NodeSnapshot => ({
 
 export const noWorkflows = (): FakeWorkflows => ({
   documents: {}, refuse: null, exported: [], files: {}, columns: {}, engines: {}, subpipelines: {},
-  runs: {}, history: {}, failing: {}, chosen: {}, checks: {}, notices: [], dtypes: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [], snapshots: {}, links: {},
+  rounds: {}, runs: {}, history: {}, failing: {}, chosen: {}, checks: {}, notices: [], dtypes: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [], snapshots: {}, links: {},
   refuseDatasets: null, issues: [], refuseSnapshot: null, components: {},
 });
 
@@ -308,6 +317,12 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
   const columnsOf = (document: WorkflowDocument, id: string): string[] | null => {
     const node = document.definition.nodes.find((item) => item.id === id);
     if (node?.kind === "source") return state.columns[String(node.config.source)] ?? null;
+    if (node?.kind === "loop_input") { // what reaches the loop it is in
+      const outer = state.documents[document.id];
+      const loop = loopsIn(outer).find((item) => insideOfLoop(outer, item.id)!.definition.nodes.some((inner) => inner.id === id))!;
+      const into = outer.definition.edges.find((edge) => edge.to.node === loop.id && edge.to.port === portOfInput(node, loop));
+      return into ? columnsOf(outer, into.from.node) : null;
+    }
     const edge = document.definition.edges.find((item) => item.to.node === id);
     return edge ? columnsOf(document, edge.from.node) : null;
   };
@@ -355,8 +370,18 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     return found;
   };
   let ran = 0;
-  const runNow = (id: string, body: RunRequest): WorkflowRun => {
+  /** What is run: the workflow, or a round of the loop that is looked inside. */
+  const seen = (id: string, body: RunRequest) => {
     const document = state.documents[id];
+    const loop = loopsIn(document).find((node) => node.id === body.loop);
+    if (!loop) return { document, loop: null };
+    const values = roundValues(loop, state.rounds[loop.id]);
+    const value = body.rounds && loop.id in body.rounds ? body.rounds[loop.id] : values[0];
+    const told = { node: loop.id, number: values.indexOf(value) + 1, value, total: values.length, values };
+    return { document: withRound(insideOfLoop(document, loop.id)!, loop, value), loop: told };
+  };
+  const runNow = (id: string, body: RunRequest): WorkflowRun => {
+    const { document, loop } = seen(id, body);
     const { nodes } = document.definition;
     const asked = body.scope === "all" ? nodes.map((node) => node.id)
       : body.scope === "branch" ? [...around(document, body.targets, "after")] : body.targets;
@@ -388,7 +413,7 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       sample_rows: body.sample_rows, engine: body.engine, stale: false,
       outputs: failing.length && !partial ? {} : named(outputs),
       skipped_outputs: named(asOutput.filter((node) => skipped(node.id))),
-      parameters: usedIn(worth),
+      parameters: usedIn(worth), loop,
       nodes: nodes.filter((node) => planned.has(node.id)).map((node) => {
         const failed = failing.includes(node.id);
         const out = skipped(node.id);
@@ -409,28 +434,41 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
             digest: node.component.mode === "live" ? latest(node.component.id)?.digest ?? "" : node.component.digest!,
           },
           ...(good ? told(node) : {}), ...(out ? {} : checkedRun(state.checks[node.id], preview)),
+          ...(good && node.kind === "for_each" && !node.snapshot ? ranLoop(node, state.rounds[node.id], preview, body.rounds?.[node.id]) : {}),
+          ...(good && node.kind === "show" ? {
+            rows: null, kept: null,
+            shown: { text: String(node.config.text ?? "") || null, table: node.config.rows ? { columns: ["amount"], rows: [[1], [null]], total: 250 } : null },
+          } : {}),
+          ...(good && node.kind === "collection" ? { rows: null, kept: null, value: 42 } : {}),
         };
       }),
     };
-    (state.runs[id] ??= {})[body.mode] = { run, document };
-    if (!preview) {
+    if (run.nodes.some((node) => node.status === "failed")) run.status = run.status === "partial" ? "partial" : "failed";
+    else if (run.nodes.some((node) => node.rounds?.ran.some((round) => round.status === "failed"))) run.status = "partial";
+    (state.runs[id] ??= {})[loop ? "inside" : body.mode] = { run, document };
+    if (!preview && !loop) {
       (state.history[id] ??= []).unshift({
-        ...run, automatic: body.automatic, artifacts: [],
+        ...run, nodes: run.nodes.map(({ rounds, ...node }) => {
+          const failed = rounds?.ran.filter((round) => round.status === "failed").length ?? 0;
+          return { ...node, ...(rounds ? { rounds: { total: rounds.total, done: rounds.ran.length - failed, failed } } : {}) };
+        }), automatic: body.automatic, artifacts: [],
         sources: { s: { files: [{ path: "C:\\data\\ventas.csv", bytes: 2048, modified: null }], steps: 0 } },
       });
     }
     return run;
   };
   const kept = (id: string) => Object.values(state.runs[id] ?? {}).map(({ run, document }) => {
-    const now = state.documents[id];
+    const now = run.loop ? insideOfLoop(state.documents[id], run.loop.node) : state.documents[id];
+    if (!now) return { ...run, stale: true, nodes: run.nodes.map((node) => ({ ...node, stale: true })) };
     const config = (doc: WorkflowDocument, node: string) => {
       const found = doc.definition.nodes.find((item) => item.id === node);
       return JSON.stringify([found?.config, found?.snapshot]);
     };
     const other = ({ component }: WorkflowRun["nodes"][0]) =>
       component?.mode === "live" && latest(component.id)?.digest !== component.digest;
-    const worth = worthOf(now, ...server.parameters(), Object.fromEntries(
-      (run.parameters ?? []).filter((item) => item.level === "run").map((item) => [item.id, item.value])));
+    const variable = run.loop ? { [String(loopsIn(state.documents[id]).find((node) => node.id === run.loop!.node)?.config.variable)]: run.loop.value } : {};
+    const worth = worthOf(now, ...server.parameters(), { ...variable, ...Object.fromEntries(
+      (run.parameters ?? []).filter((item) => item.level === "run").map((item) => [item.id, item.value])) });
     const revalued = (id: string) => {
       const node = now.definition.nodes.find((item) => item.id === id);
       return JSON.stringify(run.nodes.find((item) => item.node_id === id)?.values ?? {})
@@ -449,7 +487,7 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     if (rest === "progress") return server.json({ full: null, preview: null });
     if (rest === "run") {
       const answer = () => {
-        const document = state.documents[id];
+        const { document } = seen(id, body);
         const wanted = document.definition.nodes.filter((node) => body.scope === "all"
           || around(document, body.targets, "before").has(node.id));
         const refused = state.refuseRun?.(body)
@@ -503,7 +541,10 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       });
     }
     if (state.gone.includes(node.node_id)) return server.fail("workflow_not_kept", 409);
-    const total = node.rows ?? 0;
+    const [port, round] = [query.get("port"), query.get("round")];
+    const ofRound = node.rounds?.ran.find((item) => item.number === Number(round));
+    const total = (port && round !== null ? ofRound?.rows[port] : port ? node.outputs?.[port]?.rows : node.rows) ?? 0;
+    const table = [run.run_id, node.node_id, ...(port ? [port] : []), ...(round === null ? [] : [`round ${round}`])].join(" ");
     if (what === "profile") {
       return server.json({
         rows: total, total_columns: 1, missing: 0, missing_percent: 0, duplicate_rows: 0, memory_bytes: 2048, sample: node.sample,
@@ -517,7 +558,7 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     const count = Math.min(Number(query.get("limit")), total - offset);
     return server.json({
       columns: [{ name: "amount", dtype: "int64" }], total, offset, sample: node.sample,
-      rows: Array.from({ length: count }, (_, index) => [`${run.run_id} ${node.node_id} ${offset + index}`]),
+      rows: Array.from({ length: count }, (_, index) => [`${table} ${offset + index}`]),
     });
   };
   return (method: string, path: string, body: Record<string, any>, query = ""): Response | Promise<Response> | null => { // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -565,7 +606,11 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
         ? server.json({ detail: state.refuseSnapshot }, 409) : server.json({ snapshot: fakeSnapshot(++taken) });
     }
     const asked = path.match(/^\/api\/workflows\/([^/]+)\/nodes\/([^/]+)\/inputs$/);
-    if (asked) return server.json(nodeInputs(state.documents[asked[1]], asked[2]));
+    if (asked) {
+      const loop = new URLSearchParams(query).get("loop");
+      const document = state.documents[asked[1]];
+      return server.json(nodeInputs(loop ? insideOfLoop(document, loop)! : document, asked[2]));
+    }
     const running = path.match(/^\/api\/workflows\/([^/]+)\/(runs?(?:\/.+)?|progress|history)$/);
     if (running) return results(running[1], method, running[2], body as RunRequest, new URLSearchParams(query));
     const route = path.match(/^\/api\/workflows\/([^/]+)(?:\/(export|undo|redo))?$/);

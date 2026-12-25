@@ -20,9 +20,11 @@ interface RunMenuProps {
   onResources: () => void;
   /** Ask for values of its parameters only for a run, when it has any. */
   onOther?: () => void;
+  /** What is on screen is the inside of a loop: one of its rounds runs. */
+  inside: boolean;
 }
 
-export function RunMenu({ execution, selected, name, onMode, policy, onPolicy, onResources, onOther }: RunMenuProps) {
+export function RunMenu({ execution, selected, name, onMode, policy, onPolicy, onResources, onOther, inside }: RunMenuProps) {
   const { t } = useTranslation();
   const { start, cancel, running, mode, runnable } = execution;
   const one = selected.length === 1;
@@ -58,7 +60,14 @@ export function RunMenu({ execution, selected, name, onMode, policy, onPolicy, o
           {t("pipeline.cancelRun")}
         </button>
       ) : (
-        <button type="button" className={buttons.primary} title={t("pipeline.runHint")} onClick={all}>
+        // the bar has no room for more words: what it runs inside a loop is in its name and in its hint
+        <button
+          type="button"
+          className={buttons.primary}
+          aria-label={inside ? t("loops.run") : undefined}
+          title={t(inside ? "loops.runHint" : "pipeline.runHint")}
+          onClick={all}
+        >
           <Play size={14} aria-hidden="true" />
           {t("pipeline.run")}
         </button>
@@ -69,11 +78,11 @@ export function RunMenu({ execution, selected, name, onMode, policy, onPolicy, o
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content className={menu.menu} align="start" sideOffset={4} collisionPadding={8}>
-            {item(t("pipeline.runAll"), all)}
+            {item(t(inside ? "loops.runAll" : "pipeline.runAll"), all)}
             {onOther && item(t("parameters.runItem"), onOther)}
             {item(one ? t("pipeline.runUntil", { name }) : t("pipeline.runSelection"),
               () => void start({ mode: "full", scope: one ? "until" : "selection", targets: selected }), can)}
-            {item(one ? t("pipeline.runBranch", { name }) : t("pipeline.runBranches"),
+            {!inside && item(one ? t("pipeline.runBranch", { name }) : t("pipeline.runBranches"),
               () => void start({ mode: "full", scope: "branch", targets: selected }), can)}
             {item(one ? t("pipeline.runPreview", { name }) : t("pipeline.runPreviews"),
               () => void start({ mode: "preview", scope: one ? "until" : "selection", targets: selected }), can)}

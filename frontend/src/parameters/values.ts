@@ -55,9 +55,10 @@ export function typeOf(value: unknown): ParameterType {
   return "string";
 }
 
-/** An ``integer`` can go where a ``float`` is taken, and nothing else changes of type. */
-export const fits = (type: ParameterType, into: readonly ParameterType[]): boolean =>
-  into.includes(type) || (type === "integer" && into.includes("float"));
+/** An ``integer`` can go where a ``float`` is taken, also as what a collection has (``list<integer>``), and nothing else
+ *  changes of type. */
+export const fits = (type: string, into: readonly string[]): boolean =>
+  into.includes(type) || into.includes(type.replace(/integer(>?)$/, "float$1"));
 
 /** ``items`` with ``parameter`` in the place of the one of its name, or at the end. */
 export const withParameter = (items: Parameter[], parameter: Parameter): Parameter[] =>

@@ -7,6 +7,9 @@
  * - ``reactive``: also the complete run, of which only what changed is computed (the rest is in the server's memory).
  *
  * What starts by itself stops when it takes too long, and the server refuses it when it would read too much.
+ *
+ * With the inside of a loop on screen, what runs is one of its rounds: by itself only its previews, and the complete run
+ * waits until the workflow is on screen again.
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +26,8 @@ import {
 import type { WorkflowDocument, WorkflowGraph } from "../../api/workflows";
 import type { Scalar } from "../../api/parameters";
 import { dependencies, isFrozen, usesParameter } from "./graphAdapter";
+import type { Rounds } from "./loops";
+import { failedRounds } from "./outcome";
 
 export const EXECUTION_MODES = ["manual", "hybrid", "reactive"] as const;
 export type ExecutionMode = (typeof EXECUTION_MODES)[number];
@@ -170,14 +175,17 @@ export function stateOf(run: NodeRun): NodeState {
   return run.fallback ? "fallback" : isWarned(run) ? "warned" : "success";
 }
 
-/** Whether a rule of the node was not met without stopping it: one that only warns, or any in a preview. */
-export const isWarned = (run: Pick<NodeRun, "warnings">): boolean =>
-  Boolean(run.warnings?.some((item) => item.code === "check_warning" || item.code === "checks_failed"));
+/** Whether a rule of the node was not met without stopping it (one that only warns, or any in a preview), or some rounds
+ *  of a loop failed. */
+export const isWarned = ({ warnings, rounds }: Pick<NodeRun, "warnings"> & { rounds?: Parameters<typeof failedRounds>[0] }): boolean =>
+  Boolean(warnings?.some((item) => item.code === "check_warning" || item.code === "checks_failed")) || failedRounds(rounds) > 0;
 
 export interface NodeInfo {
   state: NodeState;
   /** The result the state speaks of. */
   run?: NodeRun;
+  /** Of a loop under way: how many of its rounds are done. */
+  rounds?: { done: number; total: number };
 }
 
 const nodeOf = (run: WorkflowRun | undefined, id: string) => {
@@ -205,7 +213,7 @@ export function nodeStates(
 ): Record<string, NodeInfo> {
   return Object.fromEntries(document.definition.nodes.map(({ id }): [string, NodeInfo] => {
     const doing = [progress?.full?.[id], progress?.preview?.[id]].find((item) => UNDER_WAY.includes(item ?? ""));
-    if (doing) return [id, { state: doing as NodeState }];
+    if (doing) return [id, { state: doing as NodeState, ...(progress?.rounds?.[id] ? { rounds: progress.rounds[id] } : {}) }];
     if (!runnable.has(id)) return [id, { state: "unconfigured" }];
     const mode = bestRun(runs, id);
     const run = mode ? nodeOf(runs[mode], id)! : undefined;
@@ -220,7 +228,20 @@ export interface Asked {
   mode: RunMode;
   /** Values of parameters only for this run. */
   parameters?: Record<string, Scalar>;
+  /** The round of each loop, over the ones chosen. */
+  rounds?: Rounds;
 }
+
+/** Whether a run is of the round of ``loop`` that was chosen: the first one, when none is. */
+export const isOfRound = (run: WorkflowRun, loop: string, rounds: Rounds): boolean => run.loop?.node === loop
+  && (loop in rounds ? run.loop.value === rounds[loop] : run.loop.number === 1);
+
+/** Whether a preview of a workflow ran the round that is chosen of each of its loops. */
+export const hasRounds = (run: WorkflowRun, rounds: Rounds): boolean => run.nodes.every(({ node_id: id, rounds: ran }) => {
+  const [only] = ran?.ran ?? [];
+  if (!only) return true;
+  return id in rounds ? only.value === rounds[id] || !ran!.values.includes(rounds[id]) : only.number === 1;
+});
 
 interface Under {
   /** Known once the run takes long. */
@@ -234,8 +255,16 @@ export type RunNotice = { kind: "limit" | "slow"; mode: RunMode; details?: Recor
 interface ExecutionProps {
   project: string;
   id: string | null;
+  /** What is on screen: the workflow, or the inside of ``loop``. */
   document: WorkflowDocument | null;
   graph: WorkflowGraph | null;
+  loop: string | null;
+  /** The round of each loop that is run when it is only one. */
+  rounds: Rounds;
+  /** No round of the loop on screen can run: what is wrong is outside it, or it waits for a value. */
+  closed: { problem: boolean; waits: boolean };
+  /** The round chosen of the loop on screen is not there any more. */
+  onRoundGone: () => void;
   /** The revision the project holds, and whether something on screen is not in it yet. */
   revision: string | null;
   /** What the results come from, besides the workflow: the datasets, whose steps change what they give, and the pipelines
@@ -249,7 +278,9 @@ interface ExecutionProps {
   selected: string | null;
 }
 
-export function useExecution({ project, id, document, graph, revision, origins, unsent, settle, engine, selected }: ExecutionProps) {
+export function useExecution({
+  project, id, document, graph, loop, rounds, closed, onRoundGone, revision, origins, unsent, settle, engine, selected,
+}: ExecutionProps) {
   const client = useQueryClient();
   const query = useWorkflowRuns(project, id);
   const { sampleRows, collapsed } = useResults();
@@ -260,8 +291,9 @@ export function useExecution({ project, id, document, graph, revision, origins, 
   const mode = modeOf(document);
 
   const runs = useMemo(
-    () => Object.fromEntries((query.data ?? []).map((run) => [run.mode, run])) as Partial<Record<RunMode, WorkflowRun>>,
-    [query.data],
+    () => Object.fromEntries((query.data ?? []).filter((run) => (loop === null ? !run.loop : isOfRound(run, loop, rounds)))
+      .map((run) => [run.mode, run])) as Partial<Record<RunMode, WorkflowRun>>,
+    [query.data, loop, rounds],
   );
   // a change can make old some of the results
   const asked = useRef({ revision, origins });
@@ -271,9 +303,13 @@ export function useExecution({ project, id, document, graph, revision, origins, 
     if (id !== null) void client.invalidateQueries({ queryKey: runsKey(project, id) });
   }, [client, id, origins, project, revision]);
   const running = Boolean(under.full || under.preview);
-  const progress = useRunProgress(project, id, running);
+  const underWay = useRunProgress(project, id, running);
+  const progress = useMemo(
+    () => (loop === null || !underWay ? underWay : { full: underWay.inside ?? null, preview: null }), [loop, underWay],
+  );
+  const { problem, waits } = closed;
   const runnable = useMemo(
-    () => (document && graph ? runnableNodes(document, graph) : new Set<string>()), [document, graph],
+    () => (document && graph && !problem ? runnableNodes(document, graph) : new Set<string>()), [document, graph, problem],
   );
   const states = useMemo(
     () => (document ? nodeStates(document, runnable, runs, progress) : {}), [document, runnable, runs, progress],
@@ -308,8 +344,11 @@ export function useExecution({ project, id, document, graph, revision, origins, 
     try {
       const base = await settle();
       if (base === null || mine.cancelled) return;
+      const chosen = { ...rounds, ...what.rounds };
+      const one = what.mode === "preview" || loop !== null;
       const run = await startRun(id, {
         ...what, revision: base, sample_rows: useResults.getState().sampleRows, engine, automatic,
+        loop: loop ?? undefined, rounds: one && Object.keys(chosen).length ? chosen : undefined,
       }, (task) => {
         mine.task = task;
         if (mine.cancelled) give(mine);
@@ -319,6 +358,7 @@ export function useExecution({ project, id, document, graph, revision, origins, 
     } catch (failure) {
       const code = failure instanceof ApiError ? failure.code : null;
       if (!current() || elsewhere() || code === "task_cancelled" || code === "revision_conflict") return;
+      if (code === "workflow_unknown_round") onRoundGone();
       if (code === "automatic_limit") setNotice({ kind: "limit", mode: what.mode, details: (failure as ApiError).details });
       else setError(failure);
     } finally {
@@ -330,31 +370,35 @@ export function useExecution({ project, id, document, graph, revision, origins, 
       }
       if (!elsewhere()) void client.invalidateQueries({ queryKey: runsKey(project, id) });
     }
-  }, [client, engine, give, id, project, settle]);
+  }, [client, engine, give, id, loop, onRoundGone, project, rounds, settle]);
 
-  // what one workflow asked for says nothing in another, and nobody waits for it any more
+  /** What the last run by itself was for: one that failed is not tried again until something changes. */
+  const tried = useRef<Partial<Record<RunMode, string>>>({});
+  // what one workflow asked for says nothing in another, or in the inside of a loop, and nobody waits for it any more
   useEffect(() => {
     setError(null);
     setNotice(null);
     const mine = latest.current;
     return () => {
       for (const what of [mine.full, mine.preview]) if (what?.automatic) give(what);
+      tried.current = {};
     };
-  }, [id, give]);
+  }, [id, loop, give]);
 
   const calm = revision !== null && !unsent && query.isSuccess;
   const waiting = useMemo(
-    () => (document && graph ? waitingNodes(document, graph) : new Set<string>()), [document, graph],
+    () => (!document || !graph ? new Set<string>() : waits ? new Set(document.definition.nodes.map((node) => node.id))
+      : waitingNodes(document, graph)), [document, graph, waits],
   );
   const shown = selected !== null && runnable.has(selected) && !waiting.has(selected) ? selected : null;
   const seen = shown === null ? undefined : nodeOf(runs.preview, shown);
-  const previewed = Boolean(seen && !seen.stale && runs.preview!.sample_rows === sampleRows && runs.preview!.engine === engine);
+  const previewed = Boolean(seen && !seen.stale && runs.preview!.sample_rows === sampleRows && runs.preview!.engine === engine
+    && (loop !== null || hasRounds(runs.preview!, rounds)));
   const complete = shown === null ? undefined : nodeOf(runs.full, shown);
-  const wantsPreview = mode !== "manual" && !collapsed && calm && shown !== null && !previewed
+  const byHand = Boolean(under.preview && !under.preview.automatic);
+  const wantsPreview = mode !== "manual" && !collapsed && calm && !byHand && shown !== null && !previewed
     && !(complete?.status === "success" && !complete.stale);
-  /** What the last run by itself was for: one that failed is not tried again until something changes. */
-  const tried = useRef<Partial<Record<RunMode, string>>>({});
-  const previewFor = JSON.stringify([id, shown, revision, sampleRows, engine, seen?.stale]);
+  const previewFor = JSON.stringify([id, loop, rounds, shown, revision, sampleRows, engine, seen?.stale]);
   useEffect(() => {
     if (!wantsPreview || tried.current.preview === previewFor) return;
     const timer = setTimeout(() => {
@@ -370,7 +414,7 @@ export function useExecution({ project, id, document, graph, revision, origins, 
     const result = nodeOf(runs.full, node);
     return !result || result.stale;
   });
-  const wantsFull = mode === "reactive" && calm && missing.length > 0;
+  const wantsFull = mode === "reactive" && loop === null && calm && missing.length > 0;
   const fullFor = JSON.stringify([id, revision, engine, runs.full?.stale]);
   const all = targets.length + idle.size === document?.definition.nodes.length;
   const targetList = targets.join("\n");

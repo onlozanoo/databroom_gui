@@ -11,19 +11,21 @@ import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import { Breakable } from "./Breakable";
 import type { CanvasConnection, Selection } from "./Canvas";
-import { NodeComponentField, type Follow } from "./Components";
+import { NodeComponentField, type AskVersion, type Follow } from "./Components";
 import { NodeEngineField } from "./Engines";
 import { AssertSettings } from "./AssertSettings";
 import { NameValues, type NodeValues } from "./Bindings";
 import { BranchSettings } from "./Branches";
 import { IfSettings, SwitchSettings } from "./DecisionSettings";
-import { ASSERT, CHOOSING, IF, LOOKING, PASSING, SELECT, SWITCH } from "./decisions";
+import { ASSERT, CHOOSING, IF, LOOKING, PASSING, PLAIN, SELECT, SWITCH } from "./decisions";
 import { FailureSettings } from "./Failure";
 import { NodeCacheField } from "./Resources";
 import { InspectorResizer } from "./InspectorResizer";
 import { useInspector } from "./inspectorSize";
 import { annotationsOf, commentOf, FALLBACK, groupsOf, notesOf, portsOf, siblings, VALUE, valueLinks, type GraphEdit } from "./graphAdapter";
 import { Comment, GroupChoice, GroupSettings, NoteSettings } from "./ItemPanel";
+import { COLLECTION, FOR_EACH, givesOneTable, isCollectionType, LOOP_INPUT, NAMED, SHOW } from "./loops";
+import { CollectionSettings, LoopInputSettings, LoopSettings, ShapeSettings, ShowSettings } from "./LoopSettings";
 import { parametersOf } from "./nodeForm";
 import { issueText, kindText, outputText, portText, type NodeText } from "./nodeText";
 import { PanelParameters, type NodeForm } from "./Parameters";
@@ -37,6 +39,10 @@ import { ValueSettings } from "./ValueSettings";
 interface NodePanelProps {
   /** The fields of the selected node, when its operation has them. */
   form: NodeForm | null;
+  /** The loop whose inside is on screen. */
+  inside: WorkflowNode | null;
+  /** See the inside of a loop. */
+  onOpen: (loop: string) => void;
   /** The engine set for each node. */
   engines: Record<string, NodeEngine>;
   /** What reaches the selected node, when it is known. */
@@ -54,6 +60,7 @@ interface NodePanelProps {
   /** Freezing the selected node. */
   freezing: Freezing;
   onFollow: Follow;
+  onAskVersion: AskVersion;
   describe: (node: WorkflowNode) => NodeText;
   onEdit: (edit: GraphEdit) => void;
   /** ``replaces``: the connection the new one takes the place of. */
@@ -107,7 +114,7 @@ export function NodePanel(props: NodePanelProps) {
           ? itemName(notes[0].id)
           : t("pipeline.connectionOf", { from: giverOf(links[0].from), to: titleOf(links[0].to.node) });
   const inside = new Set([...selection.nodes, ...groups.flatMap((group) => group.nodes ?? [])]);
-  const steps = nodes.filter((node) => inside.has(node.id) && node.kind !== "source" && node.kind !== "output");
+  const steps = nodes.filter((node) => inside.has(node.id) && node.kind !== "source" && node.kind !== FOR_EACH && !PLAIN.has(node.kind));
   const button = (label: string, Icon: typeof Copy, onClick: () => void) => (
     <button type="button" className={buttons.button} onClick={onClick}>
       <Icon size={14} aria-hidden="true" />
@@ -159,8 +166,8 @@ export function NodePanel(props: NodePanelProps) {
 }
 
 function Node({
-  node, titleOf, giverOf, form, values, engines, reaching, document, graph, catalog, operations, datasets, workflow, freezing, onFollow, describe, onEdit,
-  onConnect,
+  node, titleOf, giverOf, form, values, inside, onOpen, engines, reaching, document, graph, catalog, operations, datasets, workflow, freezing,
+  onFollow, onAskVersion, describe, onEdit, onConnect,
 }: NodePanelProps & { node: WorkflowNode; titleOf: (id: string) => string; giverOf: (from: WorkflowEdge["from"]) => string }) {
   const { t } = useTranslation();
   const text = describe(node);
@@ -171,8 +178,10 @@ function Node({
   const dataset = node.kind === "source" ? datasets.find((item) => item.name === node.config.source) : undefined;
   // every other node that gives something
   const givers = document.definition.nodes
-    .filter((item) => item.id !== node.id && item.kind !== VALUE) // a value does not go through a connection
-    .flatMap((item) => portsOf(document, item, graph, catalog).outputs.map((port) => ({ node: item.id, port: port.name })));
+    // neither a value nor what a loop gathers goes through a connection
+    .filter((item) => item.id !== node.id && item.kind !== VALUE)
+    .flatMap((item) => portsOf(document, item, graph, catalog).outputs.filter((port) => !isCollectionType(port.type))
+      .map((port) => ({ node: item.id, port: port.name })));
   const connect = (value: string, port: string, replaces?: string) => {
     const giver = givers.find((item) => `${item.node} ${item.port}` === value);
     if (giver) onConnect({ source: giver.node, sourcePort: giver.port, target: node.id, targetPort: port }, replaces);
@@ -208,7 +217,7 @@ function Node({
           <ReviewButton error={{ code: "untrusted_code", details: { functions: untrusted } }} />
         </div>
       )}
-      {node.kind !== "source" && node.kind !== "output" && (
+      {node.kind !== "source" && !NAMED.has(node.kind) && (
         <TextField
           key={`label ${node.id}`}
           label={t("pipeline.label")}
@@ -225,6 +234,7 @@ function Node({
           operations={operations}
           describe={describe}
           onFollow={onFollow}
+          onAsk={onAskVersion}
         />
       )}
       {node.kind === "source" && (
@@ -243,14 +253,15 @@ function Node({
       {dataset && (
         <SourceState node={node} dataset={dataset} onChange={(config) => onEdit({ type: "config", node: node.id, config })} />
       )}
-      {node.kind === "output" && (
+      {NAMED.has(node.kind) && (
         <TextField
           key={node.id}
-          label={t("pipeline.outputName")}
+          label={t(node.kind === COLLECTION ? "loops.collectionName" : "pipeline.outputName")}
           value={String(node.config.name ?? "")}
           onCommit={(name) => onEdit({ type: "config", node: node.id, config: { ...node.config, name } })}
         />
       )}
+      {values && inside && node.kind === LOOP_INPUT && <LoopInputSettings values={values} loop={inside} />}
       {ports.inputs.filter((port) => port.name !== FALLBACK).map((port) => {
         // the usual single input needs no name
         const label = port.name === "input" ? t("pipeline.input")
@@ -321,7 +332,13 @@ function Node({
       {values && node.kind === ASSERT && (
         <AssertSettings values={values} types={catalog.nodes.find((item) => item.kind === ASSERT)?.checks} />
       )}
-      {values && !LOOKING.has(node.kind) && <NameValues key={`names ${node.id}`} values={values} />}
+      {values && node.kind === FOR_EACH && (
+        <LoopSettings key={`loop ${node.id}`} values={values} catalog={catalog} onOpen={() => onOpen(node.id)} />
+      )}
+      {values && node.kind === COLLECTION && <CollectionSettings key={`collection ${node.id}`} values={values} />}
+      {values && inside && node.kind === "output" && <ShapeSettings key={`shape ${node.id}`} values={values} />}
+      {values && node.kind === SHOW && <ShowSettings key={`show ${node.id}`} values={values} catalog={catalog} />}
+      {values && !LOOKING.has(node.kind) && node.kind !== COLLECTION && <NameValues key={`names ${node.id}`} values={values} />}
       {!form && Object.keys(parameters).length > 0 && (
         <div className={forms.field}>
           <span className={forms.label}>{t("pipeline.parameters")}</span>
@@ -335,15 +352,15 @@ function Node({
           </dl>
         </div>
       )}
-      <NodeDatasets workflow={workflow} node={node.id} reads={dataset} datasets={datasets} />
-      {node.kind !== "output" && !LOOKING.has(node.kind) && (
+      {!inside && <NodeDatasets workflow={workflow} node={node.id} reads={dataset} datasets={datasets} />}
+      {!inside && !PLAIN.has(node.kind) && !LOOKING.has(node.kind) && (
         <NodeSnapshotField
           node={node}
-          freezing={freezing}
+          freezing={node.kind === FOR_EACH && !givesOneTable(document, node) ? { ...freezing, never: t("loops.notFrozen") } : freezing}
           onRelease={() => onEdit({ type: "snapshot", node: node.id, snapshot: undefined })}
         />
       )}
-      {node.kind !== "output" && !PASSING.has(node.kind) && (
+      {!PLAIN.has(node.kind) && !PASSING.has(node.kind) && (
         <NodeEngineField
           node={node}
           set={engines[node.id]}
@@ -352,7 +369,7 @@ function Node({
           onChange={(config) => onEdit({ type: "config", node: node.id, config })}
         />
       )}
-      {node.kind !== "output" && !CHOOSING.has(node.kind) && (
+      {!PLAIN.has(node.kind) && !CHOOSING.has(node.kind) && node.kind !== FOR_EACH && (
         <FailureSettings
           node={node}
           final={node.kind === ASSERT}
@@ -361,7 +378,7 @@ function Node({
           alternative={single(FALLBACK, t("pipeline.fallbackFrom"))}
         />
       )}
-      {node.kind !== "output" && !CHOOSING.has(node.kind) && (
+      {!PLAIN.has(node.kind) && !CHOOSING.has(node.kind) && (
         <NodeCacheField
           node={node}
           document={document}

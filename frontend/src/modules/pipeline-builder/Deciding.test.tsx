@@ -93,7 +93,7 @@ const outputs = (id: string) => [...node(id).querySelectorAll(".react-flow__hand
 describe("an if", () => {
   it("is added asking for something that works, and says both outputs", async () => {
     const { user, api } = await open(workflow(IF, ["true", "false"]));
-    await user.click(screen.getByRole("button", { name: "Decisions" }));
+    await user.click(screen.getByRole("button", { name: "Control" }));
     await user.click(await screen.findByRole("button", { name: "If: yes or no" }));
     await waitFor(() => expect(api.workflows.documents.wf_a.definition.nodes.at(-1)).toMatchObject({
       kind: "if", config: { condition: "n_rows > 0" }, bindings: { n_rows: SIZE },

@@ -4,7 +4,7 @@ import { Unlink, Variable } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { type Binding, type Parameter, type ParameterType, type ParameterValue } from "../../api/parameters";
+import { PARAMETER_TYPES, type Binding, type Parameter, type ParameterType, type ParameterValue } from "../../api/parameters";
 import type { Measure, NodeBindings, NodeInputs, WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { draftOf, ParameterFields, readParameter } from "../../parameters/ParameterFields";
 import { fits, toDraft, typeOf, valueText, withParameter } from "../../parameters/values";
@@ -12,8 +12,9 @@ import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
 import { Constant } from "./Constant";
-import { LOOKING, type Reconfigure } from "./decisions";
-import { applyGraphEdit, bindingsOf, VALUE, type GraphEdit } from "./graphAdapter";
+import { bindingType, LOOKING, type Reconfigure } from "./decisions";
+import { applyGraphEdit, bindingsOf, type GraphEdit } from "./graphAdapter";
+import { COLLECTION, givenBy, giversOf, SHOW, type Giver } from "./loops";
 import { parametersOf } from "./nodeForm";
 import type { NodeText } from "./nodeText";
 import styles from "./PipelineBuilder.module.css";
@@ -52,20 +53,48 @@ interface Asked {
 const NOTHING: NodeBindings = { params: [], names: [] };
 export const takesOf = (graph: { bindings?: Record<string, NodeBindings> }, node: string) => graph.bindings?.[node] ?? NOTHING;
 
+const isScalar = (type: string): type is ParameterType => (PARAMETER_TYPES as readonly string[]).includes(type);
+
+/** Whether something of a type can be given to ``target``: a value, or all that a loop gathers. */
+function accepts({ node, takes }: Pick<NodeValues, "node" | "takes">, target: string): (type: string) => boolean {
+  if (node.kind === COLLECTION) return isScalar; // it is of the type of what it takes
+  const own = takes.params.find((param) => param.name === target)?.types;
+  if (own) return (type) => fits(type, own);
+  if (node.kind === SHOW) return () => true;
+  return LOOKING.has(node.kind) ? isScalar : (type) => !type.startsWith("dict<");
+}
+
+const giversFor = (values: Pick<NodeValues, "node" | "takes" | "document">, target: string): Giver[] =>
+  giversOf(values.document).filter((item) => item.node.id !== values.node.id && (!item.type || accepts(values, target)(item.type)));
+
+/** Whether a field can take its value from somewhere else now: one that is a list, only from what a loop gathers. */
+export const canTake = (values: NodeValues, name: string): boolean =>
+  values.takes.params.some((param) => param.name === name && (param.types.some(isScalar) || giversFor(values, name).length > 0));
+
+/** What a node that gives a value is called: of a loop, also which of its collections. */
+function giverName(t: TFunction, describe: NodeValues["describe"], node: WorkflowNode, port: string | undefined): string {
+  const { title } = describe(node);
+  if (port === undefined) return title;
+  const inner = givenBy(node, port);
+  return t("loops.inside", { loop: title, name: inner ? String(inner.config.name ?? "") : t("loops.outputGone") });
+}
+
 /** Where a value comes from, in words, with what it is worth when that is known. */
 export function sourceText(
   t: TFunction, { document, worth, describe }: Pick<NodeValues, "document" | "worth" | "describe">, source: Binding,
 ): { text: string; warns: boolean } {
   if ("parameter" in source) {
     const found = worth.find((item) => item.id === source.parameter);
+    const isRound = document.definition.parameters?.some((item) => item.round && item.id === source.parameter);
+    if (isRound) return { text: t("loops.fromRound", { name: source.parameter }), warns: false };
     if (!found) return { text: t("pipeline.fromUnknown", { name: source.parameter }), warns: true };
     if (found.code) return { text: t("pipeline.fromParameterWithout", { name: found.id }), warns: true };
     return { text: t("pipeline.fromParameter", { name: found.id, value: valueText(t, found.value) }), warns: false };
   }
   if ("node" in source) {
     const giver = document.definition.nodes.find((item) => item.id === source.node);
-    return giver ? { text: t("pipeline.fromStep", { name: describe(giver).title }), warns: false }
-      : { text: t("pipeline.fromStepGone"), warns: true };
+    if (!giver || (source.port !== undefined && !givenBy(giver, source.port))) return { text: t("pipeline.fromStepGone"), warns: true };
+    return { text: t("pipeline.fromStep", { name: giverName(t, describe, giver, source.port) }), warns: false };
   }
   if ("expression" in source) return { text: `= ${source.expression}`, warns: false };
   if ("measure" in source) {
@@ -184,6 +213,7 @@ const sourceOf = (binding: Binding | undefined): Source | null => (!binding ? nu
   : "parameter" in binding ? "parameter" : "node" in binding ? "node" : "expression" in binding ? "expression" : "value");
 
 const TYPES: ParameterType[] = ["float", "integer", "string", "bool", "date"];
+const giverKey = ({ node, port }: { node: string; port?: string }) => (port === undefined ? node : `${node} ${port}`);
 
 /** Choose where a value comes from. ``target``: which one; without it, one of ``names``. */
 export function BindingDialog({ values, target: given, names = [], label, onClose }: {
@@ -196,27 +226,31 @@ export function BindingDialog({ values, target: given, names = [], label, onClos
   const id = useId();
   const [target, setTarget] = useState(given ?? names[0] ?? "");
   const current = node.bindings?.[target];
-  const types = takes.params.find((param) => param.name === target)?.types ?? TYPES;
+  const own = node.kind === COLLECTION ? undefined : takes.params.find((param) => param.name === target)?.types;
+  const types = own ? own.filter(isScalar) : TYPES;
   const declared = document.definition.parameters ?? [];
   const parameters = declared.filter((item) => fits(item.type, types));
-  const givers = document.definition.nodes.filter((item) => item.kind === VALUE && item.id !== node.id
-    && (typeof item.config.type !== "string" || fits(item.config.type as ParameterType, types)));
+  const givers = giversFor(values, target)
+    .map((item) => ({ ...item, key: giverKey({ node: item.node.id, port: item.port }) }));
   // those of a type that is taken there
   const measures = (values.measures ?? []).map((item) => ({ ...item, types: item.types.filter((type) => fits(type, types)) }))
     .filter((item) => item.types.length);
-  const sources = SOURCES.filter((item) => item !== "measure" || measures.length);
-  const [source, setSource] = useState<Source>(sourceOf(current) ?? (parameters.some((item) => item.id === target) ? "parameter"
+  // a list and a dictionary are only what a loop gathers
+  const sources = SOURCES.filter((item) => (types.length ? item !== "measure" || measures.length : item === "node"));
+  const [source, setSource] = useState<Source>(sourceOf(current) ?? (!types.length || (node.kind === COLLECTION && givers.length) ? "node"
+    : parameters.some((item) => item.id === target) ? "parameter"
     : measures.length ? "measure" : parameters.length ? "parameter" : "new"));
   const [measured, setMeasured] = useState<Measured>(current && "measure" in current ? current : {});
   const [parameter, setParameter] = useState(current && "parameter" in current ? current.parameter
     : parameters.find((item) => item.id === target)?.id ?? parameters[0]?.id ?? "");
-  const [giver, setGiver] = useState(current && "node" in current ? current.node : givers[0]?.id ?? "");
+  const [giver, setGiver] = useState(current && "node" in current ? giverKey(current) : givers[0]?.key ?? "");
   const [expression, setExpression] = useState(current && "expression" in current ? current.expression : "");
   const written = parametersOf(node)[target];
   // a new one starts from what is written now
   const first = (): Partial<Parameter> => {
-    const type = written === undefined ? types[0] : typeOf(written);
-    return { type: fits(type, types) ? type : types[0] };
+    const [usual = "string"] = types; // none when it only takes what a loop gathers
+    const type = written === undefined ? usual : typeOf(written);
+    return { type: fits(type, types) ? type : usual };
   };
   const [made, setMade] = useState(() => ({
     ...draftOf(first()), id: declared.some((item) => item.id === target) ? "" : target,
@@ -265,8 +299,9 @@ export function BindingDialog({ values, target: given, names = [], label, onClos
       if (!parameter) return setRefused(t("pipeline.noParameters"));
       binding = { parameter };
     } else if (source === "node") {
-      if (!giver) return setRefused(t("pipeline.noValueSteps"));
-      binding = { node: giver };
+      const found = givers.find((item) => item.key === giver);
+      if (!found && !(current && "node" in current)) return setRefused(t("pipeline.noValueSteps"));
+      binding = found ? { node: found.node.id, ...(found.port === undefined ? {} : { port: found.port }) } : current!;
     } else {
       if (!expression.trim()) return setErrors({ value: { code: "required" } });
       binding = { expression: expression.trim() };
@@ -275,8 +310,12 @@ export function BindingDialog({ values, target: given, names = [], label, onClos
     const withAdded = (doc: WorkflowDocument) => (added ? applyGraphEdit(doc, {
       type: "parameters", parameters: withParameter(doc.definition.parameters ?? [], added),
     }) : doc);
-    const message = LOOKING.has(node.kind)
-      ? await values.settings((now) => ({ config: now.config, bindings: { ...now.bindings, [target]: binding } }), withAdded)
+    // what is gathered is of the type of the value, as far as that is known
+    const type = node.kind === COLLECTION ? bindingType(withAdded(document), binding) : null;
+    const message = LOOKING.has(node.kind) || node.kind === COLLECTION
+      ? await values.settings((now) => ({
+        config: type ? { ...now.config, type } : now.config, bindings: { ...now.bindings, [target]: binding },
+      }), withAdded)
       : await attempt((doc) => applyGraphEdit(withAdded(doc), { type: "bind", node: node.id, target, source: binding }), node.id);
     setSaving(false);
     if (message) setRefused(message);
@@ -340,7 +379,8 @@ export function BindingDialog({ values, target: given, names = [], label, onClos
                 const found = worth.find((other) => other.id === item.id);
                 return (
                   <option key={item.id} value={item.id}>
-                    {found && !found.code ? `${item.id} = ${valueText(t, found.value)}` : item.id}
+                    {item.round ? t("loops.fromRound", { name: item.id })
+                      : found && !found.code ? `${item.id} = ${valueText(t, found.value)}` : item.id}
                   </option>
                 );
               })}
@@ -352,11 +392,11 @@ export function BindingDialog({ values, target: given, names = [], label, onClos
           <label className={forms.field}>
             <span className={forms.label}>{t("pipeline.valueStep")}</span>
             <select className={forms.input} value={giver} onChange={(event) => setGiver(event.target.value)}>
-              {!givers.some((item) => item.id === giver) && <option value={giver}>{t("pipeline.fromStepGone")}</option>}
-              {givers.map((item) => <option key={item.id} value={item.id}>{describe(item).title}</option>)}
+              {!givers.some((item) => item.key === giver) && <option value={giver}>{t("pipeline.fromStepGone")}</option>}
+              {givers.map((item) => <option key={item.key} value={item.key}>{giverName(t, describe, item.node, item.port)}</option>)}
             </select>
           </label>
-        ) : <p className={forms.hint}>{t("pipeline.noValueSteps")}</p>)}
+        ) : <p className={forms.hint}>{t(types.length ? "pipeline.noValueSteps" : "loops.noCollections")}</p>)}
         {source === "expression" && (
           <div className={forms.field}>
             <label className={forms.label} htmlFor={id}>{t("pipeline.valueExpression")}</label>

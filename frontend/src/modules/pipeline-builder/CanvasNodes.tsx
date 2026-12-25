@@ -1,6 +1,8 @@
 /** What the canvas draws for each thing of a workflow: a step, a group and a note. */
 import { Handle, NodeResizer, Position, useUpdateNodeInternals, type NodeProps, type ResizeParams } from "@xyflow/react";
-import { Camera, Check, ChevronDown, ChevronRight, MessageSquare, Pin, Radio, TriangleAlert, Variable } from "lucide-react";
+import {
+  Camera, Check, ChevronDown, ChevronRight, MessageSquare, Pin, Radio, Repeat, SquareArrowOutDownRight, TriangleAlert, Variable,
+} from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -16,7 +18,8 @@ import {
 } from "./graphAdapter";
 import { MODE_ICONS } from "./modes";
 import { NodeStatus } from "./NodeStatus";
-import { outputText, portText, type NodeText } from "./nodeText";
+import { FOR_EACH } from "./loops";
+import { insideText, outputText, portText, type NodeText } from "./nodeText";
 
 export type StepNode = StepFlowNode & { data: StepFlowNode["data"] & { text: NodeText; mark?: ComponentMark | null; values?: BoundText[] } };
 /** A value of a node that comes from somewhere else, in words. */
@@ -32,9 +35,11 @@ export interface NodeActions {
   /** A group or a note was given the frame ``box``, in the coordinates it is drawn in. */
   resize(id: string, box: Box): void;
   collapse(id: string, collapsed: boolean): void;
+  /** See the inside of a loop. */
+  open(id: string): void;
 }
 
-export const Actions = createContext<NodeActions>({ resize: () => {}, collapse: () => {} });
+export const Actions = createContext<NodeActions>({ resize: () => {}, collapse: () => {}, open: () => {} });
 
 /** What is drawn inside one node, such as its quick fields. */
 export interface QuickFields {
@@ -119,6 +124,33 @@ function Mode({ node }: { node: WorkflowNode }) {
   );
 }
 
+/** What a loop goes over, and the way into it. */
+function Loop({ node, text }: { node: WorkflowNode; text: NodeText }) {
+  const { t } = useTranslation();
+  const { open } = useContext(Actions);
+  return (
+    <>
+      <div className={styles.mode}>
+        <Repeat size={14} aria-hidden="true" />
+        <span className={styles.over} title={text.subtitle}>{text.subtitle}</span>
+      </div>
+      <button
+        type="button"
+        className={`${styles.open} nodrag nopan`}
+        aria-label={t("loops.openNamed", { name: text.title })}
+        title={insideText(t, node)}
+        onClick={(event) => {
+          event.stopPropagation();
+          open(node.id);
+        }}
+      >
+        <SquareArrowOutDownRight size={12} aria-hidden="true" />
+        {t("loops.open")}
+      </button>
+    </>
+  );
+}
+
 /** The name of each output of a node that has several, over its handle, and which one was chosen. */
 function Outputs({ data, chosen }: { data: StepNode["data"]; chosen: string | undefined }) {
   const { t } = useTranslation();
@@ -191,7 +223,8 @@ export function StepView({ id, data }: NodeProps<StepNode>) {
         {problem && <TriangleAlert size={14} aria-hidden="true" className={styles.warn} />}
         {comment && <span className={styles.comment} title={comment}><MessageSquare size={14} aria-hidden="true" /></span>}
       </div>
-      {data.node.kind === SWITCH ? <Mode node={data.node} /> : <div className={styles.subtitle}>{text.subtitle}</div>}
+      {data.node.kind === SWITCH ? <Mode node={data.node} /> : data.node.kind === FOR_EACH ? <Loop node={data.node} text={text} />
+        : <div className={styles.subtitle}>{text.subtitle}</div>}
       {data.node.kind === SWITCH && switchMode(data.node) === "value" && !data.node.bindings?.[DATUM] && (
         <div className={styles.frozen} data-mark="missing">
           <Variable size={12} aria-hidden="true" />
