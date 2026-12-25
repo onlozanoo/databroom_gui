@@ -27,11 +27,12 @@ import { Comment, GroupChoice, GroupSettings, NoteSettings } from "./ItemPanel";
 import { COLLECTION, FOR_EACH, givesOneTable, isCollectionType, LOOP_INPUT, NAMED, SHOW } from "./loops";
 import { CollectionSettings, LoopInputSettings, LoopSettings, ShapeSettings, ShowSettings } from "./LoopSettings";
 import { parametersOf } from "./nodeForm";
-import { issueText, kindText, outputText, portText, type NodeText } from "./nodeText";
+import { issueText, kindText, outputText, ownFile, portText, type NodeText } from "./nodeText";
 import { PanelParameters, type NodeForm } from "./Parameters";
 import { NodeDatasets } from "./Published";
 import styles from "./PipelineBuilder.module.css";
 import { NodeSnapshotField, SourceState, type Freezing } from "./Snapshots";
+import { SourceFile } from "./SourceFile";
 import { StepList } from "./StepList";
 import { TextField } from "../../ui/TextField";
 import { ValueSettings } from "./ValueSettings";
@@ -245,10 +246,17 @@ function Node({
             value={String(node.config.source ?? "")}
             onChange={(event) => onEdit({ type: "source", node: node.id, source: event.target.value })}
           >
-            {!dataset && <option value={String(node.config.source ?? "")}>{text.title}</option>}
+            {!dataset && (
+              <option value={String(node.config.source ?? "")}>
+                {ownFile(node) ? t("pipeline.ownFileOf", { name: text.title }) : text.title}
+              </option>
+            )}
             {datasets.map(({ id, name }) => <option key={id} value={name}>{name}</option>)}
           </select>
         </label>
+      )}
+      {node.kind === "source" && !dataset && (
+        <SourceFile key={`file ${node.id}`} node={node} onChoose={(path, fileType) => onEdit({ type: "file", node: node.id, path, fileType })} />
       )}
       {dataset && (
         <SourceState node={node} dataset={dataset} onChange={(config) => onEdit({ type: "config", node: node.id, config })} />

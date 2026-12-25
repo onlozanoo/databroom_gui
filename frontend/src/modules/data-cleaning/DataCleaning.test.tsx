@@ -500,6 +500,27 @@ describe("Data Cleaning", () => {
     expect(screen.getByRole("button", { name: "Limpiar" })).toBeDisabled();
   });
 
+  it("reads the file that is chosen in the place of the missing one", async () => {
+    const api = installFakeApi({ project: makeProjectWithDataset("Ventas") });
+    api.folders["C:\\Data"] = {
+      ...api.folders.default, path: "C:\\Data", entries: [],
+      files: [{ name: "ventas.csv", path: "C:\\Data\\ventas.csv", file_type: "csv", size: 100 }],
+    };
+    const user = userEvent.setup();
+    renderAt("/m/data-cleaning");
+    await user.click(await screen.findByRole("button", { name: "Elegir un archivo…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Elegir el archivo de ventas" });
+    const path = within(dialog).getByRole("textbox", { name: "Ruta" });
+    await vi.waitFor(() => expect(path).not.toHaveValue(""));
+    await user.clear(path);
+    await user.type(path, "C:\\Data{Enter}");
+    await user.click(await within(dialog).findByRole("button", { name: /ventas\.csv/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Usar este archivo" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await screen.findByRole("grid")).toBeInTheDocument();
+    expect(api.calls.find((call) => call.url.endsWith("/source-file"))?.body).toEqual({ path: "C:\\Data\\ventas.csv" });
+  });
+
   it("removes a dataset from the project after confirming", async () => {
     installFakeApi({ project: makeProjectWithDataset("Ventas"), previews: { ds_1: makePreview("ds_1") } });
     const user = userEvent.setup();

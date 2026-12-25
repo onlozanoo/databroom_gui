@@ -107,6 +107,8 @@ export type GraphEdit =
   | { type: "parameters"; parameters: Parameter[] }
   /** Another dataset for a source: what it kept of the one it had goes with it. */
   | { type: "source"; node: string; source: string }
+  /** Another file for a source that reads one of its own. */
+  | { type: "file"; node: string; path: string; fileType: string }
   | { type: "reorder"; edge: string; by: 1 | -1 };
 
 /** The input of what is used when a node fails. */
@@ -768,6 +770,24 @@ export function applyGraphEdit(document: WorkflowDocument, edit: GraphEdit): Wor
       return defined(document, {
         nodes: nodes.map((item) => (item === node
           ? { ...live, config: { ...config, ...kept, source: edit.source } } as WorkflowNode : item)),
+      });
+    }
+    case "file": {
+      const node = nodes.find((item) => item.id === edit.node);
+      if (!node) return document;
+      const { snapshot: _, ...live } = node;
+      const before = node.config.definition as Record<string, unknown> | undefined;
+      const { sha256: _hash, ...kept } = before ?? {};
+      const definition = {
+        ...kept, path: edit.path, file_type: edit.fileType,
+        // how it is read is of its type of file
+        ...(before?.file_type === edit.fileType ? {} : { read_options: {} }),
+      };
+      const { state, ...config } = node.config;
+      // without a file it had no steps of its own: a step is of the dataset it was of
+      const history = before || typeof state === "string" ? { ...(state === undefined ? {} : { state }) } : {};
+      return defined(document, {
+        nodes: nodes.map((item) => (item === node ? { ...live, config: { ...config, ...history, definition } } as WorkflowNode : item)),
       });
     }
     case "reorder": {

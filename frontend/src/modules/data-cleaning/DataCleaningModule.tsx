@@ -26,6 +26,7 @@ import edgeStyles from "./EdgeNotice.module.css";
 import { FallbackNotice } from "./FallbackNotice";
 import { LinkNotice } from "./LinkNotice";
 import { SampleNotice } from "./SampleNotice";
+import { ChangeSource } from "./ChangeSource";
 import { CommentDialog } from "./CommentDialog";
 import { useBranchDialog, useCommentDialog, useStepEditor } from "./history";
 import { useHistoryView, useViewedStep } from "../../workspace/historyView";
@@ -432,6 +433,7 @@ export function DataCleaningModule() {
             {preview.error instanceof ApiError && preview.error.path && (
               <p className={styles.problemPath}>{preview.error.path}</p>
             )}
+            {preview.error instanceof ApiError && preview.error.code === "source_missing" && <ChangeSource dataset={dataset} />}
           </div>
         )}
         {ready && tab === "data" && (

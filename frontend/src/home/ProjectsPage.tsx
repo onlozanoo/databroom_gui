@@ -1,4 +1,4 @@
-import { ArrowRight, FolderOpen, Plus, Trash2, Zap } from "lucide-react";
+import { ArrowRight, FolderOpen, PackageOpen, Plus, Share, Trash2, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useProject, useRecentProjects, useRecoverable, useRemoveRecent } from "../api/projects";
@@ -46,6 +46,15 @@ export function ProjectsPage() {
           <Zap size={16} aria-hidden="true" />
           {t("home.quickSession")}
         </button>
+        <button
+          type="button"
+          className={`${buttons.button} ${buttons.large}`}
+          onClick={actions.importProject}
+          title={t("home.importProjectHint")}
+        >
+          <PackageOpen size={16} aria-hidden="true" />
+          {t("home.importProject")}
+        </button>
       </div>
 
       {error != null && dialog === null && (
@@ -80,10 +89,16 @@ export function ProjectsPage() {
             </span>
             {!current.temporary && <span className={forms.path}>{current.path}</span>}
           </div>
-          <button type="button" className={buttons.primary} onClick={() => actions.enter(current)}>
-            {t("home.continue")}
-            <ArrowRight size={16} aria-hidden="true" />
-          </button>
+          <div className={forms.row}>
+            <button type="button" className={buttons.button} title={t("home.exportProjectHint")} onClick={actions.exportProject}>
+              <Share size={16} aria-hidden="true" />
+              {t("home.exportProject")}
+            </button>
+            <button type="button" className={buttons.primary} onClick={() => actions.enter(current)}>
+              {t("home.continue")}
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </div>
         </section>
       )}
 

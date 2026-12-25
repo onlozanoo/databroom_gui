@@ -17,14 +17,11 @@ import { Dialog } from "../ui/Dialog";
 import forms from "../ui/forms.module.css";
 import { unsavedScripts, useCodeWorkspace } from "../code/store";
 import { recoveryDialog, useProjectActions, useProjectDialogs, type Proceed } from "./actions";
+import { ChooseFolderDialog, joinPath } from "./ChooseFolderDialog";
 import { FolderBrowser } from "./FolderBrowser";
 import { ModulePickerDialog } from "./ModulePickerDialog";
+import { ExportProjectDialog, ImportProjectDialog } from "./ProjectBundleDialogs";
 import { DiscardRecoveryDialog, RecoverDialog } from "./RecoveryDialogs";
-
-function joinPath(parent: string, name: string): string {
-  const separator = parent.includes("\\") ? "\\" : "/";
-  return parent.endsWith(separator) ? parent + name : parent + separator + name;
-}
 
 /** Renders whichever project dialog is active (one at a time). */
 export function ProjectDialogs() {
@@ -38,6 +35,8 @@ export function ProjectDialogs() {
       {dialog?.kind === "saveAs" && <NameAndLocationDialog mode="saveAs" discard={false} onClose={close} />}
       {dialog?.kind === "open" && <OpenProjectDialog discard={dialog.discard} onClose={close} />}
       {dialog?.kind === "rename" && <RenameDialog onClose={close} />}
+      {dialog?.kind === "exportBundle" && <ExportProjectDialog onClose={close} />}
+      {dialog?.kind === "importBundle" && <ImportProjectDialog discard={dialog.discard} onClose={close} />}
       {dialog?.kind === "unsaved" && <UnsavedDialog proceed={dialog.proceed} onClose={close} />}
       {dialog?.kind === "recover" && <RecoverDialog question={dialog.question} onClose={close} />}
       {dialog?.kind === "discardRecovery" && <DiscardRecoveryDialog item={dialog.item} onClose={close} />}
@@ -163,45 +162,6 @@ function NameAndLocationDialog({ mode, discard, onClose }: { mode: "new" | "save
           </p>
         )}
       </form>
-    </Dialog>
-  );
-}
-
-function ChooseFolderDialog({
-  initial,
-  onCancel,
-  onChoose,
-}: {
-  initial: string | null;
-  onCancel: () => void;
-  onChoose: (path: string) => void;
-}) {
-  const { t } = useTranslation();
-  const [path, setPath] = useState<string | null>(initial);
-  const [listing, setListing] = useState<FolderListing | null>(null);
-  return (
-    <Dialog
-      open
-      width={720}
-      onOpenChange={(open) => !open && onCancel()}
-      title={t("dialogs.chooseFolderTitle")}
-      footer={
-        <>
-          <button type="button" className={buttons.button} onClick={onCancel}>
-            {t("common.cancel")}
-          </button>
-          <button
-            type="button"
-            className={buttons.primary}
-            disabled={!listing}
-            onClick={() => listing && onChoose(listing.path)}
-          >
-            {t("dialogs.chooseFolder")}
-          </button>
-        </>
-      }
-    >
-      <FolderBrowser path={path} onNavigate={setPath} mode="folder" onListing={setListing} />
     </Dialog>
   );
 }

@@ -445,18 +445,7 @@ export const stepWorkflow = (id: string, way: "undo" | "redo", revision: string)
 
 export const useCreateWorkflow = () =>
   useProjectMutation((v: { name: string }) => sendJson<WithWorkflow>("POST", "/workflows", v));
-/** Copy a workflow file into the project; nothing in it is run. */
-export const useImportWorkflow = () =>
-  useProjectMutation((v: { path: string }) => sendJson<WithWorkflow>("POST", "/workflows/import", v));
 export const useRemoveWorkflow = () =>
   useProjectMutation((v: { id: string }) =>
     sendJson<ProjectState>("DELETE", `/workflows/${encodeURIComponent(v.id)}`),
   );
-/** ``pinned``: the names of what the workflow followed, which stays in the file at the version it has now. ``inherited``:
- *  the parameters whose value came from the project or this computer, which the file has now as its own. */
-export const exportWorkflow = (v: { id: string; folder: string; name: string; overwrite: boolean }) =>
-  sendJson<{ written: string; pinned?: string[]; inherited?: string[] }>("POST", `/workflows/${encodeURIComponent(v.id)}/export`, {
-    folder: v.folder,
-    name: v.name,
-    overwrite: v.overwrite,
-  });

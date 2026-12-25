@@ -32,16 +32,16 @@ export function useDiscardRecovery() {
   });
 }
 
-/** Files a folder can list: importable data, pipelines or workflows (*.json) or functions (*.py). */
-export type FileKind = "data" | "pipeline" | "function" | "workflow";
+/** Files a folder can list: importable data, pipelines (*.json), functions (*.py), workflows (*.json and *.broomflow)
+ *  or projects in one file (*.broomflow). */
+export type FileKind = "data" | "pipeline" | "function" | "workflow" | "bundle";
 
 /** Subfolders of ``path``; with ``files`` also its files of ``kind``. */
 export function useFolders(path: string | null, files = false, kind: FileKind = "data") {
   const params = new URLSearchParams();
   if (path) params.set("path", path);
   if (files) params.set("files", "true");
-  // the server lists workflows as it lists pipelines: both are *.json
-  if (files && kind !== "data") params.set("kind", kind === "workflow" ? "pipeline" : kind);
+  if (files && kind !== "data") params.set("kind", kind);
   const query = params.size ? `?${params}` : "";
   return useQuery({
     queryKey: ["fs", "folders", path, files, kind],

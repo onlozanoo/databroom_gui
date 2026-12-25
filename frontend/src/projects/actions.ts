@@ -26,6 +26,9 @@ export type ProjectDialog =
   | { kind: "open"; discard: boolean }
   | { kind: "saveAs" }
   | { kind: "rename" }
+  /** The project in one file: to send it, or to make a new one of it. */
+  | { kind: "exportBundle" }
+  | { kind: "importBundle"; discard: boolean }
   | { kind: "unsaved"; proceed: Proceed }
   | { kind: "recover"; question: RecoveryQuestion }
   | { kind: "discardRecovery"; item: RecoverableProject }
@@ -90,6 +93,8 @@ export function useProjectActions() {
   return {
     newProject: () => guarded((discard) => show({ kind: "new", discard })),
     openProject: () => guarded((discard) => show({ kind: "open", discard })),
+    importProject: () => guarded((discard) => show({ kind: "importBundle", discard })),
+    exportProject: () => show({ kind: "exportBundle" }),
     quickSession: () =>
       guarded(async (discard) => {
         try {
