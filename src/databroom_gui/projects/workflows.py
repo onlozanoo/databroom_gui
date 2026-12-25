@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from databroom_gui.projects import manifest as mf
 from databroom_gui.projects import run_history
-from databroom_gui.projects.errors import ProjectError, check_name
+from databroom_gui.projects.errors import ProjectError
 from databroom_gui.services import core_adapter
 from databroom_gui.services.core_adapter import CoreOperationError
 
@@ -275,39 +275,6 @@ class WorkflowsMixin:
                 kept.pop(workflow_id, None)
             self.dirty = True
             return self.state()
-
-    def import_workflow(self, path: str) -> Dict[str, Any]:
-        """Copy a workflow file into the project, with the data it keeps beside it (see :meth:`_brought_in`)."""
-        with self._lock:
-            self._require()
-            file = Path(path or "").expanduser()
-            return self._add_workflow(self._brought_in(read_file(file), file.resolve().parent))
-
-    def export_workflow(self, workflow_id: str, folder: str, name: Optional[str] = None,
-                        overwrite: bool = False) -> Dict[str, Any]:
-        """Write a workflow to a file that runs without the project. ``pinned`` in the answer: the names of what it
-        followed, which stays there at the version it has now; ``inherited``: the parameters whose value, of the project
-        or of this computer, is written in it."""
-        with self._lock:
-            document = self._workflow_document(self._workflow_entry(workflow_id))
-            target_dir = Path(folder or "").expanduser()
-            if not folder or not target_dir.is_dir():
-                raise ProjectError("not_found", "The folder does not exist", str(target_dir), 404)
-            stem = name or document["name"]
-            stem = check_name(stem[:-5] if stem.lower().endswith(".json") else stem)
-            target = target_dir / f"{stem}.json"
-            if target.exists() and not overwrite:
-                raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)
-            exported = self._portable(document)
-            self._send_along(exported, target)
-            write_file(exported, target)
-            names = [node["component"].get("name") or node["component"]["id"] for (_, node), (_, now) in
-                     zip(core_adapter.every_node(document), core_adapter.every_node(exported))
-                     if node.get("component", {}).get("mode") != now.get("component", {}).get("mode")]
-            own = {item["id"] for item in document["definition"].get("parameters", []) if "default" in item}
-            inherited = [item["id"] for item in exported["definition"].get("parameters", [])
-                         if "default" in item and item["id"] not in own]
-            return {"written": str(target), "pinned": list(dict.fromkeys(names)), "inherited": inherited}
 
     # -- saving ----------------------------------------------------------------------------------------------
     def _write_workflows(self, folder: Path) -> None:

@@ -10,7 +10,6 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from databroom_gui import __version__
 from databroom_gui.config import SAMPLE_ROWS, SAMPLE_THRESHOLD, state_memory_mb
 from databroom_gui.projects import datasets as ds
 from databroom_gui.projects import manifest as mf
@@ -25,6 +24,7 @@ from databroom_gui.projects.pickles import OpenedPickle
 from databroom_gui.projects.published import PublishedMixin
 from databroom_gui.projects.run_history import RunHistoryMixin
 from databroom_gui.projects.subpipelines import SubpipelinesMixin
+from databroom_gui.projects.workflow_bundles import WorkflowBundlesMixin, forget_taken_out
 from databroom_gui.projects.workflow_code import WorkflowCodeMixin
 from databroom_gui.projects.workflow_runs import WorkflowRunsMixin
 from databroom_gui.projects.workflow_snapshots import WorkflowSnapshotsMixin, delete_unused, frozen_files
@@ -42,10 +42,6 @@ MAX_EDIT_CELLS = 10_000  # cells one edit, paste or clear may change (each one i
 GRID_EDIT = "grid"  # ``source`` of edit_cells / remove_rows steps made in the table: consecutive ones are merged
 
 
-def _written_by() -> Dict[str, str]:
-    return {"databroom_gui": __version__, "databroom": core_adapter.core_version()}
-
-
 def _prepare_target(parent: str, name: str) -> Path:
     if not parent:
         raise ProjectError("invalid_path", "Choose a location for the project")
@@ -56,7 +52,8 @@ def _prepare_target(parent: str, name: str) -> Path:
 
 
 class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistoryMixin, SubpipelinesMixin,
-                     WorkflowCodeMixin, WorkflowRunsMixin, WorkflowSnapshotsMixin, WorkflowsMixin):
+                     WorkflowBundlesMixin, WorkflowCodeMixin, WorkflowRunsMixin, WorkflowSnapshotsMixin,
+                     WorkflowsMixin):
     def __init__(self) -> None:
         self._lock = threading.RLock()
         # One dataset is processed whole at a time (memory). Taken before _lock, never while holding it
@@ -246,6 +243,7 @@ class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistor
                     used = set(self._orphans)  # cannot tell: only drop what this session created
                 self._delete_files((self._created | self._orphans) - used)
             if not self.temporary and self._hold is not None and self._hold.owned:
+                forget_taken_out(self.folder)
                 delete_unused(self.folder)
                 published.delete_unused(self.folder)
         if self._hold is not None:
@@ -295,7 +293,7 @@ class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistor
             try:
                 target.mkdir(parents=True, exist_ok=True)
                 mf.create_layout(target)
-                manifest = mf.new_manifest(target.name, _written_by())
+                manifest = mf.new_manifest(target.name, core_adapter.written_by())
                 mf.write(target, manifest)
             except OSError as exc:
                 raise ProjectError("write_failed", f"Cannot create the project: {exc}", str(target)) from exc
@@ -404,7 +402,7 @@ class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistor
             self._guard_unsaved(discard)
             folder = recovery.new_session_folder()
             hold = self._held(folder)  # before it exists: nobody takes it for a session to clean
-            manifest = mf.new_manifest("Quick session", _written_by())
+            manifest = mf.new_manifest("Quick session", core_adapter.written_by())
             try:
                 mf.create_layout(folder)
                 mf.write(folder, manifest)
@@ -481,7 +479,7 @@ class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistor
                 raise ProjectError("temporary_project", "A quick session must be saved as a project first",
                                    status_code=409)
             manifest["updated_at"] = mf.now_iso()
-            manifest["written_by"] = _written_by()
+            manifest["written_by"] = core_adapter.written_by()
             before = saved_paths(self.folder)
             self._write_workflows(self.folder)  # first: the manifest never lists a file that was not written
             try:
@@ -508,7 +506,7 @@ class ProjectSession(ComponentsMixin, OperationsMixin, PublishedMixin, RunHistor
                 shutil.copytree(self.folder, target, dirs_exist_ok=True, ignore=self._not_the_copy)
                 manifest["name"] = target.name
                 manifest["updated_at"] = mf.now_iso()
-                manifest["written_by"] = _written_by()
+                manifest["written_by"] = core_adapter.written_by()
                 self._write_workflows(target)
                 mf.write(target, manifest)
             except OSError as exc:

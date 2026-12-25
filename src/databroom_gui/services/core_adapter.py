@@ -15,11 +15,12 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Collection, Dict, Iterator, List, Optional, Tuple
 
 from databroom import i18n
 from databroom.core import registry
 
+from databroom_gui import __version__
 from databroom_gui.config import state_memory_mb
 from databroom_gui.projects import trust
 from databroom_gui.services import function_runner
@@ -31,6 +32,11 @@ def core_version() -> str:
         return version("databroom")
     except PackageNotFoundError:  # pragma: no cover - Core always installed with the GUI
         return "unknown"
+
+
+def written_by() -> Dict[str, str]:
+    """What is noted in the files the app writes."""
+    return {"databroom_gui": __version__, "databroom": core_version()}
 
 
 # The libraries that Core and pandas import the first time a file of their kind is read
@@ -199,6 +205,9 @@ def check_parameters(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return _workflow(lambda core: core.parse_parameters(items))
 
 
+OUTER_LEVELS = ("project", "global")  # where a workflow takes the value of a parameter that has none of its own
+
+
 def usable_parameters(items: Any) -> List[Dict[str, Any]]:
     """The declarations of a list that nobody checked that are right, the first one of each name."""
     found: List[Dict[str, Any]] = []
@@ -220,13 +229,15 @@ def parameter_values(document: Dict[str, Any], outside: Dict[str, Any],
             for item in values]
 
 
-def with_parameter_values(document: Dict[str, Any], outside: Dict[str, Any],
-                          given: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """The workflow with those values as its own. A parameter without a value that can be used stays as it is."""
+def with_parameter_values(document: Dict[str, Any], outside: Dict[str, Any], given: Optional[Dict[str, Any]] = None,
+                          inherited: Optional[Collection[str]] = None) -> Dict[str, Any]:
+    """The workflow with those values as its own. A parameter without a value that can be used stays as it is, and so
+    does one that takes it from ``outside`` and is not one of ``inherited`` (``None``: all are)."""
     if not document["definition"].get("parameters") and not given:
         return document
     values = {item["id"]: item["value"] for item in parameter_values(document, outside, given)
-              if item["level"] is not None and item["code"] is None}
+              if item["level"] is not None and item["code"] is None
+              and (inherited is None or item["level"] not in OUTER_LEVELS or item["id"] in inherited)}
     declared = [{**item, "default": values[item["id"]]} if item["id"] in values else item
                 for item in document["definition"].get("parameters", [])]
     return {**document, "definition": {**document["definition"], "parameters": declared}}
@@ -475,6 +486,78 @@ def _told(problem: Any, loop: Optional[str] = None, **details: Any) -> Dict[str,
         message = message.removeprefix(f"Inside '{loop}': ")
     found = {"code": f"workflow_{problem.code}", "message": message, **about}
     return {**found, "details": details} if details else found
+
+
+# -- bundles: a workflow, or a whole project, in one file -----------------------------------------------------------
+
+BUNDLE_SUFFIX = ".broomflow"
+DATA_FILE, SNAPSHOT_FILE = "data", "snapshot"  # the roles of the files a workflow names (Core named_files)
+
+
+def named_files(document: Dict[str, Any]) -> List[Any]:
+    """Every place where a workflow names a file with data (Core ``NamedFile``: ``role``, ``name``, ``node``, ``entry``,
+    whose ``path`` can be changed, and ``needed``)."""
+    return _workflow(lambda core: core.named_files(document))
+
+
+def workflow_files(document: Dict[str, Any], base_dir: str) -> List[Dict[str, Any]]:
+    """The files a bundle of a workflow could have (Core ``workflow_files``)."""
+    return _workflow(lambda core: core.workflow_files(core.parse_workflow(document), base_dir=base_dir))
+
+
+def bundle_workflow(document: Dict[str, Any], path: str, base_dir: str, data: bool, snapshots: bool,
+                    extra: Dict[str, Tuple[str, bytes]], overwrite: bool) -> Any:
+    """Write the bundle of a workflow. ``extra``: other files, ``{path inside: (role, content)}``. ``OSError`` when it
+    cannot be written."""
+    return _workflow(lambda core: core.bundle_workflow(
+        core.parse_workflow(document), path, base_dir=base_dir, data=data, snapshots=snapshots,
+        extra=[core.BundleItem(inside, role, content) for inside, (role, content) in extra.items()],
+        written_by=written_by(), overwrite=overwrite, cancel=function_runner.cancelled))
+
+
+def read_bundle(path: str) -> Any:
+    """What a bundle holds (Core ``Bundle``), without taking anything out. ``OSError`` when it cannot be read."""
+    return _workflow(lambda core: core.read_bundle(path))
+
+
+def bundled_workflow(bundle: Any) -> Dict[str, Any]:
+    return _workflow(lambda core: core.bundled_workflow(bundle).document)
+
+
+def extract_bundle(path: str, folder: str) -> Any:
+    """Take what a bundle has out to a new or empty folder, checked. ``OSError`` when it cannot be written."""
+    return _workflow(lambda core: core.extract_bundle(path, folder, cancel=function_runner.cancelled))
+
+
+def functions_in(document: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The users' functions a workflow carries anywhere, each code once: ``name``, ``source``, ``sha256`` and whether
+    this computer trusts it (``trusted``)."""
+    return described_functions([step for _, node in every_node(document) for step in _node_steps(node)])
+
+
+def described_functions(steps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [{**{key: code[key] for key in ("name", "source", "sha256")},
+             "trusted": trust.is_function_trusted(code["sha256"])} for code in own_functions(steps)]
+
+
+def used_packages(sources: List[str]) -> List[Dict[str, Any]]:
+    """The packages that Python code imports, and those of the app, with the versions there are here."""
+    return _workflow(lambda core: core.used_packages(sources))
+
+
+def installed_packages(packages: Any) -> List[Dict[str, Any]]:
+    """The packages a bundle was used with: ``name``, ``version`` there and the one that is ``installed`` here."""
+    found = []
+    for item in packages:
+        if isinstance(item, dict) and isinstance(item.get("name"), str):
+            try:
+                here: Optional[str] = version(item["name"])
+            except (PackageNotFoundError, ValueError):
+                here = None
+            theirs = item.get("version")
+            found.append({"name": item["name"], "version": theirs if isinstance(theirs, str) else None,
+                          "installed": here})
+    return found
 
 
 # ---------------------------------------------------------------------------
