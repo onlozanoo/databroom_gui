@@ -200,6 +200,14 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   waits. A dataset whose file is not there refuses the run (409 `source_missing`), unless the workflow says what to do
   then: its node fails, with that code. A source that was tried again is current when the file it read is still the one
   there.
+- **Code:** `POST /api/workflows/{id}/code` gives Core's script of a workflow (`databroom.workflow.workflow_code`; what it
+  does and does not do is in its `docs/workflows.md`, *The code of a workflow*). It is always asked for with
+  `strict=False`: the nodes that the language cannot write come in `problems`, and the script stops there. In every
+  language but Databroom's own the data of each node is looked at, so it is a task, needs the functions of the user to be
+  trusted and, when nobody asked for it (`automatic`), is refused if it would read more than a run that starts by itself
+  does (409 `automatic_limit`). Nodes without a label are called as their dataset, their operation or what they are.
+  Nothing of it is kept in the project. The order is `export_preferences` of the workflow, which changes like the rest of
+  it; `POST /api/workflows/order` says what an order gives without saving it.
 - **Memory and cache:** what is kept, what goes first and what never goes to disk is in Core's `docs/workflows.md`,
   *Cache* and *Limits*. The general limits are of the computer (`GET` / `PUT /api/settings/resources`, `resources.json` in the
   configuration folder: 512 MB of memory, 2 GB of disk for each project and 2 nodes at once); a workflow can set its
@@ -493,6 +501,10 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
     and the project does not change. Join/concat inputs are the pipeline's own copies (`pipelines/<name>_snapshots/`,
     checked with their SHA-256), else the project's snapshots. A step that fails on that data is marked and the
     code stops before it.
+  - *Code from a workflow (1.0.2):* **Code source** has the workflows of the project too. *Steps* lists what the script
+    does, in its order, with what each loop has inside; the menu over the code writes all of it or one step and what it
+    needs, and **Order…** is that of [Pipeline Builder](#pipeline-builder). It has no preview: the results are in the
+    workflow (**Open the workflow**). Each part and language keeps its own edited text, which never changes the workflow.
   - *Running scripts:* **Run** in a script tab runs the saved file (**Save and
     run** saves the edits first) as a program of its own — the app's Python for `.py`, `Rscript` for `.R`
     (when R is installed; `DATABROOM_RSCRIPT` points to it), never inside the server — in the project folder,
@@ -722,12 +734,22 @@ when the project is saved. Nothing is run from here yet.
   it or the data it starts from changed; **Update from the workflow**, in the list, in the notice of Data Cleaning and in
   the panel of the node that makes it, brings the new data and runs its own steps on it. **Unlink** leaves it as it is. An
   **independent** one is a copy that has nothing more to do with the workflow.
+- **Code**, beside the results: the lines of the selected step, that step and what it needs, the whole branch it is in, the
+  steps selected or the whole workflow, in the languages of the Code module. It needs no run and follows the workflow as it
+  changes; with a lot of data it asks before reading it. The code can be copied, saved as a script, exported as a notebook
+  or opened in **Code** to be edited. What the language cannot write, and what the script does in another way than the
+  workflow, is said over the code. Of a step inside a loop, its lines are those of the script of its loop.
+- **Order…** sets in which order a script writes the steps, and changes nothing of how the workflow runs. **Automatic** is
+  always the same for the same workflow; **Assisted** lets you choose in the places where several steps could go;
+  **Manual** puts each step where you want by dragging it, with its arrows or with the keyboard (Space, arrows, Space). A step
+  never goes before what it needs, and the dialog says which one stops it. The order is kept with the workflow, can be
+  undone and is put right, and said, when the workflow changes.
 - **Problems:** the toolbar says how many the graph has; each one of the list selects its node.
 - A change the project refuses (it changed meanwhile, no answer) stays on screen with **Try again** and **Discard**.
 
-**What it does not do yet:** there are no conditions, loops or workflow parameters in the interface; a workflow cannot be turned into a script, only run with Core;
-a source is a dataset as it is now, not one of its earlier states; the results of one complete run and one preview are
-shown for each workflow, until the project is closed.
+**What it does not do yet:** a script edited by hand does not go back to the workflow; the order of the steps inside a loop
+is always the automatic one; the results of one complete run and one preview are shown for each workflow, until the
+project is closed.
 
 **Versions:** it needs Databroom Core 1.0.2, which pip installs with this app. With an older one the module says so and
 the rest of the app works.
