@@ -5,6 +5,8 @@ import { ApiError } from "../../api/client";
 import type { DatasetEntry, Operation } from "../../api/types";
 import type { GraphIssue, WorkflowDocument, WorkflowNode } from "../../api/workflows";
 import { errorText } from "../../i18n/errors";
+import { valueText } from "../../parameters/values";
+import { ASSERT, caseOf, casesOf, IF, OTHER, rulesOf, SELECT, SWITCH, switchMode } from "./decisions";
 import { isFrozen } from "./graphAdapter";
 
 export interface NodeText {
@@ -14,13 +16,30 @@ export interface NodeText {
   warning?: string;
 }
 
-const KINDS = ["source", "operation", "combine", "validation", "custom", "subpipeline", "value", "output"];
-const PORTS = ["input", "inputs", "left", "right", "result", "dataset", "fallback", "value"];
+const KINDS = ["source", "operation", "combine", "validation", "custom", "subpipeline", "value", "output", IF, SWITCH, SELECT, ASSERT];
+const PORTS = ["input", "inputs", "left", "right", "result", "dataset", "fallback", "value", "true", "false", OTHER, "data", "report"];
 
 export const kindText = (t: TFunction, kind: string) => (KINDS.includes(kind) ? t(`pipeline.kind_${kind}`) : kind);
 
 export const portText = (t: TFunction, port: string) =>
   PORTS.includes(port) ? t(`pipeline.port_${port}`) : port.replace(/^ref:/, "");
+
+/** What a case is called: its name, or what it looks for. */
+export function caseText(t: TFunction, node: WorkflowNode, id: string): string {
+  const cases = casesOf(node);
+  const item = cases.find((other) => other.id === id);
+  if (!item) return t("flow.caseGone");
+  if (item.label?.trim()) return item.label.trim();
+  const said = switchMode(node) === "value" ? (item.values ?? []).map((value) => valueText(t, value)).join(", ") : item.condition?.trim();
+  return said || t("flow.caseNumber", { number: cases.indexOf(item) + 1 });
+}
+
+/** The name of an output of a node: that of its case, when it has cases. */
+export const outputText = (t: TFunction, node: WorkflowNode | undefined, port: string): string => {
+  if (!port.startsWith("case:")) return portText(t, port);
+  const item = node && caseOf(node, port);
+  return node && item ? caseText(t, node, item.id) : t("flow.caseGone");
+};
 
 /** The name of the function or the macro of a custom node. */
 function carriedName(node: WorkflowNode): string {
@@ -32,6 +51,14 @@ function carriedName(node: WorkflowNode): string {
 export function stepOf(node: WorkflowNode): string | null {
   const state = node.config.state as { step?: unknown } | string | null | undefined;
   return state && typeof state === "object" ? String(state.step) : null;
+}
+
+/** What a node that chooses or checks does, in one line. */
+function decisionText(t: TFunction, node: WorkflowNode): string {
+  if (node.kind === IF) return String(node.config.condition ?? "").trim() || t("flow.noCondition");
+  if (node.kind === SWITCH) return t(`flow.mode_${switchMode(node)}`);
+  if (node.kind === SELECT) return t(node.config.optional === true ? "flow.selectOptional" : "flow.selectHint");
+  return t("rules.count", { count: rulesOf(node).length });
 }
 
 export function nodeText(
@@ -54,6 +81,10 @@ export function nodeText(
     const label = typeof node.label === "string" ? node.label.trim() : "";
     const name = measure ? t(`pipeline.measure_${measure}`, { defaultValue: measure }) : kindText(t, node.kind);
     return { title: label || (column ? t("pipeline.measureOf", { measure: name, column }) : name), subtitle: kindText(t, node.kind) };
+  }
+  if (node.kind === IF || node.kind === SWITCH || node.kind === SELECT || node.kind === ASSERT) {
+    const label = typeof node.label === "string" ? node.label.trim() : "";
+    return { title: label || kindText(t, node.kind), subtitle: decisionText(t, node) };
   }
   const id = node.kind === "custom" ? carriedName(node) : typeof node.config.operation === "string" ? node.config.operation : "";
   const label = typeof node.label === "string" ? node.label.trim() : "";

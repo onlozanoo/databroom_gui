@@ -7,8 +7,9 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEve
 import { useTranslation } from "react-i18next";
 
 import { givenIn, useRunProfile, useRunRows, type NodeRun, type RunMode, type WorkflowRun } from "../../api/workflowRuns";
-import { ApiError } from "../../api/client";
 import type { WorkflowDocument, WorkflowNode } from "../../api/workflows";
+import { CheckResults } from "./CheckResults";
+import { ASSERT } from "./decisions";
 import { errorText, issueText as failureText } from "../../i18n/errors";
 import { usedText, valueText } from "../../parameters/values";
 import { useScale } from "../../theme/scale";
@@ -17,17 +18,21 @@ import { formatMoment, formatSize } from "../../ui/format";
 import forms from "../../ui/forms.module.css";
 import { ProfileTables, SchemaTable } from "../../ui/ProfileTables";
 import {
-  bestRun, DEFAULT_RESULTS_HEIGHT, MAX_RESULTS_HEIGHT, MIN_RESULTS_HEIGHT, SAMPLE_SIZES, stateOf, useResults, type Execution,
+  DEFAULT_RESULTS_HEIGHT, isWarned, MAX_RESULTS_HEIGHT, MIN_RESULTS_HEIGHT, SAMPLE_SIZES, shownRun, stateOf, useResults,
+  type Execution,
 } from "./execution";
 import { NodeStatus } from "./NodeStatus";
 import type { NodeText } from "./nodeText";
+import { nameOf, notMet, omittedText, outcomeNotes, type Named } from "./outcome";
 import { publishableNodes } from "./publishable";
 import { RunHistory } from "./RunHistory";
 import styles from "./Results.module.css";
+import { isNotKept, PAGE, RowsTable, Waiting } from "./RowsTable";
 
 const TABS = ["preview", "schema", "profile", "logs", "history"] as const;
-type Tab = (typeof TABS)[number];
-const PAGE = 100;
+/** The rules of a node that has them come first. */
+const CHECKED_TABS = ["checks", ...TABS] as const;
+type Tab = (typeof CHECKED_TABS)[number];
 
 interface ResultsPanelProps {
   project: string;
@@ -45,7 +50,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
   const { document, describe, execution, selected, onPublish } = props;
   const { t, i18n } = useTranslation();
   const { height, collapsed, sampleRows, set } = useResults();
-  const [tab, setTab] = useState<Tab>("preview");
+  const [picked, setTab] = useState<Tab>("preview");
   const [wanted, setWanted] = useState<RunMode | null>(null);
   const id = useId();
   const number = new Intl.NumberFormat(i18n.language);
@@ -54,21 +59,27 @@ export function ResultsPanel(props: ResultsPanelProps) {
   // each node opens on its best result
   useEffect(() => setWanted(null), [selected]);
   const node = selected === null ? undefined : document.definition.nodes.find((item) => item.id === selected);
+  const checks = node?.kind === ASSERT;
+  const tabs: readonly Tab[] = checks ? CHECKED_TABS : TABS;
+  const tab = tabs.includes(picked) ? picked : "preview";
+  // a node with rules opens on them, and the next one goes back to its rows
+  useEffect(() => setTab((now) => (checks && now === "preview" ? "checks" : !checks && now === "checks" ? "preview" : now)), [checks, selected]);
+  const named: Named = { document, describe };
   const isIn = (id: string) => document.definition.nodes.some((item) => item.id === id);
   const resultIn = (mode: RunMode) => runs[mode]?.nodes.find((item) => item.node_id === selected && item.status !== "not_run");
   const both = Boolean(resultIn("full") && resultIn("preview"));
-  const mode = wanted && resultIn(wanted) ? wanted : selected === null ? null : bestRun(runs, selected);
+  const mode = wanted && resultIn(wanted) ? wanted : selected === null ? null : shownRun(runs, selected);
   const run = mode ? runs[mode] : undefined;
   const result = mode ? resultIn(mode) : undefined;
   const logged = run ?? newest(runs.full, runs.preview);
   const publishable = runs.full && publishableNodes(runs.full, selected).length > 0;
 
   const onTabKey = (event: KeyboardEvent) => {
-    const at = TABS.indexOf(tab);
-    const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[event.key];
+    const at = tabs.indexOf(tab);
+    const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    const chosen = TABS[(next + TABS.length) % TABS.length];
+    const chosen = tabs[(next + tabs.length) % tabs.length];
     setTab(chosen);
     window.document.getElementById(`${id}-${chosen}`)?.focus();
   };
@@ -98,7 +109,26 @@ export function ResultsPanel(props: ResultsPanelProps) {
         </div>
       );
     }
-    if (result.status !== "success") return <Problem result={result} />;
+    if (tab === "checks" && result.checks) {
+      return (
+        <CheckResults key={`${run.mode} ${node.id}`} project={props.project} workflow={props.workflow} run={run} result={result} node={node} />
+      );
+    }
+    if (result.status === "skipped") {
+      return (
+        <div className={styles.empty}>
+          <p>{omittedText(t, result, named)}</p>
+          <button
+            type="button"
+            className={buttons.button}
+            onClick={() => void start({ mode: "preview", scope: "until", targets: [node.id] })}
+          >
+            {t("flow.previewAnyway")}
+          </button>
+        </div>
+      );
+    }
+    if (result.status !== "success") return <Problem result={result} named={named} />;
     // with the results it still has: they could not be saved any more if the new run left them out
     const others = run.mode === "full" ? run.nodes.filter((item) => item.kept === "result" && isIn(item.node_id)).map((item) => item.node_id) : [];
     const again = running[run.mode] ? <Waiting text={t("pipeline.state_running")} /> : (
@@ -109,8 +139,14 @@ export function ResultsPanel(props: ResultsPanelProps) {
     );
     if (result.kept === null) return again;
     const shown = { project: props.project, workflow: props.workflow, run: run.run_id, node: node.id, again };
-    if (tab === "preview") return <Rows key={`${run.mode} ${node.id}`} {...shown} name={describe(node).title} />;
-    return <Figures key={run.mode} {...shown} view={tab} />;
+    const notes = outcomeNotes(t, result, named);
+    return (
+      <>
+        {notes.length > 0 && <div className={styles.basis} role="status">{notes.map((note) => <p key={note}>{note}</p>)}</div>}
+        {tab === "schema" || tab === "profile" ? <Figures key={run.mode} {...shown} view={tab} />
+          : <Rows key={`${run.mode} ${node.id}`} {...shown} name={describe(node).title} />}
+      </>
+    );
   };
 
   const limit = notice?.kind === "limit" ? notice.details : null;
@@ -135,7 +171,7 @@ export function ResultsPanel(props: ResultsPanelProps) {
         <h2 className={styles.title}>{node ? describe(node).title : t("pipeline.resultsPanel")}</h2>
         {!collapsed && (
           <div role="tablist" aria-label={t("pipeline.resultViews")} className={styles.tabs} onKeyDown={onTabKey}>
-            {TABS.map((item) => (
+            {tabs.map((item) => (
               <button
                 key={item}
                 id={`${id}-${item}`}
@@ -188,7 +224,8 @@ export function ResultsPanel(props: ResultsPanelProps) {
           type="button"
           className={buttons.button}
           disabled={!publishable}
-          title={publishable ? undefined : t("pipeline.publishNeeds")}
+          title={publishable ? undefined
+            : t(Object.keys(runs.full?.skipped_outputs ?? {}).length && !runs.full!.stale ? "flow.nothingToPublish" : "pipeline.publishNeeds")}
           onClick={onPublish}
         >
           <FileDown size={14} aria-hidden="true" />
@@ -229,6 +266,9 @@ function Badges({ result, run }: { result: NodeRun; run: WorkflowRun }) {
           {t(`pipeline.badge_${kind}`, { total: new Intl.NumberFormat(i18n.language).format(run.sample_rows) })}
         </span>
       )}
+      {result.status === "success" && result.omitted_by && (
+        <span className={styles.badge} data-kind="sample">{t("flow.notChosen")}</span>
+      )}
       {given.length > 0 && (
         <span className={styles.badge} title={usedText(t, given)}>{t("parameters.otherValues")}</span>
       )}
@@ -242,8 +282,6 @@ function Badges({ result, run }: { result: NodeRun; run: WorkflowRun }) {
   );
 }
 
-const Waiting = ({ text }: { text: string }) => <p role="status" className={styles.empty}>{text}…</p>;
-
 /** The node went well, but its rows left to make room for others. */
 function NotKept({ rows, onAgain }: { rows: number | null; onAgain: () => void }) {
   const { t, i18n } = useTranslation();
@@ -255,22 +293,22 @@ function NotKept({ rows, onAgain }: { rows: number | null; onAgain: () => void }
   );
 }
 
-/** They were there when the run ended, and are not any more. */
-const isNotKept = (error: unknown) => error instanceof ApiError && error.code === "workflow_not_kept";
-
 /** Why a node has no rows. */
-function Problem({ result }: { result: NodeRun }) {
+function Problem({ result, named }: { result: NodeRun; named: Named }) {
   const { t } = useTranslation();
   return (
     <div role="alert" className={styles.problem}>
       <strong>{t(`pipeline.state_${result.status}`)}</strong>
-      <p>{reason(t, result) ?? t(`pipeline.why_${result.status}`)}</p>
+      <p>{reason(t, result, named) ?? t(`pipeline.why_${result.status}`)}</p>
     </div>
   );
 }
 
-function reason(t: ReturnType<typeof useTranslation>["t"], result: NodeRun): string | null {
+function reason(t: ReturnType<typeof useTranslation>["t"], result: NodeRun, named: Named): string | null {
   if (result.status !== "failed" || !result.message) return null;
+  if (result.code === "workflow_checks_failed" && result.checks) {
+    return t("rules.stopped", { names: notMet(t, result, named, "critical") });
+  }
   return failureText(t, { index: 0, message: result.message, code: result.code ?? undefined, details: result.details ?? undefined } as
     Parameters<typeof failureText>[1]);
 }
@@ -278,66 +316,10 @@ function reason(t: ReturnType<typeof useTranslation>["t"], result: NodeRun): str
 function Rows({ project, workflow, run, node, name, again }: {
   project: string; workflow: string; run: string; node: string; name: string; again: ReactNode;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [offset, setOffset] = useState(0);
   const query = useRunRows(project, workflow, run, node, offset, PAGE);
-  const number = new Intl.NumberFormat(i18n.language);
-  const total = query.data?.total ?? 0;
-  // a new run can give fewer rows
-  useEffect(() => {
-    if (query.data && offset > 0 && offset >= total) setOffset(0);
-  }, [query.data, offset, total]);
-  if (isNotKept(query.error)) return again;
-  if (query.isError) return <p role="alert" className={styles.problem}>{errorText(t, query.error)}</p>;
-  if (!query.data) return <Waiting text={t("common.loading").replace(/…$/, "")} />;
-  const { columns, rows } = query.data;
-  const from = query.data.offset;
-  return (
-    <>
-      <div className={styles.scroll} tabIndex={0} role="region" aria-label={t("pipeline.rowsOf", { name })}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th scope="col"><span className="visually-hidden">{t("pipeline.rowNumber")}</span></th>
-              {columns.map((column, index) => (
-                <th key={index} scope="col">{column.name} <span className={styles.dtype}>{column.dtype}</span></th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, index) => (
-              <tr key={index}>
-                <th scope="row">{number.format(from + index + 1)}</th>
-                {row.map((value, column) => (
-                  <td key={column}>{value === null ? <span className={styles.null}>null</span> : String(value)}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {total > PAGE && (
-        <div className={styles.pages}>
-          <button type="button" className={buttons.button} disabled={offset === 0} onClick={() => setOffset(offset - PAGE)}>
-            {t("pipeline.previousRows")}
-          </button>
-          <span role="status">
-            {t("pipeline.rowsShown", {
-              from: number.format(from + 1), to: number.format(from + rows.length), total: number.format(total),
-            })}
-          </span>
-          <button
-            type="button"
-            className={buttons.button}
-            disabled={offset + PAGE >= total}
-            onClick={() => setOffset(offset + PAGE)}
-          >
-            {t("pipeline.nextRows")}
-          </button>
-        </div>
-      )}
-    </>
-  );
+  return <RowsTable query={query} offset={offset} onOffset={setOffset} label={t("pipeline.rowsOf", { name })} again={again} />;
 }
 
 function Figures({ project, workflow, run, node, view, again }: {
@@ -366,13 +348,14 @@ function Logs({ run, document, describe, onSelect }: {
   const hundredths = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
   const time = (seconds: number) => (seconds > 0 && seconds < 0.01 ? `< ${hundredths.format(0.01)}` : hundredths.format(seconds));
   const number = new Intl.NumberFormat(i18n.language);
-  const named = (id: string | null) => {
-    const node = document.definition.nodes.find((item) => item.id === id);
-    return node ? describe(node).title : id;
-  };
+  const names: Named = { document, describe };
+  const named = (id: string | null) => (id === null ? null : nameOf(names, id));
+  const warned = run.status === "success" && run.nodes.some(isWarned);
   const notes = (node: NodeRun) => [
+    ...outcomeNotes(t, node, names),
     ...(node.snapshot ? [t("pipeline.fromSnapshot", { date: formatMoment(node.snapshot.taken_at, i18n.language) })] : []),
-    ...Object.entries(node.values ?? {}).map(([target, value]) => `${target} = ${valueText(t, value)}`),
+    // those of a decision are in what it chose
+    ...Object.entries(node.decision ? {} : node.values ?? {}).map(([target, value]) => `${target} = ${valueText(t, value)}`),
     ...(node.cached ? [t(`pipeline.fromCache_${node.cached_in ?? "known"}`)] : []),
     ...(node.kept === "disk" ? [t("pipeline.keptOnDisk")] : node.status === "success" && node.kept === null ? [t("pipeline.notKeptShort")] : []),
     ...node.conversions.map((item) => t(item.node ? "pipeline.converted" : "pipeline.convertedSource", {
@@ -382,13 +365,14 @@ function Logs({ run, document, describe, onSelect }: {
     ...(node.failures.length > 0 && (node.status === "success" || node.failures.length > 1)
       ? [t("pipeline.failedTimes", { count: node.failures.length, message: node.failures.at(-1)!.message })] : []),
     ...(node.fallback ? [t("pipeline.usedInstead", { name: named(node.fallback.node) })] : []),
-    ...(node.status === "success" ? [] : [reason(t, node) ?? t(`pipeline.why_${node.status}`)]),
+    ...(node.status === "success" || node.status === "skipped" ? []
+      : [reason(t, node, names) ?? t(`pipeline.why_${node.status}`)]),
   ];
   return (
     <>
       <p className={styles.basis}>
         {t("pipeline.runSummary", {
-          kind: t(`pipeline.shown_${run.mode}`), status: t(`pipeline.state_${run.status}`),
+          kind: t(`pipeline.shown_${run.mode}`), status: t(`pipeline.state_${warned ? "warned" : run.status}`),
           time: new Date(run.started_at).toLocaleTimeString(i18n.language), seconds: time(run.seconds),
         })}
         {run.stale && ` ${t("pipeline.runOld")}`}

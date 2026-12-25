@@ -266,3 +266,89 @@
 .canvas :global(.react-flow__resize-control.line) {
   border-color: var(--accent);
 }
+
+/* A node that chooses: how it does, and its outputs by name */
+.mode {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  font: var(--text-label);
+}
+
+.mode svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.conditions {
+  display: grid;
+  gap: 2px;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  counter-reset: condition;
+  list-style: none;
+  text-align: left;
+}
+
+.conditions li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  counter-increment: condition;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.conditions li::before {
+  content: counter(condition);
+  flex: none;
+  min-width: 16px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  text-align: center;
+  line-height: 14px;
+}
+
+.conditions span,
+.output > span {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conditions span {
+  font-family: var(--font-mono);
+}
+
+.outputs {
+  display: grid;
+  margin: var(--space-1) calc(-1 * var(--space-3)) 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.output {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px var(--space-1) 0;
+}
+
+.output + .output {
+  border-left: 1px solid var(--line);
+}
+
+.output svg {
+  flex: none;
+}
+
+.output[data-chosen] {
+  color: var(--ink);
+  font-weight: 600;
+}

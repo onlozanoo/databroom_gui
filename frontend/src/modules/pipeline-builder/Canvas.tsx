@@ -23,6 +23,7 @@ import {
   type QuickFields,
 } from "./CanvasNodes";
 import { CanvasMenu, insertsAt } from "./CanvasMenu";
+import { DATUM, SWITCH, switchMode } from "./decisions";
 import type { NodeInfo } from "./execution";
 import type { Family, PaletteItem } from "./families";
 import { sourceText } from "./Bindings";
@@ -111,8 +112,12 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
       if (isFrozen(node.data.node)) label = t("pipeline.nodeWithSnapshot", { name: label });
       const mark = componentMark(node.data.node, graph.components?.[node.id]);
       if (mark) label = t("pipeline.nodeWithMark", { name: label, mark: t(`pipeline.componentMark_${mark}`) });
-      const values = bindingsOf(node.data.node).map(([target, source]) => (
-        { target, ...sourceText(t, { document, worth: graph.parameters ?? [], describe }, source) }));
+      const mode = node.data.node.kind === SWITCH ? switchMode(node.data.node) : null;
+      if (mode) label = t("pipeline.nodeWithMark", { name: label, mark: t(`flow.mode_${mode}`) });
+      const values = bindingsOf(node.data.node).map(([target, source]) => ({
+        target: mode === "value" && target === DATUM ? t("flow.datum") : target,
+        ...sourceText(t, { document, worth: graph.parameters ?? [], describe }, source),
+      }));
       if (values.length) {
         label = t("pipeline.nodeWithValues", { name: label, values: values.map((item) => `${item.target} ← ${item.text}`).join("; ") });
       }

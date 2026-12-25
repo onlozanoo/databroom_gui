@@ -95,6 +95,9 @@ export function PublishDialog({ project, workflow, run, selected, onClose }: {
         </div>
       )}
       {fields}
+      {Object.keys(shown.skipped_outputs ?? {}).length > 0 && (
+        <p className={forms.hint}>{t("flow.outputsNotPublished", { names: Object.values(shown.skipped_outputs!).join(", ") })}</p>
+      )}
       {failure}
     </Dialog>
   );

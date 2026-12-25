@@ -23,6 +23,7 @@ import type { WorkflowPlace } from "../../workspace/links";
 import { takesOf, type NodeValues } from "./Bindings";
 import { Canvas, type CanvasConnection, type CanvasHandle, type Selection } from "./Canvas";
 import { copyItems, pasteItems, type Clip } from "./clipboard";
+import { firstSettings, LOOKING, valuesFor, withPlaces, written, type Bindings, type Reconfigure } from "./decisions";
 import { DeleteWorkflowDialog, ExportWorkflowDialog, ImportWorkflowDialog, NewWorkflowDialog } from "./Dialogs";
 import {
   applyGraphEdit, groupOf, groupsOf, isFrozen, itemBoxes, newId, notesOf, portsOf, type Point,
@@ -51,6 +52,8 @@ import { ParametersOfWorkflow, RunValuesDialog } from "./WorkflowParameters";
 const NOTHING: Selection = { nodes: [], edges: [] };
 const NO_STATES: Record<string, SnapshotState> = {};
 const NO_PARAMETERS: Parameter[] = [];
+/** The problems of what is written in a node, and not of its connections. */
+const OF_SETTINGS = new Set(["workflow_invalid_config", "workflow_incompatible_type"]);
 /** The room a node takes: one added where another is goes beside it. */
 const NODE = { width: 220, height: 80, below: 140 };
 /** How far a copy is put from what it copies. */
@@ -72,7 +75,8 @@ export function PipelineBuilder() {
 
 /** Put a new node where it was asked for. */
 type Place = (
-  config: Record<string, unknown>, label?: string, made?: { snapshot?: NodeSnapshot; component?: NodeComponent },
+  config: Record<string, unknown>, label?: string,
+  made?: { snapshot?: NodeSnapshot; component?: NodeComponent; bindings?: Bindings },
 ) => void;
 
 type DialogKind = "new" | "import" | "export" | "delete" | "engine" | "resources" | "parameters" | "publish" | null;
@@ -182,10 +186,10 @@ function Builder({ project }: { project: ProjectState }) {
       return chosen(id);
     }
     const at = position ?? spot();
-    const place: Place = (config, label, { snapshot, component } = {}) => {
+    const place: Place = (config, label, { snapshot, component, bindings } = {}) => {
       const id = newId("n");
       const kind = item.kind === "snapshot" ? "source" : item.kind;
-      edit((doc) => applyGraphEdit(doc, { type: "addNode", id, kind, config, label, snapshot, component, position: at }));
+      edit((doc) => applyGraphEdit(doc, { type: "addNode", id, kind, config, label, snapshot, component, bindings, position: at }));
       chosen(id);
     };
     if (item.kind === "source") return place({ source: item.name });
@@ -208,6 +212,8 @@ function Builder({ project }: { project: ProjectState }) {
       const measure = catalog.data && measuresOf(catalog.data).find((other) => other.name === item.name);
       return measure && place({ measure: measure.name, type: measure.types[0] });
     }
+    const first = firstSettings(item.kind, item.name, t("rules.hasRows"));
+    if (first) return place(first.config, undefined, { bindings: first.bindings });
     place({ operation: item.name, kwargs: {} });
   };
 
@@ -385,6 +391,43 @@ function Builder({ project }: { project: ProjectState }) {
     return next;
   };
 
+  /**
+   * Keep another configuration of a node that decides, checks or joins branches. What is written has to be right; what
+   * is still to be written can wait, and the graph says it: a case without its values, or a name without where it
+   * comes from.
+   */
+  const reconfigure = (
+    nodeId: string, change: Reconfigure,
+    /** What has to be done before, such as making a parameter. */
+    first: (doc: WorkflowDocument) => WorkflowDocument = (doc) => doc,
+  ): Promise<string | null> => {
+    const next = configuring.current.then(async () => {
+      const now = read();
+      const base = now && first(now);
+      const node = base?.definition.nodes.find((item) => item.id === nodeId);
+      if (!base || !node) return null;
+      const put = (made: WorkflowNode) => applyGraphEdit(base, {
+        type: "config", node: nodeId, config: made.config, bindings: made.bindings ?? {},
+      });
+      const { config, bindings: given = node.bindings ?? {} } = change(node);
+      const wanted = { ...node, config, bindings: given };
+      const names = (await checkWorkflow(put(wanted))).bindings?.[nodeId];
+      const { bindings, lacking } = valuesFor(wanted, names, base.definition.parameters ?? []);
+      const whole = written({ ...wanted, bindings: withPlaces(bindings, lacking) });
+      if (whole) {
+        const before = new Set(graph?.issues.map((issue) => issue.code + issue.message));
+        const candidate = put(whole);
+        const refused = (await checkWorkflow(candidate)).issues.find((issue) => issue.node_id === nodeId
+          && OF_SETTINGS.has(issue.code) && !before.has(issue.code + issue.message));
+        if (refused) return issueText(t, refused, candidate, describe);
+      }
+      edit((doc) => applyGraphEdit(first(doc), { type: "config", node: nodeId, config, bindings }));
+      return null;
+    }).catch((error: unknown) => errorText(t, error));
+    configuring.current = next;
+    return next;
+  };
+
   // the node whose parameters are shown: the only thing selected
   const selected = selection.nodes.length === 1 && !selection.edges.length
     ? document?.definition.nodes.find((node) => node.id === selection.nodes[0])
@@ -451,10 +494,13 @@ function Builder({ project }: { project: ProjectState }) {
     const message = issueText(t, { ...problem, edge_id: null }, document, describe);
     return t("pipeline.columnsUnknown", { message });
   };
-  const values: NodeValues | null = selected && document && graph ? {
+  const values: NodeValues | null = selected && document && graph && catalog.data ? {
     node: selected, document, takes: takesOf(graph, selected.id), worth: graph.parameters ?? [], describe, attempt,
     columns: known && reaching.data && reaching.data.inputs.every((input) => input.columns)
       ? reaching.data.inputs.flatMap((input) => input.columns!.map((column) => column.name)) : null,
+    measures: LOOKING.has(selected.kind) ? measuresOf(catalog.data, selected.kind) : null,
+    reaching: known && reaching.data ? reaching.data.inputs : [],
+    settings: (change, first) => reconfigure(selected.id, change, first), onRefused: setNotice,
     onEdit: (change) => edit((doc) => applyGraphEdit(doc, change)),
   } : null;
   const form: NodeForm | null = selected && operation && values ? {

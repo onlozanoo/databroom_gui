@@ -1,0 +1,46 @@
+/* The columns of a result that brings branches together */
+.fill {
+  margin-top: var(--space-3);
+}
+
+.columns {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.columns li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.differences {
+  margin: var(--space-2) 0;
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.differences p {
+  margin: 0;
+}
+
+.differences svg {
+  vertical-align: -2px;
+}
+
+.differences ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+}

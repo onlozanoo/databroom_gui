@@ -1,19 +1,22 @@
 /** What the canvas draws for each thing of a workflow: a step, a group and a note. */
-import { Handle, NodeResizer, Position, type NodeProps, type ResizeParams } from "@xyflow/react";
-import { Camera, ChevronDown, ChevronRight, MessageSquare, Pin, Radio, TriangleAlert, Variable } from "lucide-react";
-import { createContext, useCallback, useContext, type CSSProperties, type ReactNode } from "react";
+import { Handle, NodeResizer, Position, useUpdateNodeInternals, type NodeProps, type ResizeParams } from "@xyflow/react";
+import { Camera, Check, ChevronDown, ChevronRight, MessageSquare, Pin, Radio, TriangleAlert, Variable } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ComponentState, SnapshotState, WorkflowNode } from "../../api/workflows";
 import { Markdown } from "../../ui/Markdown";
 import { Breakable } from "./Breakable";
 import styles from "./Canvas.module.css";
+import { caseOf, casesOf, DATUM, SWITCH, switchMode } from "./decisions";
 import type { NodeInfo } from "./execution";
 import {
-  bindingsOf, GROUP_IN, GROUP_OUT, isFrozen, SIZE, VALUES_IN, type Box, type GroupFlowNode, type NoteFlowNode, type StepFlowNode,
+  bindingsOf, GROUP_IN, GROUP_OUT, isFrozen, SIZE, stepWidth, VALUES_IN, type Box, type GroupFlowNode, type NoteFlowNode,
+  type StepFlowNode,
 } from "./graphAdapter";
+import { MODE_ICONS } from "./modes";
 import { NodeStatus } from "./NodeStatus";
-import { portText, type NodeText } from "./nodeText";
+import { outputText, portText, type NodeText } from "./nodeText";
 
 export type StepNode = StepFlowNode & { data: StepFlowNode["data"] & { text: NodeText; mark?: ComponentMark | null; values?: BoundText[] } };
 /** A value of a node that comes from somewhere else, in words. */
@@ -93,15 +96,76 @@ function useResize(id: string) {
   );
 }
 
-export function StepView({ data }: NodeProps<StepNode>) {
+/** The mode of a ``switch``, with its icon, and the conditions it asks in order. */
+function Mode({ node }: { node: WorkflowNode }) {
+  const { t } = useTranslation();
+  const mode = switchMode(node);
+  const Icon = MODE_ICONS[mode];
+  return (
+    <>
+      <div className={styles.mode}>
+        <Icon size={14} aria-hidden="true" />
+        {t(`flow.mode_${mode}`)}
+      </div>
+      {mode === "conditions" && (
+        <ol className={styles.conditions}>
+          {casesOf(node).map((item) => {
+            const condition = item.condition?.trim();
+            return <li key={item.id} title={condition}><span>{condition || t("flow.noCondition")}</span></li>;
+          })}
+        </ol>
+      )}
+    </>
+  );
+}
+
+/** The name of each output of a node that has several, over its handle, and which one was chosen. */
+function Outputs({ data, chosen }: { data: StepNode["data"]; chosen: string | undefined }) {
+  const { t } = useTranslation();
+  const { node, ports: { outputs } } = data;
+  return (
+    <div className={styles.outputs} style={{ gridTemplateColumns: `repeat(${outputs.length}, minmax(0, 1fr))` }} aria-hidden="true">
+      {outputs.map(({ name }) => {
+        const text = outputText(t, node, name);
+        // a condition is in the list of the node: here goes its number, and its name if it has one
+        const item = node.kind === SWITCH && switchMode(node) === "conditions" ? caseOf(node, name) : undefined;
+        const number = item ? casesOf(node).indexOf(item) + 1 : null;
+        const shown = number === null ? text : item!.label?.trim() ? `${number}. ${item!.label.trim()}` : String(number);
+        return (
+          <span key={name} className={styles.output} data-chosen={name === chosen || undefined} title={text}>
+            {name === chosen && <Check size={12} />}
+            <span>{shown}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+export function StepView({ id, data }: NodeProps<StepNode>) {
   const { t } = useTranslation();
   const { ports, text, issues, comment, mark, values = [] } = data;
   const quick = useContext(Quick);
   const state = useContext(States)[data.node.id];
   const problem = issues.length > 0 || Boolean(text.warning);
+  const several = ports.outputs.length > 1;
   const place = (index: number, count: number): CSSProperties => ({ left: `${((index + 1) / (count + 1)) * 100}%` });
+  // the library measures the handles when the size changes: other outputs, or in another order, may leave it as it was
+  const update = useUpdateNodeInternals();
+  const drawn = [...ports.inputs.map((port) => `in ${port.name}`), ...ports.outputs.map((port) => `out ${port.name}`)].join("\n");
+  const measured = useRef(drawn);
+  useEffect(() => {
+    if (measured.current === drawn) return;
+    measured.current = drawn;
+    update(id);
+  }, [drawn, id, update]);
   return (
-    <div className={problem ? `${styles.node} ${styles.problem}` : styles.node} data-kind={data.node.kind}>
+    <div
+      className={problem ? `${styles.node} ${styles.problem}` : styles.node}
+      data-kind={data.node.kind}
+      data-mode={data.node.kind === SWITCH ? switchMode(data.node) : undefined}
+      style={{ width: stepWidth(data.node) }}
+    >
       {ports.inputs.map((port, index) => (
         <Handle
           key={port.name}
@@ -127,7 +191,13 @@ export function StepView({ data }: NodeProps<StepNode>) {
         {problem && <TriangleAlert size={14} aria-hidden="true" className={styles.warn} />}
         {comment && <span className={styles.comment} title={comment}><MessageSquare size={14} aria-hidden="true" /></span>}
       </div>
-      <div className={styles.subtitle}>{text.subtitle}</div>
+      {data.node.kind === SWITCH ? <Mode node={data.node} /> : <div className={styles.subtitle}>{text.subtitle}</div>}
+      {data.node.kind === SWITCH && switchMode(data.node) === "value" && !data.node.bindings?.[DATUM] && (
+        <div className={styles.frozen} data-mark="missing">
+          <Variable size={12} aria-hidden="true" />
+          {t("flow.datumMissing")}
+        </div>
+      )}
       {values.map(({ target, text: from, warns }) => (
         <div key={target} className={styles.frozen} data-mark={warns ? "outdated" : "kept"}>
           <Variable size={12} aria-hidden="true" />
@@ -138,16 +208,19 @@ export function StepView({ data }: NodeProps<StepNode>) {
       {isFrozen(data.node) && <Frozen id={data.node.id} />}
       {state && <NodeStatus info={state} />}
       {quick?.node === data.node.id && <div className={`${styles.quick} nodrag nopan nowheel`}>{quick.content}</div>}
+      {several && <Outputs data={data} chosen={state?.run?.stale ? undefined : state?.run?.decision?.port} />}
       {ports.outputs.map((port, index) => (
         <Handle
           key={port.name}
           id={port.name}
           type="source"
           position={Position.Bottom}
-          style={place(index, ports.outputs.length)}
+          // under its name, which has a column of its own
+          style={{ left: `${((index + 0.5) / ports.outputs.length) * 100}%` }}
           className={styles.handle}
           role="img"
-          aria-label={t("pipeline.outputHandle", { node: text.title })}
+          aria-label={several ? t("pipeline.outputHandleOf", { port: outputText(t, data.node, port.name), node: text.title })
+            : t("pipeline.outputHandle", { node: text.title })}
         />
       ))}
     </div>

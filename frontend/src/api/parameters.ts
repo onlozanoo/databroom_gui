@@ -51,7 +51,9 @@ export type Binding =
   /** A node that takes one value out of a table. */
   | { node: string }
   /** Of parameters. */
-  | { expression: string };
+  | { expression: string }
+  /** Of the table that reaches the node; only for those that decide or check. */
+  | { measure: string; column?: string; type: ParameterType };
 
 const computerKey = ["computer-parameters"] as const;
 

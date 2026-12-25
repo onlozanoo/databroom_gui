@@ -1,0 +1,119 @@
+.rules {
+  margin-bottom: var(--space-4);
+}
+
+.list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: var(--space-1) 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
+
+.about {
+  display: grid;
+}
+
+.said {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.advanced {
+  margin-top: var(--space-2);
+}
+
+.advanced summary {
+  cursor: pointer;
+  font: var(--text-label);
+}
+
+.advanced[open] summary {
+  margin-bottom: var(--space-2);
+}
+
+.json,
+.lines {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  padding: var(--space-2);
+  resize: vertical;
+}
+
+.json {
+  font: var(--text-mono);
+  white-space: pre;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.refused {
+  margin: var(--space-1) 0;
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+.form > p {
+  margin-bottom: var(--space-3);
+}
+
+.form [role="alert"] {
+  margin-bottom: var(--space-3);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.edge {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+
+.percentage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.percentage input {
+  width: 96px;
+}
+
+.outcome {
+  min-width: 0;
+  margin: var(--space-3) 0;
+  padding: var(--space-3) 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.outcome legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-2);
+}
+
+.outcome legend + * {
+  clear: both;
+}

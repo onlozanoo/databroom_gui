@@ -10,7 +10,8 @@ import { workflowKey } from "./workflows";
 export type RunMode = "full" | "preview";
 export type RunScope = "all" | "until" | "selection" | "branch";
 export type RunStatus = "success" | "partial" | "failed" | "cancelled";
-export type NodeStatus = "success" | "failed" | "blocked" | "not_run" | "cancelled";
+/** ``skipped``: a decision chose another branch, which is not a failure. */
+export type NodeStatus = "success" | "failed" | "blocked" | "not_run" | "cancelled" | "skipped";
 
 /** An input that came in the other engine, or the table given to a source (``node`` null). */
 export interface Conversion {
@@ -19,6 +20,29 @@ export interface Conversion {
   from: Engine;
   to: Engine;
   rows: number;
+}
+
+export type Severity = "info" | "warning" | "critical";
+
+/** What a rule of an ``assert`` gave: one for each column when it looks at several. */
+export interface CheckResult {
+  /** The position of the rule. */
+  check: number;
+  name: string;
+  type: string;
+  columns: string;
+  /** The percentage of rows that can fail before each severity. */
+  limits: Partial<Record<Severity, number>>;
+  passed: boolean;
+  /** Of the most serious limit it goes over. */
+  severity: Severity | null;
+  /** Null: it is about the whole table, or could not be checked. */
+  n_rows: number | null;
+  n_failed: number | null;
+  pct_failed: number | null;
+  reason: string | null;
+  /** Those of the names of a condition about the whole table. */
+  values: Record<string, Scalar>;
 }
 
 export interface NodeRun {
@@ -52,6 +76,15 @@ export interface NodeRun {
   /** The one it took out of its table. */
   value?: Scalar;
   details?: Record<string, unknown> | null;
+  /** The output that was chosen, and the ones whose condition was also met (missing in older records, as the next ones). */
+  decision?: { port: string; also: string[] } | null;
+  /** The decision that left it out, and the output that was chosen instead. */
+  omitted_by?: { node: string; port: string } | null;
+  /** The branches that reached it, and the ones that did not run. */
+  branches?: { used: string[]; missing: string[] } | null;
+  checks?: CheckResult[] | null;
+  /** It went well, but something has to be known. */
+  warnings?: { code: string; message: string }[];
   /** What made it changed since. */
   stale: boolean;
   /** Where its rows are now; null: they have to be computed again. */
@@ -75,6 +108,8 @@ export interface WorkflowRun {
   stale: boolean;
   /** The results that can be written to files: node id -> name. */
   outputs: Record<string, string>;
+  /** Those whose branch did not run. */
+  skipped_outputs?: Record<string, string>;
   /** What each parameter was worth, and where that came from. */
   parameters?: UsedParameter[];
   nodes: NodeRun[];
@@ -152,6 +187,22 @@ export function useRunRows(project: string, id: string, run: string | undefined,
   });
 }
 
+/** The rows that do not meet the rule ``check`` of an ``assert``, for one of its ``columns`` when it looks at several. */
+export function useFailingRows(
+  project: string, id: string, run: string, node: string, { check, columns }: Pick<CheckResult, "check" | "columns">,
+  offset: number, limit: number,
+) {
+  const asked = new URLSearchParams({ node, check: String(check), columns, offset: String(offset), limit: String(limit) });
+  return useQuery({
+    queryKey: ["workflow-results", project, id, run, node, "failing", check, columns, offset],
+    queryFn: () => getJson<RunRows>(url(id, `runs/${run}/failing-rows?${asked}`)),
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 60_000,
+    placeholderData: (previous: RunRows | undefined) => previous,
+  });
+}
+
 export function useRunProfile(project: string, id: string, run: string | undefined, node: string) {
   return useQuery({
     queryKey: ["workflow-results", project, id, run, node, "profile"],
@@ -184,8 +235,9 @@ export interface RunRecord {
   sources: Record<string, { files: { path: string; bytes: number | null; modified: string | null }[]; steps: number }>;
   /** The files written with its results, and the datasets made from them (``dataset``). */
   artifacts: { node_id: string; name: string; path: string; written_at: string; dataset?: { id: string; linked: boolean } }[];
-  /** Missing in older records. */
+  /** Missing in older records, as the next one. */
   parameters?: UsedParameter[];
+  skipped_outputs?: Record<string, string>;
   nodes: Omit<NodeRun, "columns" | "stale" | "kept">[];
 }
 

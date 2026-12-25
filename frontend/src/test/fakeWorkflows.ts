@@ -2,7 +2,7 @@
  * The workflow routes of the fake server. The graph check is a small stand-in for Core's: ports of the catalog below,
  * missing inputs, a taken input and cycles.
  */
-import type { RunMode, RunRecord, RunRequest, WorkflowRun } from "../api/workflowRuns";
+import type { CheckResult, RunMode, RunRecord, RunRequest, WorkflowRun } from "../api/workflowRuns";
 import type {
   ComponentChange, ComponentState, FollowMode, GraphIssue, NodeEngine, NodeSnapshot, SnapshotState, SubpipelineSource,
   Workflow, WorkflowCatalog, WorkflowDocument, WorkflowGraph,
@@ -11,6 +11,7 @@ import type { DatasetLink } from "../api/published";
 import type { DataSource, DatasetEntry, Engine, EngineChoice, OwnOperation, ProjectState } from "../api/types";
 import type { NewDataset } from "../api/published";
 import type { Parameter } from "../api/parameters";
+import { checkedRun, DECISION_NODES, omissions, portsIn } from "./fakeDecisions";
 import { lackingIn, MEASURES, takesOf, usedIn, valueIssues, valuesIn, worthOf } from "./fakeParameters";
 import { NODE_PARAMS } from "./workflowOperations";
 
@@ -40,6 +41,7 @@ export const WORKFLOW_CATALOG: WorkflowCatalog = {
       kind: "value", inputs: [port("input")], outputs: [{ ...port("value"), type: "float" }],
       measures: MEASURES.map((item) => ({ ...item, types: [...item.types] })),
     },
+    ...DECISION_NODES,
     { kind: "output", inputs: [port("input")], outputs: [] },
   ],
 };
@@ -59,7 +61,7 @@ function check(document: WorkflowDocument, untrusted: Server["untrusted"]): Work
   const inputs = (id: string) => {
     const node = nodes.find((item) => item.id === id)!;
     const kind = WORKFLOW_CATALOG.nodes.find((item) => item.kind === node.kind)!;
-    const own = kind.operations?.find((item) => item.name === node.config.operation)?.inputs ?? kind.inputs ?? [];
+    const own = [...(kind.operations?.find((item) => item.name === node.config.operation)?.inputs ?? kind.inputs ?? []), ...portsIn(node)];
     return node.on_error?.fallback === "connection" ? [...own, port("fallback")] : own;
   };
   for (const [index, edge] of edges.entries()) {
@@ -127,6 +129,13 @@ export interface FakeWorkflows {
   history: Record<string, RunRecord[]>;
   /** The nodes that fail, with their message. */
   failing: Record<string, string>;
+  /** The output each decision chooses, over its first one; and what the rules of each ``assert`` give. */
+  chosen: Record<string, string>;
+  checks: Record<string, CheckResult[]>;
+  /** What can be a mistake without being one, of any workflow. */
+  notices: GraphIssue[];
+  /** The type of a column, over ``object``. */
+  dtypes: Record<string, string>;
   /** The nodes whose rows are not kept, unless the run was asked for them. */
   lost: string[];
   /** Those whose rows left after the run. */
@@ -167,7 +176,7 @@ export const fakeSnapshot = (taken: number): NodeSnapshot => ({
 
 export const noWorkflows = (): FakeWorkflows => ({
   documents: {}, refuse: null, exported: [], files: {}, columns: {}, engines: {}, subpipelines: {},
-  runs: {}, history: {}, failing: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [], snapshots: {}, links: {},
+  runs: {}, history: {}, failing: {}, chosen: {}, checks: {}, notices: [], dtypes: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [], snapshots: {}, links: {},
   refuseDatasets: null, issues: [], refuseSnapshot: null, components: {},
 });
 
@@ -214,7 +223,7 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
   });
   const checked = (document: WorkflowDocument): WorkflowGraph =>
     ({
-      ...check(document, server.untrusted), components: componentsOf(document),
+      ...check(document, server.untrusted), components: componentsOf(document), notices: state.notices,
       parameters: worthOf(document, ...server.parameters()),
     });
   const change = (document: WorkflowDocument, id: string, mode: FollowMode, digest: string | null) => {
@@ -325,7 +334,7 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     inputs: document.definition.edges.filter((edge) => edge.to.node === id).map((edge) => ({
       port: edge.to.port,
       node: edge.from.node,
-      columns: columnsOf(document, edge.from.node)?.map((name) => ({ name, dtype: "object" })) ?? null,
+      columns: columnsOf(document, edge.from.node)?.map((name) => ({ name, dtype: state.dtypes[name] ?? "object" })) ?? null,
       engine: worksIn(document, edge.from.node),
     })),
     engine: worksIn(document, id),
@@ -352,7 +361,12 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     const asked = body.scope === "all" ? nodes.map((node) => node.id)
       : body.scope === "branch" ? [...around(document, body.targets, "after")] : body.targets;
     const planned = around(document, asked, "before");
-    const wrong = Object.keys(state.failing).filter((node) => planned.has(node));
+    const preview = body.mode === "preview";
+    const { omitted, told } = omissions(document, state.chosen);
+    /** A preview shows the step it is asked for, whatever the decisions choose. */
+    const skipped = (node: string) => Boolean(omitted[node]) && !(preview && around(document, body.targets, "before").has(node));
+    const stopped = Object.keys(state.checks).filter((node) => checkedRun(state.checks[node], preview).status === "failed");
+    const wrong = [...Object.keys(state.failing), ...stopped].filter((node) => planned.has(node) && !skipped(node));
     const ruleOf = (node: string) => nodes.find((item) => item.id === node)?.on_error?.fallback;
     const failing = wrong.filter((node) => !ruleOf(node));
     /** What is used in the place of a node that fails. */
@@ -363,34 +377,38 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     };
     const lost = around(document, failing, "after");
     const worth = worthOf(document, ...server.parameters(), body.parameters);
-    const preview = body.mode === "preview";
-    const outputs = nodes.filter((node) => node.kind === "output" && planned.has(node.id) && !lost.has(node.id));
+    const asOutput = nodes.filter((node) => node.kind === "output" && planned.has(node.id) && !lost.has(node.id));
+    const outputs = asOutput.filter((node) => !skipped(node.id));
+    const named = (list: typeof nodes) => Object.fromEntries(list.map((node) => [node.id, String(node.config.name)]));
     const partial = document.execution?.error_policy === "fail_branch" && outputs.length > 0;
     const run: WorkflowRun = {
       run_id: `run_${++ran}`, mode: body.mode, scope: body.scope, targets: body.targets, 
       status: !failing.length ? "success" : partial ? "partial" : "failed",
       seconds: 0.5, started_at: `2026-12-23T10:00:${String(ran).padStart(2, "0")}+00:00`, revision: body.revision,
       sample_rows: body.sample_rows, engine: body.engine, stale: false,
-      outputs: failing.length && !partial ? {} : Object.fromEntries(outputs.map((node) => [node.id, String(node.config.name)])),
+      outputs: failing.length && !partial ? {} : named(outputs),
+      skipped_outputs: named(asOutput.filter((node) => skipped(node.id))),
       parameters: usedIn(worth),
       nodes: nodes.filter((node) => planned.has(node.id)).map((node) => {
         const failed = failing.includes(node.id);
-        const good = !lost.has(node.id);
+        const out = skipped(node.id);
+        const good = !lost.has(node.id) && !out;
         return {
-          node_id: node.id, status: good ? "success" : failed ? "failed" : "blocked", rows: good ? (preview ? 2 : 250) : null,
+          node_id: node.id, status: out ? "skipped" : good ? "success" : failed ? "failed" : "blocked", rows: good ? (preview ? 2 : 250) : null,
           columns: null, sample: good && preview, approximate: good && preview && node.kind === "combine", cached: false, cached_in: null,
           values: valuesIn(node, worth), ...(node.kind === "value" && good ? { value: 42 } : {}),
           kept: !good ? null : node.kind === "output" || body.targets.includes(node.id) ? "result"
             : state.lost.includes(node.id) ? null : "memory",
           engine: good ? "pandas" : null, conversions: [], seconds: 0.1, code: failed ? "workflow_execution_failed" : null,
-          message: failed ? state.failing[node.id] : null, stale: false,
-          failures: wrong.includes(node.id) ? [{ message: state.failing[node.id], type: "ValueError", seconds: 0.1 }] : [],
+          message: failed ? state.failing[node.id] : null, stale: false, omitted_by: omitted[node.id] ?? null,
+          failures: node.id in state.failing && wrong.includes(node.id) ? [{ message: state.failing[node.id], type: "ValueError", seconds: 0.1 }] : [],
           fallback: instead(node.id),
           snapshot: node.snapshot ? { path: node.snapshot.path, sha256: node.snapshot.sha256, taken_at: node.snapshot.taken_at! } : null,
           component: !node.component ? null : {
             id: node.component.id, name: node.component.name ?? null, mode: node.component.mode,
             digest: node.component.mode === "live" ? latest(node.component.id)?.digest ?? "" : node.component.digest!,
           },
+          ...(good ? told(node) : {}), ...(out ? {} : checkedRun(state.checks[node.id], preview)),
         };
       }),
     };
@@ -476,6 +494,14 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       return server.json({ ...server.project(), published: made });
     }
     const node = run.nodes.find((item) => item.node_id === query.get("node"))!;
+    if (what === "failing-rows") {
+      const check = node.checks!.find((item) => item.check === Number(query.get("check")) && item.columns === query.get("columns"))!;
+      const from = Number(query.get("offset"));
+      return server.json({
+        columns: [{ name: "amount", dtype: "int64" }], total: check.n_failed, offset: from, sample: node.sample,
+        rows: Array.from({ length: Math.min(Number(query.get("limit")), check.n_failed! - from) }, (_, index) => [`fails ${from + index}`]),
+      });
+    }
     if (state.gone.includes(node.node_id)) return server.fail("workflow_not_kept", 409);
     const total = node.rows ?? 0;
     if (what === "profile") {

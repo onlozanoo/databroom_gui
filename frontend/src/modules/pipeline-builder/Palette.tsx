@@ -166,7 +166,7 @@ export function Palette({ families, onAdd }: PaletteProps) {
           >
             <Icon size={14} aria-hidden="true" />
             <span className={styles.name}>{title}</span>
-            <ChevronDown size={12} aria-hidden="true" />
+            <ChevronDown className={styles.arrow} size={12} aria-hidden="true" />
           </button>
           {tip === key && !shown && (
             <div ref={tipBox} className={styles.tip}>

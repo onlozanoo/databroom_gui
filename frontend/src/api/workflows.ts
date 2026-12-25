@@ -166,6 +166,8 @@ export interface WorkflowGraph {
   bindings?: Record<string, NodeBindings>;
   /** What each parameter of the workflow is worth now. */
   parameters?: ParameterValue[];
+  /** What does not stop it, but may not be what was meant. */
+  notices?: GraphIssue[];
 }
 
 export interface Workflow {
@@ -194,6 +196,19 @@ export interface WorkflowHistory {
   redo_changes_results: boolean;
 }
 
+/** One of the values a node can take out of a table. ``column``: it is of a column. */
+export interface Measure {
+  name: string;
+  types: ParameterType[];
+  column: boolean;
+}
+
+/** A type of rule and what it is written with. */
+export interface RuleType {
+  type: string;
+  keys: string[];
+}
+
 export interface WorkflowCatalog {
   port_types: { name: string; accepts: string[] }[];
   /** Node kinds: those that run an operation list their ``operations``; the others give their ports. */
@@ -203,8 +218,12 @@ export interface WorkflowCatalog {
     operations?: ({ name: string; params: string[] } & NodePorts)[];
     inputs?: PortSpec[];
     outputs?: PortSpec[];
-    /** The ones of a node that takes one value out of a table. ``column``: it is of a column. */
-    measures?: { name: string; types: ParameterType[]; column: boolean }[];
+    /** Those of a node that takes values out of a table: one, or the ones it decides or checks with. */
+    measures?: Measure[];
+    /** The ways a ``switch`` decides in. */
+    modes?: string[];
+    /** The rules of an ``assert``. */
+    checks?: RuleType[];
   }[];
 }
 

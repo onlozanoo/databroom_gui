@@ -109,7 +109,11 @@ test("loans and clients: two sources cleaned, joined, checked and saved, and the
   await pick(names.join);
   await add(page, t, "Validate", names.check);
   await feed(input, names.join);
-  await listed("checks", { type: "not_null", column: "segment" });
+  await panel.getByRole("button", { name: t("rules.add") }).click();
+  const rule = page.getByRole("dialog", { name: t("rules.addTitle") });
+  await rule.getByRole("checkbox", { name: "segment" }).check(); // no missing values, the first type
+  await rule.getByRole("button", { name: t("common.save") }).click();
+  await expect(rule).toBeHidden();
   await add(page, t, "Output", t("pipeline.outputNode"));
   await feed(input, names.check);
   await panel.getByRole("textbox", { name: t("pipeline.outputName") }).fill("checked");

@@ -158,6 +158,21 @@ The full format, its JSON Schema and what 1.x keeps compatible: [project-format.
   of one that is not kept answer 409 `workflow_not_kept`: run it again. An exported workflow carries, in each of those sources,
   `config.definition` (file, history and the files the history reads, with their paths on this computer), so
   `databroom workflow run` gives the same data without the project.
+- **Decisions:** what `if`, `switch`, `select` and `assert` do, and what a skipped branch is, is in Core's
+  `docs/workflows.md`, *Choosing a branch* and *Assert*. The interface calls each one by its name and says how it chooses.
+  - A node of a run has `decision` `{port, also}` (the output that was chosen, and the cases that were met too),
+    `branches` `{used, missing}` (`select`, and a `concat` that allows skipped branches), `checks` (what each rule gave)
+    and `warnings` (`decided_on_sample`, `check_warning`, and `checks_failed` in a preview that a full run would stop).
+    One that did not run is `skipped`, with the decision that left it out in `omitted_by` `{node, port}`; in a preview it
+    has its rows and also `omitted_by`. The run lists in `skipped_outputs` the results nobody computed: `publish` and
+    `datasets` never write them, and answer 409 `branch_not_chosen` (`details` `{node_id, decision}`) when they are asked
+    for by name. A file or a dataset that was there stays as it is.
+  - `GET /api/workflows/{id}/runs/{run_id}/failing-rows?node=&check=&columns=&offset=&limit=` gives the rows that do not
+    meet a rule, as `rows` does. The rows of a node that failed for its rules are kept for this, and go nowhere else.
+  - `graph.notices` says what may be a mistake without being one: `workflow_choices_without_case` (`details.values`: the
+    choices of a parameter that no case has).
+  - The rules of an `assert` and those of a `validate` are edited with the same form, or as JSON in its *Advanced*
+    section. Nothing is kept until it is right.
 - **When a node fails:** what Core does is in its `docs/workflows.md`, *When a node fails* (`execution.error_policy` and
   `on_error` of a node). A node of a run lists its `failures` and the `fallback` used, and its progress is `retrying` while it
   waits. A dataset whose file is not there refuses the run (409 `source_missing`), unless the workflow says what to do

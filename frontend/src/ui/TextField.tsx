@@ -6,8 +6,10 @@ import forms from "./forms.module.css";
  * A text kept when the field is left (or with Enter, for one line): typing is one change to undo, not
  * one a letter.
  */
-export function TextField({ label, value, onCommit, multiline = false, number, placeholder, tidy = (text) => text }: {
+export function TextField({ label, hideLabel, value, onCommit, multiline = false, number, placeholder, tidy = (text) => text }: {
   label: string;
+  /** The label is only for who does not see where the field is. */
+  hideLabel?: boolean;
   value: string;
   onCommit: (value: string) => void;
   multiline?: boolean;
@@ -46,8 +48,8 @@ export function TextField({ label, value, onCommit, multiline = false, number, p
     },
   };
   return (
-    <label className={forms.field}>
-      <span className={forms.label}>{label}</span>
+    <label className={hideLabel ? undefined : forms.field}>
+      <span className={hideLabel ? "visually-hidden" : forms.label}>{label}</span>
       {multiline ? <textarea rows={6} {...props} /> : <input {...props} {...(number && { type: "number", ...number })} />}
     </label>
   );

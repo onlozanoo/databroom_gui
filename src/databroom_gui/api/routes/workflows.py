@@ -139,8 +139,8 @@ def empty_cache(request: Request) -> Dict[str, Any]:
 @router.post("/workflows/check")
 def check(body: CheckBody, request: Request) -> Dict[str, Any]:
     """The problems and ports of a document that is being edited, without saving it: ``issues``, ``ports``, the code
-    to confirm (``untrusted``), what each node can take from somewhere else (``bindings``), what the ``parameters`` are
-    worth and how the ``components`` of its nodes stand."""
+    to confirm (``untrusted``), what each node can take from somewhere else (``bindings``), what may not be what was
+    meant (``notices``), what the ``parameters`` are worth and how the ``components`` of its nodes stand."""
     return _session(request).check_document(body.document)
 
 
@@ -274,7 +274,8 @@ def node_snapshot(workflow_id: str, node_id: str, body: NodeSnapshotBody, reques
 @router.get("/workflows/{workflow_id}/nodes/{node_id}/inputs")
 def node_inputs(workflow_id: str, node_id: str, request: Request, engine: Optional[Engine] = None) -> Dict[str, Any]:
     """The columns and engine that reach a node (on the first rows), for its forms: ``inputs``, the ``engine`` the
-    node works in and ``problem``. ``engine``: the general one, as in a run."""
+    node works in and ``problem``. A branch that no decision chooses has its columns too. ``engine``: the general one,
+    as in a run."""
     return _session(request).workflow_node_inputs(workflow_id, node_id, engine)
 
 
@@ -289,6 +290,15 @@ def run_rows(workflow_id: str, run_id: str, request: Request, node: str = Query(
              offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=MAX_WINDOW_ROWS)) -> Dict[str, Any]:
     """A window of the rows of one node of a run."""
     return _session(request).workflow_run_rows(workflow_id, run_id, node, offset, limit)
+
+
+@router.get("/workflows/{workflow_id}/runs/{run_id}/failing-rows")
+def failing_rows(workflow_id: str, run_id: str, request: Request, node: str = Query(...), check: int = Query(..., ge=0),
+                 columns: Optional[str] = None, offset: int = Query(0, ge=0),
+                 limit: int = Query(200, ge=1, le=MAX_WINDOW_ROWS)) -> Dict[str, Any]:
+    """A window of the rows that do not meet a rule of an ``assert``: the one at the position ``check``, for one of its
+    ``columns`` when it looks at several. 409 ``workflow_not_kept``: the table it looked at is not there any more."""
+    return _session(request).workflow_failing_rows(workflow_id, run_id, node, check, columns, offset, limit)
 
 
 @router.get("/workflows/{workflow_id}/runs/{run_id}/profile")

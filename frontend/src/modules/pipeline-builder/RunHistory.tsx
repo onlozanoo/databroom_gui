@@ -10,7 +10,9 @@ import { usedText } from "../../parameters/values";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import { formatSize } from "../../ui/format";
+import { isWarned } from "./execution";
 import type { NodeText } from "./nodeText";
+import { decisionText, nameOf, notMet, type Named } from "./outcome";
 import styles from "./Results.module.css";
 
 const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
@@ -27,14 +29,24 @@ export function RunHistory({ project, workflow, document, describe }: {
   if (!query.data.length) return <p className={styles.empty}>{t("pipeline.noHistory")}</p>;
 
   const seconds = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
-  const named = (id: string) => {
-    const node = document.definition.nodes.find((item) => item.id === id);
-    return node ? describe(node).title : id;
-  };
+  const names: Named = { document, describe };
+  const named = (id: string) => nameOf(names, id);
   const what = (run: RunRecord) => t(`pipeline.ran_${run.scope}`, { names: run.targets.map(named).join(", ") });
   const details = (run: RunRecord) => [
     ...run.nodes.filter((node) => node.status === "failed")
-      .map((node) => t("pipeline.nodeFailed", { name: named(node.node_id), message: node.message ?? "" })),
+      .map((node) => t("pipeline.nodeFailed", {
+        name: named(node.node_id),
+        message: node.code === "workflow_checks_failed" && node.checks
+          ? t("rules.stopped", { names: notMet(t, node, names, "critical") }) : node.message ?? "",
+      })),
+    ...run.nodes.flatMap((node) => {
+      const chose = decisionText(t, node, names);
+      return chose ? [`${named(node.node_id)}: ${chose}`] : [];
+    }),
+    ...run.nodes.filter((node) => node.status === "success" && isWarned(node))
+      .map((node) => `${named(node.node_id)}: ${t("rules.warned", { names: notMet(t, node, names, "warning") })}`),
+    ...(Object.keys(run.skipped_outputs ?? {}).length
+      ? [t("flow.outputsSkipped", { names: Object.values(run.skipped_outputs!).join(", ") })] : []),
     ...run.nodes.flatMap((node) => (node.fallback
       ? [t("pipeline.nodeUsedInstead", { name: named(node.node_id), other: named(node.fallback.node) })] : [])),
     ...run.nodes.filter((node) => node.status === "success" && !node.fallback && node.failures.length > 0)
@@ -78,7 +90,7 @@ export function RunHistory({ project, workflow, document, describe }: {
                   {what(run)}
                   {run.automatic && <div>{t("pipeline.byItself")}</div>}
                 </td>
-                <td>{t(`pipeline.state_${run.status}`)}</td>
+                <td>{t(`pipeline.state_${run.status === "success" && run.nodes.some(isWarned) ? "warned" : run.status}`)}</td>
                 <td>{seconds.format(run.seconds)}</td>
                 <td>
                   {read(run).map((file) => (

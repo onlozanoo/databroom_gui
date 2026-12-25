@@ -1,0 +1,134 @@
+/* The settings of the nodes that choose a branch, check a table or join branches */
+.code,
+.text {
+  height: auto;
+  padding: var(--space-1) var(--space-2);
+}
+
+.code {
+  font: var(--text-mono);
+}
+
+.modes,
+.choices {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 0;
+}
+
+.modes legend,
+.choices legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+}
+
+.mode {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.mode[data-chosen] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.mode input[type="radio"] {
+  width: auto;
+  margin: 2px 0 0;
+}
+
+.mode svg {
+  margin-top: 1px;
+}
+
+.mode small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.cases {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.case,
+.other {
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.other {
+  margin: var(--space-2) 0 var(--space-4);
+  border-style: dashed;
+}
+
+.dragging {
+  position: relative;
+  z-index: 1;
+  border-color: var(--accent);
+}
+
+.caseHeader {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-1);
+}
+
+.caseName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.number {
+  flex: none;
+  min-width: 20px;
+  border: 1px solid var(--muted);
+  border-radius: 10px;
+  font: var(--text-label);
+  text-align: center;
+}
+
+.uncovered {
+  margin: var(--space-2) 0;
+}
+
+.uncovered p {
+  margin: 0 0 var(--space-1);
+}
+
+.uncovered svg {
+  vertical-align: -2px;
+}
+
+.outputs {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lost {
+  padding-left: var(--space-4);
+  overflow-wrap: anywhere;
+}

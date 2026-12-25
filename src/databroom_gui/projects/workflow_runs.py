@@ -270,7 +270,8 @@ class WorkflowRunsMixin:
     def workflow_node_inputs(self, workflow_id: str, node_id: str, engine: Optional[str] = None) -> Dict[str, Any]:
         """The columns and the engine that reach a node, for its forms: what is before it is run on the first rows and
         nothing of it is kept as a run. A connection that cannot be told has ``None``, and ``problem`` says why.
-        ``engine``: the one the node works in, so an input in the other one is converted (``None``: not known)."""
+        What a decision leaves out is told as if its branch had been chosen. ``engine``: the one the node works in, so
+        an input in the other one is converted (``None``: not known)."""
         with self._lock:
             document = self._workflow_document(self._workflow_entry(workflow_id))
             if not any(node["id"] == node_id for node in document["definition"]["nodes"]):
@@ -286,17 +287,24 @@ class WorkflowRunsMixin:
             default, outer = self._project_engine() or engine, self._outer_parameters()
             chosen = self.workflow_engines(document).get(node_id)
         origins = list(dict.fromkeys(edge["from"]["node"] for edge in edges))
-        columns: Dict[str, Any] = {}
+        columns: Dict[Tuple[str, str], Any] = {}
         engines: Dict[str, Any] = {}
         problem = None
+
+        def look(targets: List[str]) -> Any:
+            return core_adapter.run_workflow(
+                document, inputs=sources, scope="until", targets=targets, mode="preview",
+                sample_rows=INPUT_SAMPLE_ROWS, default_engine=default, cache=cache,
+                default_limits=resources.read(), base_dir=str(folder / "workflows"), components=followed, **outer)
+
         try:
             with self._lock:
                 planned = core_adapter.plan_workflow(document, "until", origins)
                 sources, _ = self._workflow_inputs(document, planned)
-            result = core_adapter.run_workflow(
-                document, inputs=sources, scope="until", targets=origins, mode="preview",
-                sample_rows=INPUT_SAMPLE_ROWS, default_engine=default, cache=cache,
-                default_limits=resources.read(), base_dir=str(folder / "workflows"), components=followed, **outer)
+            result = look(origins)
+            # one that is asked for alone runs although its branch is not chosen, and the cache has what is shared
+            seen = {origin: look([origin]) if core_adapter.run_left_out(result, origin) else result
+                    for origin in origins}
         except CoreOperationError as exc:
             gone = _missing(exc, sources)
             problem = _problem(gone.code if gone else exc.code, gone.message if gone else exc.message,
@@ -304,18 +312,22 @@ class WorkflowRunsMixin:
         except ProjectError as exc:
             problem = _problem(exc.code, exc.message, (exc.details or {}).get("node_id"))
         else:
-            for node in core_adapter.run_data(result)["nodes"]:
-                columns[node["node_id"]] = node["columns"]
-                engines[node["node_id"]] = node["engine"]
-                if node["code"] is not None and problem is None:
-                    problem = _problem(node["code"], node["message"], node["node_id"])
+            for edge in edges:
+                origin, port = edge["from"]["node"], edge["from"]["port"]
+                columns[(origin, port)] = core_adapter.run_columns(seen[origin], origin, port)
+            for origin, result in seen.items():
+                for node in core_adapter.run_data(result)["nodes"]:
+                    if node["node_id"] == origin:
+                        engines[origin] = node["engine"]
+                    if node["code"] is not None and problem is None:
+                        problem = _problem(node["code"], node["message"], node["node_id"])
         reached = [engines.get(edge["from"]["node"]) for edge in edges]
         works = None
         if chosen is not None and all(reached):
             own = default or "auto" if chosen["level"] == "general" else chosen["engine"]
             works = core_adapter.working_engine(own, reached)
         return {"inputs": [{"port": edge["to"]["port"], "node": edge["from"]["node"],
-                            "columns": columns.get(edge["from"]["node"]), "engine": came}
+                            "columns": columns.get((edge["from"]["node"], edge["from"]["port"])), "engine": came}
                            for edge, came in zip(edges, reached)],
                 "problem": problem, "engine": works}
 
@@ -422,6 +434,16 @@ class WorkflowRunsMixin:
             result = self._run(workflow_id, run_id)["result"]
         try:
             return core_adapter.run_rows(result, node_id, offset, limit)
+        except CoreOperationError as exc:
+            raise _run_error(exc) from exc
+
+    def workflow_failing_rows(self, workflow_id: str, run_id: str, node_id: str, check: int, columns: Optional[str],
+                              offset: int, limit: int) -> Dict[str, Any]:
+        """The rows that do not meet a rule of an ``assert``. Outside the lock: the rule is looked at again."""
+        with self._lock:
+            result = self._run(workflow_id, run_id)["result"]
+        try:
+            return core_adapter.run_failing_rows(result, node_id, check, columns, offset, limit)
         except CoreOperationError as exc:
             raise _run_error(exc) from exc
 

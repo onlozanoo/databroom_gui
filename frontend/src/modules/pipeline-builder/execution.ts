@@ -155,13 +155,24 @@ export function waitingNodes(document: WorkflowDocument, graph: WorkflowGraph): 
 export type NodeState =
   | "unconfigured" | "ready" | "stale" | "queued" | "running" | "retrying" | "success" | "failed" | "blocked" | "cancelled"
   /** It failed, and something else is used in its place. */
-  | "fallback";
+  | "fallback"
+  /** A decision chose another branch. */
+  | "skipped"
+  /** It went well, and some rule that only warns was not met. */
+  | "warned";
 
 const UNDER_WAY = ["running", "retrying", "queued"];
 
 /** What a node of a run is at. */
-export const stateOf = (run: NodeRun): NodeState =>
-  (run.stale ? "stale" : run.status === "success" && run.fallback ? "fallback" : run.status as NodeState);
+export function stateOf(run: NodeRun): NodeState {
+  if (run.stale) return "stale";
+  if (run.status !== "success") return run.status as NodeState;
+  return run.fallback ? "fallback" : isWarned(run) ? "warned" : "success";
+}
+
+/** Whether a rule of the node was not met without stopping it: one that only warns, or any in a preview. */
+export const isWarned = (run: Pick<NodeRun, "warnings">): boolean =>
+  Boolean(run.warnings?.some((item) => item.code === "check_warning" || item.code === "checks_failed"));
 
 export interface NodeInfo {
   state: NodeState;
@@ -178,6 +189,14 @@ const nodeOf = (run: WorkflowRun | undefined, id: string) => {
 export function bestRun(runs: Partial<Record<RunMode, WorkflowRun>>, id: string): RunMode | null {
   const found = (["full", "preview"] as const).filter((mode) => nodeOf(runs[mode], id));
   return found.find((mode) => !nodeOf(runs[mode], id)!.stale) ?? found[0] ?? null;
+}
+
+/** The one whose rows are shown first: a branch that was not chosen only has them in a preview. */
+export function shownRun(runs: Partial<Record<RunMode, WorkflowRun>>, id: string): RunMode | null {
+  const best = bestRun(runs, id);
+  const preview = nodeOf(runs.preview, id);
+  const omitted = best === "full" && nodeOf(runs.full, id)!.status === "skipped";
+  return omitted && preview && !preview.stale && preview.status !== "skipped" ? "preview" : best;
 }
 
 /** What each node is at. */
