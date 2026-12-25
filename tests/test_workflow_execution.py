@@ -98,7 +98,7 @@ def held(monkeypatch):
 
 def test_how_a_run_goes(api, totals, monkeypatch):  # noqa: F811
     url = f"/api/workflows/{totals['id']}/progress"
-    assert ok(api.get(url)) == {"full": None, "preview": None}
+    assert ok(api.get(url)) == {"full": None, "preview": None, "inside": None, "rounds": None}
     entered, release = held(monkeypatch)
     thread = threading.Thread(target=lambda: run(api, totals))
     thread.start()
@@ -107,7 +107,7 @@ def test_how_a_run_goes(api, totals, monkeypatch):  # noqa: F811
     release.set()
     thread.join(20)
     assert now["preview"] is None and sorted(now["full"].values()) == ["queued"] * 4 + ["running"]
-    assert ok(api.get(url)) == {"full": None, "preview": None}
+    assert ok(api.get(url)) == {"full": None, "preview": None, "inside": None, "rounds": None}
 
 
 def test_a_new_preview_cancels_the_one_before(api, totals, monkeypatch):  # noqa: F811

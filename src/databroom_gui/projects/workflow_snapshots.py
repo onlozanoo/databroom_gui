@@ -21,7 +21,8 @@ from databroom_gui.services import core_adapter, function_runner
 from databroom_gui.services.core_adapter import CoreOperationError
 
 PINNED = "snapshots"  # inside the workflows folder
-NEVER_FROZEN = ("output", "if", "switch", "assert")  # they give the table they get, and have to look at it each time
+# They give the table they get, or none, and have to look at it each time
+NEVER_FROZEN = ("output", "if", "switch", "assert", "show")
 OWN_NAME = re.compile(r"[0-9a-f]{64}(\.[A-Za-z0-9]+)?")
 # Why the last run does not serve to keep what a node gives, but another one may
 RUN_AGAIN = ("workflow_not_kept", "workflow_no_data", "workflow_changed", "workflow_fallback_used", NOT_LINKABLE)

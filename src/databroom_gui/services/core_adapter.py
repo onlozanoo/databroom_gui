@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from databroom import i18n
 from databroom.core import registry
@@ -115,7 +115,7 @@ def _workflow(call: Callable[[Any], Any]) -> Any:
     try:
         return call(workflow)
     except workflow.WorkflowError as exc:
-        about = (("node_id", exc.node_id), ("published", exc.published))
+        about = (("node_id", exc.node_id), ("inside", exc.inside), ("published", exc.published))
         details = {key: value for key, value in about if value} or None
         raise CoreOperationError(f"workflow_{exc.code}", exc.message, details) from exc
 
@@ -143,6 +143,53 @@ def workflow_catalog() -> Dict[str, Any]:
     """The port types and node kinds of a workflow. An operation's parameters and texts are in
     :func:`list_operations`; here are only its ports, engines and translations."""
     return _workflow(lambda core: {"port_types": core.port_types(), "nodes": core.describe_nodes()})
+
+
+# -- loops: a node with a graph of its own inside ------------------------------------------------------------------
+
+FOR_EACH = "for_each"
+
+
+def every_node(document: Dict[str, Any]) -> Iterator[Tuple[Optional[str], Dict[str, Any]]]:
+    """``(the loop it is in, the node)`` of each node, and of those inside loops."""
+    for node in document["definition"]["nodes"]:
+        yield None, node
+        if node["kind"] == FOR_EACH:
+            for inner in (node["config"].get("body") or {}).get("nodes", []):
+                yield node["id"], inner
+
+
+def _each_node(document: Dict[str, Any], change: Callable[[Dict[str, Any]], Dict[str, Any]]) -> Dict[str, Any]:
+    """The workflow with ``change`` done to each node, and to those inside loops."""
+    nodes = []
+    for node in map(change, document["definition"]["nodes"]):
+        body = node["config"].get("body") if node["kind"] == FOR_EACH else None
+        if body:
+            inside = {**body, "nodes": [change(inner) for inner in body.get("nodes", [])]}
+            node = {**node, "config": {**node["config"], "body": inside}}
+        nodes.append(node)
+    return {**document, "definition": {**document["definition"], "nodes": nodes}}
+
+
+def loop_document(document: Dict[str, Any], loop: str) -> Dict[str, Any]:
+    """What is inside a loop, as a workflow of its own (Core ``loop_body``)."""
+    return _workflow(lambda core: core.loop_body(core.parse_workflow(document), loop).document)
+
+
+def with_loop_document(document: Dict[str, Any], loop: str, inside: Dict[str, Any]) -> Dict[str, Any]:
+    """The workflow with what is inside a loop as in ``inside`` (see :func:`loop_document`)."""
+    body = {key: inside["definition"][key] for key in ("nodes", "edges")}
+    nodes = [{**node, "config": {**node["config"], "body": {**node["config"].get("body", {}), **body}}}
+             if node["id"] == loop else node for node in document["definition"]["nodes"]]
+    drawn = document.get("presentation", {})
+    return {**document, "definition": {**document["definition"], "nodes": nodes},
+            "presentation": {**drawn, "inside": {**drawn.get("inside", {}), loop: inside.get("presentation", {})}}}
+
+
+def _graph_of(core: Any, document: Any, loop: Optional[str]) -> Any:
+    """The workflow, or what is inside one of its loops."""
+    parsed = core.parse_workflow(document)
+    return parsed if loop is None else core.loop_body(parsed, loop)
 
 
 # -- parameters: of the workflow, the project and the computer, and the values of one run --------------------------
@@ -197,11 +244,14 @@ def _node_steps(node: Dict[str, Any]) -> List[Dict[str, Any]]:
         if isinstance(steps, list) else []
 
 
-def collapse_workflow(document: Dict[str, Any], nodes: List[str], label: Optional[str]) -> Dict[str, Any]:
-    """The workflow with a chain of nodes as one subpipeline node: ``document`` and ``node_id``."""
+def collapse_workflow(document: Dict[str, Any], nodes: List[str], label: Optional[str],
+                      loop: Optional[str] = None) -> Dict[str, Any]:
+    """The workflow with a chain of nodes, which can be inside a ``loop``, as one subpipeline node: ``document`` and
+    ``node_id``."""
     def collapse(core):
-        made, node_id = core.collapse_to_subpipeline(core.parse_workflow(document), nodes, label=label)
-        return {"document": made.document, "node_id": node_id}
+        made, node_id = core.collapse_to_subpipeline(_graph_of(core, document, loop), nodes, label=label)
+        whole = made.document if loop is None else with_loop_document(document, loop, made.document)
+        return {"document": whole, "node_id": node_id}
 
     return _workflow(collapse)
 
@@ -228,10 +278,12 @@ def resolve_components(document: Dict[str, Any], components: Dict[str, Dict[str,
 
 
 def use_component(document: Dict[str, Any], node_id: str, content: Dict[str, Any], component_id: Optional[str],
-                  mode: str, name: Optional[str]) -> Dict[str, Any]:
-    """The workflow with a node at a version of a component; without ``component_id``, with a copy of it."""
-    return _workflow(lambda core: core.use_component(core.parse_workflow(document), node_id, content,
+                  mode: str, name: Optional[str], loop: Optional[str] = None) -> Dict[str, Any]:
+    """The workflow with a node, which can be inside a ``loop``, at a version of a component; without
+    ``component_id``, with a copy of it."""
+    made = _workflow(lambda core: core.use_component(_graph_of(core, document, loop), node_id, content,
                                                      component_id=component_id, mode=mode, name=name).document)
+    return made if loop is None else with_loop_document(document, loop, made)
 
 
 def component_content(node: Dict[str, Any]) -> Dict[str, Any]:
@@ -246,23 +298,23 @@ def component_content(node: Dict[str, Any]) -> Dict[str, Any]:
 
 def without_live_content(document: Dict[str, Any]) -> Dict[str, Any]:
     """The workflow as it is kept: a node that follows the latest version of something has no content of it."""
-    nodes = []
-    for node in document["definition"]["nodes"]:
-        if (node.get("component") or {}).get("mode") == "live":
-            config = {key: value for key, value in node["config"].items()
-                      if key not in ("pipeline", "operation", "kwargs")}
-            kwargs = node["config"].get("kwargs")
-            if isinstance(kwargs, dict) and "params" in kwargs:
-                config["kwargs"] = {"params": kwargs["params"]}
-            node = {**node, "config": config}
-        nodes.append(node)
-    return {**document, "definition": {**document["definition"], "nodes": nodes}}
+    def kept(node: Dict[str, Any]) -> Dict[str, Any]:
+        if (node.get("component") or {}).get("mode") != "live":
+            return node
+        config = {key: value for key, value in node["config"].items()
+                  if key not in ("pipeline", "operation", "kwargs")}
+        kwargs = node["config"].get("kwargs")
+        if isinstance(kwargs, dict) and "params" in kwargs:
+            config["kwargs"] = {"params": kwargs["params"]}
+        return {**node, "config": config}
+
+    return _each_node(document, kept)
 
 
 def with_live_content(document: Dict[str, Any], components: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """The workflow as it is shown: its live nodes have the version they run now, and still say they are live."""
     shown = resolve_components(document, components)
-    for node, kept in zip(shown["definition"]["nodes"], document["definition"]["nodes"]):
+    for (_, node), (_, kept) in zip(every_node(shown), every_node(document)):
         if "component" in kept:
             node["component"] = kept["component"]
     return shown
@@ -273,7 +325,7 @@ def carried_files(document: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
     subpipelines and the histories of its sources read, and the source files that say which content they have. The
     ``path`` of each entry can be changed."""
     found: List[Tuple[str, Any]] = []
-    for node in document["definition"]["nodes"]:
+    for _, node in every_node(document):
         found.append((node.get("label") or node["id"], node.get("snapshot")))
         holder = node["config"].get("pipeline" if node["kind"] == "subpipeline" else "definition")
         datasets = holder.get("datasets") if isinstance(holder, dict) else None
@@ -368,28 +420,59 @@ def inspect_workflow(document: Dict[str, Any]) -> Dict[str, Any]:
     """What stops the graph from running (``issues``, coded like the errors), the ports of each node that can tell
     them (``ports``), what each one can take from somewhere else (``bindings``: ``params`` with their ``types``, and
     ``names`` of its expressions), the users' functions its nodes carry that this computer does not trust
-    (``untrusted``) and what does not stop it but may not be what was meant (``notices``, as the issues)."""
+    (``untrusted``) and what does not stop it but may not be what was meant (``notices``, as the issues). What is about
+    a node inside a loop names the loop in ``node_id`` and that node in ``inside``; ``inside`` of the answer has the
+    same of each loop by itself, where those are the ones of its own nodes."""
     def inspect(core):
         parsed = core.parse_workflow(document)
-        ports, bindings = {}, {}
-        for node in parsed.nodes:
-            # each on its own: a condition being written has no valid configuration, but it has names to give a value to
-            for found, tell in ((ports, core.node_ports), (bindings, core.node_bindings)):
-                try:
-                    found[node["id"]] = tell(node)
-                except core.WorkflowError:  # check_graph reports it
-                    pass
-        issues = [{"code": f"workflow_{problem.code}", "message": problem.message, "node_id": problem.node_id,
-                   "edge_id": problem.edge_id} for problem in core.check_graph(parsed)]
-        untrusted = [{"node_id": node["id"], **code} for node in parsed.nodes if "snapshot" not in node  # not run
-                     for code in untrusted_functions(_node_steps(node))]
-        taken = {node_id: item for node_id, item in bindings.items() if item["params"] or item["names"]}
-        notices = [{"code": f"workflow_{notice.code}", "message": notice.message, "node_id": notice.node_id,
-                    "edge_id": None, "details": {"values": list(notice.values)}}
-                   for notice in core.graph_notices(parsed)]
-        return {"issues": issues, "ports": ports, "bindings": taken, "untrusted": untrusted, "notices": notices}
+        problems, notices = core.check_graph(parsed), core.graph_notices(parsed)
+        whole = {**_parts(core, parsed.nodes), "issues": [_told(item) for item in problems],
+                 "notices": [_told(item, values=list(item.values)) for item in notices], "inside": {}}
+        for loop in parsed.nodes:
+            if loop["kind"] != FOR_EACH:
+                continue
+            parts = _parts(core, core.loop_body(parsed, loop["id"]).nodes)
+            whole["inside"][loop["id"]] = {
+                **parts, "issues": [_told(item, loop["id"]) for item in problems if _is_inside(item, loop["id"])],
+                "notices": [_told(item, loop["id"], values=list(item.values)) for item in notices
+                            if _is_inside(item, loop["id"])]}
+            if "snapshot" not in loop:  # its inside is not run
+                whole["untrusted"].extend({**code, "node_id": loop["id"], "inside": code["node_id"]}
+                                          for code in parts["untrusted"])
+        return whole
 
     return _workflow(inspect)
+
+
+def _parts(core: Any, nodes: Any) -> Dict[str, Any]:
+    """The ports, what can be taken from somewhere else and the code to confirm of the nodes of a graph."""
+    ports, bindings = {}, {}
+    for node in nodes:
+        # each on its own: a condition being written has no valid configuration, but it has names to give a value to
+        for found, tell in ((ports, core.node_ports), (bindings, core.node_bindings)):
+            try:
+                found[node["id"]] = tell(node)
+            except core.WorkflowError:  # check_graph reports it
+                pass
+    return {"ports": ports,
+            "bindings": {node_id: item for node_id, item in bindings.items() if item["params"] or item["names"]},
+            "untrusted": [{"node_id": node["id"], **code} for node in nodes if "snapshot" not in node  # not run
+                          for code in untrusted_functions(_node_steps(node))]}
+
+
+def _is_inside(problem: Any, loop: str) -> bool:
+    return problem.node_id == loop and (problem.inside is not None or problem.inside_edge is not None)
+
+
+def _told(problem: Any, loop: Optional[str] = None, **details: Any) -> Dict[str, Any]:
+    """A problem of a graph as the interface gets it; with ``loop``, as one of the graph inside it."""
+    about = {"node_id": problem.node_id, "edge_id": problem.edge_id, "inside": problem.inside}
+    message = problem.message
+    if loop is not None:
+        about = {"node_id": problem.inside, "edge_id": problem.inside_edge, "inside": None}
+        message = message.removeprefix(f"Inside '{loop}': ")
+    found = {"code": f"workflow_{problem.code}", "message": message, **about}
+    return {**found, "details": details} if details else found
 
 
 # ---------------------------------------------------------------------------
@@ -711,6 +794,16 @@ def workflow_engines(document: Dict[str, Any], default: Optional[str],
                                                     dataset_engines=dataset_engines).items()})
 
 
+def loop_engines(document: Dict[str, Any], loop: str,
+                 around: Dict[str, Optional[str]]) -> Dict[str, Dict[str, Optional[str]]]:
+    """:func:`workflow_engines` of the nodes inside a loop. ``around``: that of the loop, which is the one of those that
+    set none (``level`` ``loop`` when the loop itself sets it)."""
+    inherited = {**around, "level": "loop" if around["level"] == "node" else around["level"]}
+    return _workflow(lambda core: {
+        node_id: {"engine": choice.engine, "level": choice.level} if choice.level == "node" else inherited
+        for node_id, choice in core.resolve_engines(_graph_of(core, document, loop)).items()})
+
+
 def working_engine(engine: str, inputs: List[str]) -> str:
     """The engine a node works in, from the one set for it and those of its inputs, in order."""
     return _workflow(lambda core: core.working_engine(engine, inputs))
@@ -721,13 +814,22 @@ def workflow_digest(document: Dict[str, Any]) -> str:
     return _workflow(lambda core: core.semantic_digest(core.parse_workflow(document)))
 
 
-def workflow_node_digests(document: Dict[str, Any]) -> Dict[str, str]:
-    """Identity of what each node computes, with all it depends on: another one after a change means an old result."""
-    return _workflow(lambda core: core.node_digests(core.parse_workflow(document)))
+def workflow_node_digests(document: Dict[str, Any], loop: Optional[str] = None) -> Dict[str, str]:
+    """Identity of what each node computes, with all it depends on: another one after a change means an old result.
+    ``loop``: of the nodes inside it, which depend on what it goes over too."""
+    def digests(core):
+        if loop is None:
+            return core.node_digests(core.parse_workflow(document))
+        empty = {"definition": {"nodes": [], "edges": []}}
+        around = core.node_digests(core.parse_workflow(with_loop_document(document, loop, empty)))[loop]
+        return {node_id: f"{around} {own}" for node_id, own in
+                core.node_digests(_graph_of(core, document, loop)).items()}
+
+    return _workflow(digests)
 
 
-def workflow_descendants(document: Dict[str, Any], nodes) -> List[str]:
-    return _workflow(lambda core: sorted(core.descendants(core.parse_workflow(document), nodes)))
+def workflow_descendants(document: Dict[str, Any], nodes, loop: Optional[str] = None) -> List[str]:
+    return _workflow(lambda core: sorted(core.descendants(_graph_of(core, document, loop), nodes)))
 
 
 def workflow_cache(folder: str, limits: Dict[str, Any], key: bytes):
@@ -762,6 +864,12 @@ def run_workflow(document: Dict[str, Any], **options):
     return _workflow(lambda core: core.run_workflow(core.parse_workflow(document), keep="results", **options))
 
 
+@_runs_steps
+def run_round(document: Dict[str, Any], loop: str, **options):
+    """Core ``run_round``: one round of a loop, to see what each node inside gives. Returns an opaque result."""
+    return _workflow(lambda core: core.run_round(core.parse_workflow(document), loop, **options))
+
+
 def run_kept(result, node_id: str) -> Optional[str]:
     """Where the rows a node gave are: ``result``, ``memory``, ``disk`` or ``None`` (they have to be computed)."""
     return result.kept(node_id)
@@ -773,6 +881,11 @@ def run_id(result) -> str:
 
 def run_status(result) -> str:
     return result.status
+
+
+def run_loop(result) -> Optional[str]:
+    """The loop that a run of :func:`run_round` looked inside."""
+    return result.loop["node"] if result.loop is not None else None
 
 
 def run_files(result) -> List[str]:
@@ -791,7 +904,7 @@ def run_data(result) -> Dict[str, Any]:
         code, details = _failure(error)
         if node["snapshot"] is not None and isinstance(error, (OSError, SnapshotError)):
             code = f"workflow_snapshot_{'missing' if isinstance(error, FileNotFoundError) else 'changed'}"
-        elif node["node_id"] in result.sources and isinstance(error, FileNotFoundError):
+        elif result.loop is None and node["node_id"] in result.sources and isinstance(error, FileNotFoundError):
             code = "source_missing"
         node["code"] = code or f"workflow_{node['code']}"
         node["details"] = details
@@ -814,18 +927,28 @@ def _file_now(path: str) -> Optional[Tuple[int, str]]:
     return stat.st_size, datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(timespec="milliseconds")
 
 
-def run_rows(result, node_id: str, offset: int, limit: int) -> Dict[str, Any]:
-    """A window of the rows a node gave, as JSON values."""
-    window = _workflow(lambda core: result.data(node_id, offset, limit))
+def run_rows(result, node_id: str, offset: int, limit: int, port: Optional[str] = None,
+             round_number: Optional[int] = None) -> Dict[str, Any]:
+    """A window of the rows a node gave, as JSON values. Of a loop, by which of its outputs (``port``; the first table
+    without it), and only those of one of its rounds."""
+    window = _workflow(lambda core: result.data(node_id, offset, limit, port=port, round_number=round_number))
     node = result.nodes[node_id]
-    return {"columns": node.columns, "rows": _json_rows(window), "total": node.rows, "offset": offset,
-            "sample": node.sample}
+    columns, total = node.columns, node.rows
+    if node.outputs is not None:
+        tables = [name for name, item in node.outputs.items() if item["type"] == "dataset"]
+        port = next((name for name in tables if port in (None, name, node.outputs[name]["name"])), tables[0])
+        columns, total = node.outputs[port]["columns"], node.outputs[port]["rows"]
+    if round_number is not None:
+        total = next(item["rows"][port] for item in node.rounds["ran"] if item["number"] == round_number)
+    return {"columns": columns, "rows": _json_rows(window), "total": total, "offset": offset, "sample": node.sample}
 
 
 def run_columns(result, node_id: str, port: str) -> Optional[List[Dict[str, Any]]]:
-    """The columns of what a node gave by one of its outputs (``None``: it gave nothing). Only the report of an
-    ``assert`` is another table than the one its rows are of."""
+    """The columns of what a node gave by one of its outputs (``None``: it gave nothing). The tables of a loop, and the
+    report of an ``assert``, are other ones than the one its rows are of."""
     node = result.nodes.get(node_id)
+    if node is not None and node.outputs is not None:
+        return node.outputs.get(port, {}).get("columns")
     if node is None or port != "report" or node.checks is None:
         return None if node is None else node.columns
     return _workflow(lambda core: [{"name": column["name"], "dtype": column["dtype"]}
@@ -848,9 +971,11 @@ def run_failing_rows(result, node_id: str, check: int, columns: Optional[str], o
             "sample": result.nodes[node_id].sample}
 
 
-def run_profile(result, node_id: str, top: int) -> Dict[str, Any]:
-    """Schema and statistics of the rows a node gave."""
-    return dict(profile(_workflow(lambda core: result.data(node_id)), top), sample=result.nodes[node_id].sample)
+def run_profile(result, node_id: str, top: int, port: Optional[str] = None,
+                round_number: Optional[int] = None) -> Dict[str, Any]:
+    """Schema and statistics of the rows a node gave (see :func:`run_rows`)."""
+    table = _workflow(lambda core: result.data(node_id, port=port, round_number=round_number))
+    return dict(profile(table, top), sample=result.nodes[node_id].sample)
 
 
 def read_whole(file_type: Optional[str]) -> bool:
@@ -860,9 +985,8 @@ def read_whole(file_type: Optional[str]) -> bool:
 
 def without_retries(document: Dict[str, Any]) -> Dict[str, Any]:
     """The workflow with nothing tried again, for what cannot wait."""
-    nodes = [dict(node, on_error={**node["on_error"], "retries": 0}) if node.get("on_error") else node
-             for node in document["definition"]["nodes"]]
-    return {**document, "definition": {**document["definition"], "nodes": nodes}}
+    return _each_node(document, lambda node: dict(node, on_error={**node["on_error"], "retries": 0})
+                      if node.get("on_error") else node)
 
 
 def publish_run(result, targets: Dict[str, str], overwrite: bool, protected: List[str], cancel,

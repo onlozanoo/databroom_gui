@@ -291,8 +291,8 @@ def test_an_exported_workflow_runs_in_core_with_the_same_data(api, totals, out_d
     assert "definition" not in get(api, totals["id"])["document"]["definition"]["nodes"][0]["config"]
 
 
-def inputs(api, workflow, node_id):
-    return api.get(f"/api/workflows/{workflow['id']}/nodes/{node_id}/inputs")
+def inputs(api, workflow, node_id, **params):
+    return api.get(f"/api/workflows/{workflow['id']}/nodes/{node_id}/inputs", params=params)
 
 
 def names(found):
