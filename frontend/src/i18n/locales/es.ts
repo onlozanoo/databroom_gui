@@ -790,7 +790,7 @@ const es = {
     },
     code: {
       title: "Código",
-      description: "Código reproducible de cada dataset y workflow en Python, R o SQL, y los scripts del proyecto.",
+      description: "Código de datasets y workflows en Python, R o SQL, y los scripts del proyecto.",
       emptyTitle: "Aún no hay datos",
       emptyBody: "Importa un dataset y aplica pasos en Data Cleaning: aquí verás el código que los repite.",
       tabs: "Código abierto",

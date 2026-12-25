@@ -792,7 +792,7 @@ const en: Messages = {
     },
     code: {
       title: "Code",
-      description: "Reproducible code of each dataset and workflow in Python, R or SQL, and the project's scripts.",
+      description: "Code of datasets and workflows in Python, R or SQL, and the project's scripts.",
       emptyTitle: "No data yet",
       emptyBody: "Import a dataset and apply steps in Data Cleaning: the code that repeats them shows here.",
       tabs: "Open code",
