@@ -2,6 +2,7 @@
 
 import json
 import os
+import random
 import shutil
 from importlib import resources
 from pathlib import Path
@@ -60,6 +61,45 @@ def _full_manifest():
 def test_the_schema_is_valid_and_ships_with_the_package():
     jsonschema.Draft202012Validator.check_schema(SCHEMA)
     assert resources.files("databroom_gui.projects").joinpath("project.schema.json").is_file()
+
+
+def _changed(document, chance):
+    """``document`` with something of it, anywhere, changed for something else."""
+    spots, waiting = [], [document]
+    while waiting:
+        holder = waiting.pop()
+        for key in (list(holder) if isinstance(holder, dict) else range(len(holder))):
+            spots.append((holder, key))
+            if isinstance(holder[key], (dict, list)):
+                waiting.append(holder[key])
+    holder, key = chance.choice(spots)
+    if chance.random() < 0.25:
+        del holder[key]
+    else:
+        holder[key] = chance.choice([None, True, 0, 1, -1, 1.5, "", " ", "x", "linked", "random", SHA, [], ["x"], [{}],
+                                     "workflows/a.json", {}, {"path": "x"}, {"rows": 1, "take": "random"}])
+    return document
+
+
+def test_the_schema_is_checked_as_a_library_does():
+    chance, validator, wrong = random.Random(7), jsonschema.Draft202012Validator(SCHEMA), 0
+    assert mf.misfit(_full_manifest()) is None
+    for _ in range(3000):
+        document = _changed(_full_manifest(), chance)
+        good = validator.is_valid(document)
+        wrong += not good
+        assert (mf.misfit(document) is None) == good, document
+    assert 1000 < wrong < 2900
+
+
+def test_the_place_that_is_wrong_is_said():
+    full = _full_manifest()
+    full["datasets"][0]["steps"][1]["enabled"] = "no"
+    assert mf.misfit(full) == "/datasets/0/steps/1/enabled"
+    full = _full_manifest()
+    full["datasets"][0]["sample"] = {"rows": 10, "take": "random"}
+    assert mf.misfit(full) == "/datasets/0/sample/seed"
+    assert mf.misfit([]) == ""
 
 
 def test_a_new_project_and_a_full_one_follow_the_schema(tmp_path):

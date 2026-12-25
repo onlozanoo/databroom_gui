@@ -46,6 +46,8 @@ import shutil
 import tempfile
 import uuid
 from datetime import datetime, timezone
+from functools import lru_cache
+from importlib import resources
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -98,6 +100,58 @@ def new_manifest(name: str, written_by: Dict[str, str]) -> Dict[str, Any]:
 
 def _invalid(message: str, path: Optional[Path]) -> ProjectError:
     return ProjectError("invalid_manifest", message, str(path) if path else None)
+
+
+@lru_cache(maxsize=1)
+def _schema() -> Dict[str, Any]:
+    return json.loads(resources.files(__package__).joinpath("project.schema.json").read_text(encoding="utf-8"))
+
+
+_KINDS: Dict[str, Any] = {"string": str, "integer": int, "boolean": bool, "object": dict, "array": list,
+                          "null": type(None)}
+
+
+def _is_a(value: Any, kind: str) -> bool:
+    return isinstance(value, _KINDS[kind]) and not (kind == "integer" and isinstance(value, bool))
+
+
+def misfit(value: Any, schema: Optional[Dict[str, Any]] = None, where: str = "") -> Optional[str]:
+    """The first place where ``value`` is not as ``project.schema.json`` says (``None``: there is none; ``""``: the
+    whole of it). It knows the words that this schema uses, no more."""
+    schema = _schema() if schema is None else schema
+    if "$ref" in schema:
+        return misfit(value, _schema()["$defs"][schema["$ref"].rpartition("/")[2]], where)
+    if "oneOf" in schema:
+        found = [misfit(value, option, where) for option in schema["oneOf"]]
+        return None if found.count(None) == 1 else max((place for place in found if place is not None), key=len,
+                                                       default=where)
+    kinds = schema.get("type", [])
+    if kinds and not any(_is_a(value, kind) for kind in ([kinds] if isinstance(kinds, str) else kinds)):
+        return where
+    allowed = [schema["const"]] if "const" in schema else schema.get("enum")
+    if allowed is not None and not any(value == item and type(value) is type(item) for item in allowed):
+        return where
+    if isinstance(value, str) and (len(value) < schema.get("minLength", 0)
+                                   or not re.search(schema.get("pattern", ""), value)):
+        return where
+    if _is_a(value, "integer") and value < schema.get("minimum", value):
+        return where
+    inner: List[Any] = []
+    if isinstance(value, dict):
+        lacks = [key for key in schema.get("required", ()) if key not in value]
+        if lacks:
+            return f"{where}/{lacks[0]}"
+        known, others = schema.get("properties", {}), schema.get("additionalProperties")
+        inner = [(key, item, known.get(key, others)) for key, item in value.items()]
+    elif isinstance(value, list):
+        inner = [(index, item, schema.get("items")) for index, item in enumerate(value)]
+    for key, item, one in inner:
+        place = misfit(item, one, f"{where}/{key}") if one is not None else None
+        if place is not None:
+            return place
+    if "if" in schema and misfit(value, schema["if"], where) is None:
+        return misfit(value, schema["then"], where)
+    return None
 
 
 def _valid_sample(sample: Any) -> bool:

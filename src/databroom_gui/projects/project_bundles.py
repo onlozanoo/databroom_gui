@@ -41,6 +41,7 @@ from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.workflows import FOLDER as WORKFLOWS
 from databroom_gui.services import core_adapter
 from databroom_gui.services.core_adapter import CoreOperationError
+from databroom_gui.services.paths import real_path
 
 DATA, SNAPSHOT = core_adapter.DATA_FILE, core_adapter.SNAPSHOT_FILE
 RUNS, SCRIPT, VERSION = "runs", "script", "version"
@@ -106,7 +107,7 @@ class _Packing:
     def data(self, role: str, folder: str, origin: Path, entry: Dict[str, Any], name: str, needed: bool = True) -> str:
         """The place of a file with data in the bundle, where it goes if it was asked for and it can. ``entry``: what
         the project says of it. ``needed``: something of the project does not work without it."""
-        where = os.path.realpath(origin)
+        where = str(real_path(origin))
         file = self.files.get((folder, os.path.normcase(where)))
         if file is None:
             there = os.path.isfile(where)
@@ -180,12 +181,16 @@ def _document(bundle: Any, path: str) -> Any:
 def _checked_manifest(document: Any) -> Dict[str, Any]:
     """The manifest of a project that is received, with only what the app knows, and each thing of its kind."""
     manifest = mf.validate(document, None, core_adapter.validate_steps)
+    wrong = mf.misfit(manifest)
+    if wrong is not None:
+        raise _refused(f"Its project is not well written: '{wrong[:200].strip('/')}'")
     for section in ("datasets", *_LISTED, "snapshots", "workflows"):
         for entry in manifest[section]:
             wrong = [key for key in ("id", "name", "kind", "language", "engine", "updated_at", "created_at", "alias")
                      if not isinstance(entry.get(key, ""), (str, type(None)))]
             if wrong or not isinstance(entry.get("id"), str):
                 raise _refused(f"In '{section}' of its project something has a wrong '{(wrong or ['id'])[0]}'")
+            entry.setdefault("name", entry["id"])
     settings = manifest["settings"]
     known = {"parameters": core_adapter.usable_parameters(settings.get("parameters"))}
     if settings.get("engine") in ("auto", "pandas", "polars"):
@@ -355,7 +360,7 @@ class ProjectBundlesMixin:
             return False
         for file in core_adapter.named_files(document):
             origin = self.folder / WORKFLOWS / file.entry["path"]
-            own = origin.resolve().parent == (self.folder / WORKFLOWS / "snapshots").resolve()
+            own = real_path(origin).parent == real_path(self.folder / WORKFLOWS / "snapshots")
             inside = packing.data(file.role, f"{WORKFLOWS}/{'snapshots' if own else 'data'}", origin, file.entry,
                                   document["name"], file.needed)
             file.entry["path"] = posixpath.relpath(inside, WORKFLOWS)

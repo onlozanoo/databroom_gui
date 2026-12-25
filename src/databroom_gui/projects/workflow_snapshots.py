@@ -19,6 +19,7 @@ from databroom_gui.projects.published import NOT_LINKABLE
 from databroom_gui.projects.workflows import BACKUPS, FOLDER, _error, read_file
 from databroom_gui.services import core_adapter, function_runner
 from databroom_gui.services.core_adapter import CoreOperationError
+from databroom_gui.services.paths import real_path
 
 PINNED = "snapshots"  # inside the workflows folder
 # They give the table they get, or none, and have to look at it each time
@@ -58,10 +59,10 @@ def delete_unused(folder: Path) -> None:
     used = set()
     try:
         for path in (*(folder / FOLDER).glob("*.json"), *(folder / BACKUPS).glob("*.bak")):
-            used.update((folder / FOLDER / entry["path"]).resolve()
+            used.update(real_path(folder / FOLDER / entry["path"])
                         for _, entry in core_adapter.carried_files(read_file(path)))
         for path in files:
-            if path.resolve() not in used:
+            if real_path(path) not in used:
                 path.unlink(missing_ok=True)
     except (ProjectError, OSError):
         pass
@@ -182,7 +183,7 @@ class WorkflowSnapshotsMixin:
         """Copy the data a workflow keeps beside the file it is exported to, and name it from there. A file whose
         content nobody noted is named where it is."""
         for name, entry in core_adapter.carried_files(document):
-            origin = (self.folder / FOLDER / entry["path"]).resolve()
+            origin = real_path(self.folder / FOLDER / entry["path"])
             if entry.get("sha256"):
                 entry["path"] = f"{target.stem}_{PINNED}/{entry['sha256']}{origin.suffix}"
                 copy_checked(name, origin, entry["sha256"], target.parent / entry["path"])
@@ -194,7 +195,7 @@ class WorkflowSnapshotsMixin:
         what the workflow says, stays named where it was: it is never used, and the node says so."""
         core_adapter.locate_sources(document, str(folder))
         for name, entry in core_adapter.carried_files(document):
-            origin = (folder / entry["path"]).resolve()
+            origin = real_path(folder / entry["path"])
             entry["path"] = str(origin)
             if entry.get("sha256") and core_adapter.verify_snapshot(str(origin), entry["sha256"]) is None:
                 relative = f"{PINNED}/{entry['sha256']}{origin.suffix}"

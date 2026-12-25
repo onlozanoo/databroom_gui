@@ -2,6 +2,7 @@
 for, and one made to do harm is refused before anything is written."""
 
 import json
+import pickle
 import shutil
 import zipfile
 from pathlib import Path
@@ -354,6 +355,8 @@ WRONG = {
     "a name that is not a text": in_manifest(lambda document: document["datasets"][0].update(name={"a": 1})),
     "an id that is not a text": in_manifest(lambda document: document["scripts"][0].update(id=None)),
     "a source of another kind": in_manifest(lambda document: document["datasets"][0].update(source=["a"])),
+    "options of another kind": first_source(read_options="sep"),
+    "a date of another kind": in_manifest(lambda document: document["workflows"][0].update(updated_at=3)),
     "a list of another kind": in_manifest(lambda document: document.update(pipelines=[3])),
     "steps of another kind": in_manifest(lambda document: document["datasets"][0].update(steps=[{"id": "a"}])),
     "a pipeline that is not there": lambda files: files.pop("pipelines/With loans.json"),
@@ -370,6 +373,59 @@ def test_one_made_to_do_harm_is_refused_and_nothing_is_written(api, sent_once, t
         status, code = failed(answer)
         assert 400 <= status < 500 and (code == "workflow_unsafe_bundle") == (what in UNSAFE), (what, code)
     assert not (tmp_path / "far").exists() and ok(api.get("/api/project")) is None
+
+
+def test_what_has_no_name_gets_its_id(api, sent_once, tmp_path):
+    def nameless(document):
+        for section in ("datasets", "workflows", "pipelines", "operations"):
+            document[section][0].pop("name")
+
+    sent = rewritten(sent_once, tmp_path / "nameless.broomflow", in_manifest(nameless))
+    told = ok(inspect(api, sent))
+    manifest = ok(bring(api, sent, tmp_path / "far"))["manifest"]
+    assert told["datasets"][0] == manifest["datasets"][0]["id"] == manifest["datasets"][0]["name"]
+    first = manifest["workflows"][0]
+    assert first["name"] == first["id"] and ok(api.get(f"/api/workflows/{first['id']}"))["document"]["name"]
+
+
+class Program:
+    def __init__(self, target):
+        self.target = target
+
+    def __reduce__(self):
+        return open, (self.target, "w")
+
+
+@pytest.mark.parametrize("file_type", ["pickle", "csv", None])
+def test_a_pickle_that_comes_is_never_read(api, sent_once, tmp_path, file_type):
+    ran = tmp_path / "ran.txt"
+
+    def with_a_pickle(files):
+        document = json.loads(files[mf.MANIFEST_NAME])
+        source = document["sources"][document["datasets"][0]["source"]]
+        files.pop(source["path"])
+        source.update(path="datasets/table.pkl", read_options={"trust_pickle": True}, file_type=file_type)
+        if file_type is None:
+            del source["file_type"]
+        files.update({"datasets/table.pkl": pickle.dumps(Program(str(ran))),
+                      mf.MANIFEST_NAME: json.dumps(document).encode("utf-8")})
+
+    sent = rewritten(sent_once, tmp_path / "pickle.broomflow", with_a_pickle)
+    ok(inspect(api, sent))
+    state = ok(bring(api, sent, tmp_path / "far"))
+    read = api.get(f"/api/datasets/{state['manifest']['datasets'][0]['id']}/rows")
+    assert (read.status_code == 200) == (file_type == "csv") and read.status_code < 500  # as a text, it is not run
+    assert not ran.exists()
+
+
+@pytest.mark.parametrize("about", [{"read_options": [[]]}, {"read_options": "sep"}, {"file_type": ["csv"]},
+                                   {"sha256": 3}], ids=["list", "text", "type", "hash"])
+def test_a_pipeline_that_says_badly_how_its_data_is_read(api, sent_once, tmp_path, about):
+    changed = in_file("pipelines/", lambda document: next(iter(document["datasets"].values())).update(about))
+    sent = rewritten(sent_once, tmp_path / "pipeline.broomflow", changed)
+    manifest = ok(bring(api, sent, tmp_path / "far"))["manifest"]
+    used = api.post("/api/workflows/subpipelines", json={"pipeline": manifest["pipelines"][0]["id"]})
+    assert failed(used) == (422, "invalid_pipeline")
 
 
 @pytest.fixture(scope="module")

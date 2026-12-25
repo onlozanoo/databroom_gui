@@ -33,6 +33,7 @@ from databroom_gui.projects.workflows import WorkflowsMixin, saved_paths
 from databroom_gui.services import core_adapter, function_runner, script_runner
 from databroom_gui.services.core_adapter import CoreOperationError
 from databroom_gui.services.function_runner import Cancellation, functions
+from databroom_gui.services.paths import real_path
 
 MAX_UNDO = 200  # history changes kept per dataset to be undone (this app session only)
 RECOVERY_UNDO = 50  # of them, the last ones kept in the recovery copy
@@ -2451,7 +2452,7 @@ class ProjectSession(ComponentsMixin, OperationsMixin, ProjectBundlesMixin, Publ
         files.extend(self.folder / entry["path"] for entry in manifest["snapshots"] + manifest["workflows"])
         files.extend(frozen_files(self.folder))
         files.extend(published.managed_files(self.folder))
-        return [file.resolve() for file in files]
+        return [real_path(file) for file in files]
 
     def export_dataset(self, dataset_id: str, folder: str, name: str, fmt: str, at: Optional[int] = None,
                        overwrite: bool = False) -> Dict[str, Any]:
@@ -2502,7 +2503,7 @@ class ProjectSession(ComponentsMixin, OperationsMixin, ProjectBundlesMixin, Publ
         if clean.lower().endswith(extension):
             clean = clean[: -len(extension)]
         target = target_dir / f"{check_name(clean)}{extension}"
-        if target.resolve() in self._protected_files():
+        if real_path(target) in self._protected_files():
             raise ProjectError("protected_file", "A project's source file or manifest cannot be replaced",
                                str(target), 409)
         if target.exists() and not overwrite:

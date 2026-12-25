@@ -26,6 +26,7 @@ from databroom_gui.projects.workflow_snapshots import PINNED
 from databroom_gui.projects.workflows import FOLDER, _error, read_file, write_file
 from databroom_gui.services import core_adapter
 from databroom_gui.services.core_adapter import CoreOperationError
+from databroom_gui.services.paths import real_path
 
 SUFFIXES = {"json": ".json", "bundle": core_adapter.BUNDLE_SUFFIX}
 RUNS_FILE, RUNS = "runs/history.json", "runs"  # the record of the runs in a bundle, and its role
@@ -51,6 +52,7 @@ def _sources(document: Dict[str, Any]) -> List[Tuple[str, Optional[str], List[Di
         if node["kind"] == "source":
             definition = node["config"].get("definition")
             path = definition.get("path") if isinstance(definition, dict) else None
+            path = path if isinstance(path, str) and path else None
             found.setdefault((str(node["config"].get("source") or ""), path), []).append(node)
     return [(name, path, nodes) for (name, path), nodes in found.items()]
 
@@ -142,7 +144,7 @@ class WorkflowBundlesMixin:
         if not folder or not target_dir.is_dir():
             raise ProjectError("not_found", "The folder does not exist", str(target_dir), 404)
         target = target_dir / f"{check_name(name[:-len(suffix)] if name.lower().endswith(suffix) else name)}{suffix}"
-        if target.resolve() in self._protected_files():
+        if real_path(target) in self._protected_files():
             raise ProjectError("protected_file", "A file of the project cannot be replaced", str(target), 409)
         if target.exists() and not overwrite:
             raise ProjectError("file_exists", "A file with that name already exists", str(target), 409)

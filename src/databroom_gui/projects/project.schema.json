@@ -15,7 +15,10 @@
     "written_by": {"type": "object", "additionalProperties": {"type": "string"}},
     "settings": {
       "type": "object",
-      "properties": {"engine": {"$ref": "#/$defs/engine"}}
+      "properties": {
+        "engine": {"$ref": "#/$defs/engine"},
+        "parameters": {"type": "array", "items": {"type": "object"}, "description": "as those of a workflow (GUI 1.0.2)"}
+      }
     },
     "sources": {"type": "object", "additionalProperties": {"$ref": "#/$defs/source"}},
     "datasets": {"type": "array", "items": {"$ref": "#/$defs/dataset"}},
@@ -63,7 +66,13 @@
             "sheet_name": {"type": "string", "minLength": 1}
           }
         },
-        "converted_from": {"type": "string", "description": "the pickle file this Parquet copy was made from (GUI 0.4.2)"}
+        "converted_from": {"type": "string", "description": "the pickle file this Parquet copy was made from (GUI 0.4.2)"},
+        "published": {
+          "type": "object",
+          "required": ["workflow", "node"],
+          "description": "the workflow and the node its data was made with (GUI 1.0.2)",
+          "properties": {"workflow": {"type": "string"}, "node": {"type": "string"}, "fingerprint": {"type": "string"}}
+        }
       }
     },
     "dataset": {

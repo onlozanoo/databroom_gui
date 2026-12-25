@@ -14,6 +14,7 @@ from databroom_gui.config import default_projects_dir
 from databroom_gui.projects.errors import ProjectError
 from databroom_gui.projects.manifest import MANIFEST_NAME
 from databroom_gui.services import core_adapter
+from databroom_gui.services.paths import real_path
 
 MAX_ENTRIES = 2000
 MAX_SCAN_FILES = 1000  # data files listed to import a folder
@@ -72,7 +73,7 @@ def list_folder(path: Optional[str], include_files: bool = False, kind: str = "d
         folder = Path(path).expanduser()
     else:
         folder = default_projects_dir() if default_projects_dir().is_dir() else Path.home()
-    folder = folder.resolve()
+    folder = real_path(folder)
     if not folder.is_dir():
         raise ProjectError("not_found", "The folder does not exist", str(folder), 404)
 

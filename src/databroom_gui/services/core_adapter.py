@@ -25,6 +25,7 @@ from databroom_gui.config import state_memory_mb
 from databroom_gui.projects import trust
 from databroom_gui.services import function_runner
 from databroom_gui.services.function_runner import FunctionFailed, FunctionStopped, functions
+from databroom_gui.services.paths import real_path
 
 
 def core_version() -> str:
@@ -354,9 +355,9 @@ def locate_sources(document: Dict[str, Any], base_dir: str) -> None:
         if node["kind"] != "source":
             continue
         if isinstance(definition, str):
-            config["definition"] = str((Path(base_dir) / definition).resolve())
+            config["definition"] = str(real_path(Path(base_dir) / definition))
         elif isinstance(definition, dict) and isinstance(definition.get("path"), str):
-            definition["path"] = str((Path(base_dir) / definition["path"]).resolve())
+            definition["path"] = str(real_path(Path(base_dir) / definition["path"]))
 
 
 def live_document(document: Dict[str, Any], node_id: str) -> Dict[str, Any]:
@@ -1761,27 +1762,35 @@ def write_snapshot(frame, path: str) -> Dict[str, Any]:
     return {"sha256": info.sha256, "rows": info.rows, "columns": info.columns, "schema": info.schema}
 
 
+def _pipeline_file(source: Dict[str, Any], base_dir: str) -> Tuple[str, Optional[str], Dict[str, Any]]:
+    """The path, the type and the read options of a dataset that a pipeline names. Pickle files are never read."""
+    import os
+
+    from databroom.core import file_io
+
+    file, file_type, options = source.get("path"), source.get("file_type"), source.get("read_options") or {}
+    if not isinstance(file, str) or not file:
+        raise CoreOperationError("invalid_pipeline", "A dataset of the pipeline has no path")
+    if not isinstance(options, dict) or not all(isinstance(source.get(key) or "", str)
+                                                for key in ("file_type", "sha256")):
+        raise CoreOperationError("invalid_pipeline", "The pipeline does not say well how a dataset is read")
+    full = file if os.path.isabs(file) else os.path.join(base_dir, file)
+    file_type = file_type or file_io.detect_file_type(full)
+    if file_type in _EXCLUDED_TYPES:
+        raise CoreOperationError("unsupported_file", f"{file_type} files cannot be read from a pipeline")
+    return full, file_type, {key: value for key, value in options.items() if key != "trust_pickle"}
+
+
 def pipeline_sources(document: Dict[str, Any], base_dir: str, aliases: List[str]) -> Dict[str, Any]:
     """The pipeline's own datasets among ``aliases`` as sources :func:`register_datasets` reads: relative
     paths from ``base_dir`` (the pipeline's folder), their ``sha256`` kept, never a pickle file."""
     import os
 
-    from databroom.core import file_io
-
     sources: Dict[str, Any] = {}
     for alias, source in (document.get("datasets") or {}).items():
-        if alias not in aliases or not isinstance(source, dict):
-            continue
-        file = source.get("path")
-        if not isinstance(file, str) or not file:
-            raise CoreOperationError("invalid_pipeline", f"The dataset '{alias}' of the pipeline has no path")
-        full = file if os.path.isabs(file) else os.path.join(base_dir, file)
-        file_type = source.get("file_type") or file_io.detect_file_type(full)
-        if file_type in _EXCLUDED_TYPES:
-            raise CoreOperationError("unsupported_file", f"{file_type} files cannot be read from a pipeline")
-        options = dict(source.get("read_options") or {})
-        options.pop("trust_pickle", None)
-        sources[alias] = dict(source, path=os.path.abspath(full), file_type=file_type, read_options=options)
+        if alias in aliases and isinstance(source, dict):
+            full, file_type, options = _pipeline_file(source, base_dir)
+            sources[alias] = dict(source, path=os.path.abspath(full), file_type=file_type, read_options=options)
     return sources
 
 
@@ -1794,15 +1803,7 @@ def snapshot_from_source(source: Dict[str, Any], base_dir: str, path: str) -> Di
     from databroom.core.snapshots import SnapshotError, verify_snapshot
     from databroom.core.snapshots import write_snapshot as core_write
 
-    file = source.get("path")
-    if not isinstance(file, str) or not file:
-        raise CoreOperationError("invalid_pipeline", "A dataset of the pipeline has no path")
-    full = file if os.path.isabs(file) else os.path.join(base_dir, file)
-    file_type = source.get("file_type") or file_io.detect_file_type(full)
-    if file_type in _EXCLUDED_TYPES:
-        raise CoreOperationError("unsupported_file", f"{file_type} files cannot be read from a pipeline")
-    options = dict(source.get("read_options") or {})
-    options.pop("trust_pickle", None)
+    full, file_type, options = _pipeline_file(source, base_dir)
     try:
         if source.get("sha256"):
             verify_snapshot(full, source["sha256"])
