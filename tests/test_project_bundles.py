@@ -245,6 +245,16 @@ def test_a_file_that_cannot_be_chosen_stops_it(api, full, sent, data_dir, tmp_pa
     assert not (tmp_path / "far").exists()
 
 
+def test_a_pickle_cannot_be_chosen_for_a_file_that_did_not_come(api, full, out_dir, tmp_path):  # noqa: F811
+    without = Path(ok(export(api, out_dir))["written"])
+    close(api)
+    place = next(item["place"] for item in ok(inspect(api, without))["missing"] if item["kind"] == "data")
+    pickled = tmp_path / "table.pkl"
+    pd.DataFrame({"a": [1, 2]}).to_pickle(pickled)
+    assert failed(bring(api, without, tmp_path / "far", files={place: str(pickled)})) == (400, "unsupported_file")
+    assert not (tmp_path / "far").exists()
+
+
 def test_the_files_of_an_imported_workflow_go_with_the_project(api, datasets, out_dir, data_dir, tmp_path):  # noqa: F811, E501
     document = core_workflow.new_workflow("Theirs").document
     document["definition"].update(
@@ -326,6 +336,7 @@ def first_source(**about):
 
 UNSAFE = {
     "a linked source": first_source(storage="linked", path="C:/Windows/win.ini"),
+    "a source that is linked by its place": first_source(storage="linked"),
     "a source of the network": first_source(path="//server/share/x.csv"),
     "a source out of the folder": first_source(path="../../x.csv"),
     "a source with a drive": first_source(path="C:/x.csv"),

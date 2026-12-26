@@ -7,11 +7,12 @@ import shutil
 import zipfile
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from databroom import workflow as core_workflow
 
 from databroom_gui.projects import trust
-from databroom_gui.services import function_runner
+from databroom_gui.services import core_adapter, function_runner
 
 from tests.test_components import follow, operation, save_function, through
 from tests.test_workflow_parameters import declared, project_values
@@ -160,13 +161,29 @@ def test_a_choice_that_cannot_be_is_refused_and_nothing_is_added(api, sent, data
     folder = another_project(api, tmp_path)
     data_dir.mkdir()
     (data_dir / "notes.docx").write_text("x", encoding="utf-8")
+    pd.DataFrame({"loan_id": [1]}).to_pickle(data_dir / "loans.pkl")
     for choice, error in (({"s_loans": {"dataset": "ds_none"}}, (404, "dataset_not_found")),
                           ({"s_loans": {"file": str(data_dir / "none.csv")}}, (404, "not_found")),
                           ({"s_loans": {"file": str(data_dir / "notes.docx")}}, (400, "unsupported_file")),
+                          ({"s_loans": {"file": str(data_dir / "loans.pkl")}}, (400, "unsupported_file")),
                           ({"joined": {"own": True}}, (422, "invalid_request"))):
         assert failed(bring(api, sent, **choice)) == error
     assert bring(api, sent, s_loans={}).status_code == 422
     assert ok(api.get("/api/workflows")) == [] and left_over(folder) == ([], [])
+
+
+def test_a_project_that_is_closed_meanwhile_does_not_get_it(api, sent, tmp_path, monkeypatch):
+    first = another_project(api, tmp_path)
+    real, projects = core_adapter.extract_bundle, []
+
+    def extract(*args, **options):
+        projects.append(another_project(api, tmp_path, "Later"))  # while the file is taken out
+        return real(*args, **options)
+
+    monkeypatch.setattr(core_adapter, "extract_bundle", extract)
+    assert failed(bring(api, sent)) == (409, "no_project")
+    assert ok(api.get("/api/workflows")) == []
+    assert [left_over(folder) for folder in (first, *projects)] == [([], [])] * 2
 
 
 def test_only_the_values_that_were_chosen_go(api, datasets, out_dir):  # noqa: F811
