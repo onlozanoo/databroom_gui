@@ -9,7 +9,8 @@ A module has an example by having a file here, called like its id with ``_`` for
     def build(project, language): ...               # fills a new project (see kit.Project)
 
 Everything is made with the app itself, so an example is always a project that this version saves. A file is written
-again only when what it has changes: the dates and the ids that the app makes up do not count.
+again only when what it has changes: the dates, the ids that the app makes up and the version that wrote it do not
+count.
 """
 
 import argparse
@@ -32,7 +33,7 @@ from databroom_gui.projects import manifest as mf  # noqa: E402
 from databroom_gui.projects.examples import FOLDER  # noqa: E402
 from databroom_gui.projects.session import ProjectSession  # noqa: E402
 
-_NOT_COMPARED = {"created_at", "updated_at", "written_by", "last_opened"}
+_NOT_COMPARED = {"created_at", "updated_at", "written_by", "last_opened", "databroom_version"}
 
 
 def examples() -> Iterator[Tuple[str, str]]:
@@ -76,8 +77,8 @@ def _plain(value: Any, names: Dict[str, str]) -> Any:
 
 
 def content(bundle: Path) -> Dict[str, Any]:
-    """What a bundle has, the same each time it is made: the files by name, those of JSON without dates, and what the
-    app calls with a made-up id by its name."""
+    """What a bundle has, the same each time it is made: the files by name, those of JSON without dates or the
+    version that wrote them, and what the app calls with a made-up id by its name."""
     with zipfile.ZipFile(bundle) as archive:
         files = {name: archive.read(name) for name in archive.namelist() if name != "manifest.json"}
     manifest = json.loads(files[mf.MANIFEST_NAME])
