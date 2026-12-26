@@ -1,18 +1,18 @@
 .shell {
   display: grid;
   grid-template-areas:
-    "topbar topbar"
-    "side main"
-    "status status";
+    "topbar topbar topbar"
+    "side wiki main"
+    "status status status";
   grid-template-rows: var(--topbar-height) minmax(0, 1fr) var(--statusbar-height);
-  /* the width is the user's (SidePanelResizer), up to 45 % of the window */
-  grid-template-columns: min(var(--sidepanel-width), 45vw) minmax(0, 1fr);
+  /* the width is the user's (SidePanelResizer), up to 45 % of the window; the guide takes none while it is closed */
+  grid-template-columns: min(var(--sidepanel-width), 45vw) auto minmax(0, 1fr);
   height: 100vh;
   min-width: 1024px;
 }
 
 .shell[data-collapsed] {
-  grid-template-columns: 2.5rem minmax(0, 1fr);
+  grid-template-columns: 2.5rem auto minmax(0, 1fr);
 }
 
 .main {

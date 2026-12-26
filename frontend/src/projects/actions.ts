@@ -91,6 +91,8 @@ export function useProjectActions() {
   const enter = useCallback((_state: ProjectState) => show({ kind: "modules" }), [show]);
 
   return {
+    /** Do something that leaves the open project, once the user has decided about what is not saved. */
+    guarded,
     newProject: () => guarded((discard) => show({ kind: "new", discard })),
     openProject: () => guarded((discard) => show({ kind: "open", discard })),
     importProject: () => guarded((discard) => show({ kind: "importBundle", discard })),

@@ -6,6 +6,7 @@ import { useProject, useSelectModule } from "../api/projects";
 import type { ProjectState } from "../api/types";
 import { findModule } from "../modules/registry";
 import { useProjectActions } from "../projects/actions";
+import { GuideDock } from "../wiki/Guide";
 import { WorkspaceDialogs } from "../workspace/WorkspaceDialogs";
 import styles from "./AppShell.module.css";
 import { useSidePanel } from "./panelWidth";
@@ -23,7 +24,8 @@ export function AppShell() {
   return <Shell project={project.data} />;
 }
 
-/** Fixed layout (DESIGN_GUIDE section 5): top bar, workspace panel, active module, status bar. */
+/** Fixed layout (DESIGN_GUIDE section 5): top bar, workspace panel, guide of the module when it is open, active module,
+ *  status bar. */
 function Shell({ project }: { project: ProjectState }) {
   const { t } = useTranslation();
   const { moduleId } = useParams();
@@ -57,13 +59,14 @@ function Shell({ project }: { project: ProjectState }) {
 
   return (
     <div className={styles.shell} data-collapsed={collapsed || undefined}>
-      <TopBar project={project} />
+      <TopBar project={project} module={module} />
       <SidePanel
         Context={module?.Context}
         collapsed={collapsed}
         onToggle={collapsible && module ? () => setCollapsed(module.id, !collapsed) : undefined}
       />
       {!collapsed && <SidePanelResizer />}
+      {module && <GuideDock key={module.id} module={module} />}
       <main className={styles.main}>
         {module ? (
           // a module may load its code when it is first opened (docs/modules.md)

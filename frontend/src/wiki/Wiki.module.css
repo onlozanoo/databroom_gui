@@ -1,0 +1,303 @@
+/* The guide beside a module (GuidePanel) and on its own (GuidePage) */
+.dock {
+  grid-area: wiki;
+  display: flex;
+  min-height: 0;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-width: 40vw;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.resizer {
+  position: relative;
+  z-index: 2;
+  width: 6px;
+  margin: 0 -3px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resizer:hover,
+.resizer:focus-visible {
+  background: var(--accent);
+}
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.away {
+  margin-left: auto;
+}
+
+.body {
+  position: relative; /* what is hidden for the eyes is out of the flow: without this it would lengthen the window */
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.message {
+  padding: var(--space-4);
+}
+
+/* A page */
+.article {
+  padding: var(--space-4);
+  scroll-margin-top: 100vh; /* a page is shown from the top, with what is over it */
+  overflow-wrap: anywhere;
+}
+
+.article:focus,
+.article [tabindex="-1"]:focus {
+  outline: none;
+}
+
+.article > :first-child {
+  margin-top: 0;
+}
+
+.article :is(h1, h2, h3) {
+  margin: var(--space-6) 0 var(--space-2);
+  scroll-margin-top: var(--space-3);
+}
+
+.article h1 {
+  font: var(--text-title);
+}
+
+.article h2 {
+  font: 700 16px/24px var(--font-sans);
+}
+
+.article h3 {
+  font: 700 14px/20px var(--font-sans);
+}
+
+.article :is(p, ul, ol, pre, blockquote) {
+  margin: 0 0 var(--space-3);
+}
+
+.article :is(ul, ol) {
+  padding-left: 20px;
+}
+
+.article li {
+  margin-bottom: var(--space-1);
+}
+
+.article li > :is(ul, ol, p) {
+  margin: var(--space-1) 0;
+}
+
+.article a {
+  color: var(--accent);
+}
+
+.article code {
+  padding: 0 3px;
+  border-radius: var(--radius-cell);
+  background: var(--surface-alt);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.article pre {
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-control);
+  background: var(--surface-alt);
+}
+
+.article pre code {
+  padding: 0;
+  background: none;
+  overflow-wrap: normal;
+}
+
+.article blockquote {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--accent);
+  background: var(--surface-alt);
+}
+
+.article blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.article img {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.article [data-table] {
+  margin: 0 0 var(--space-3);
+  overflow-x: auto;
+}
+
+.article table {
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+
+.article :is(th, td) {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.article th {
+  background: var(--surface-alt);
+  font: var(--text-label);
+}
+
+.beside {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.previous,
+.next {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.next {
+  margin-left: auto;
+}
+
+.example {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-3);
+}
+
+.example :is(p) {
+  margin: 0;
+}
+
+.isOpen {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* The pages there are */
+.contents {
+  padding: var(--space-3);
+}
+
+.contents ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contents h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  padding: 0 var(--space-2);
+  color: var(--muted);
+  font: var(--text-label);
+}
+
+.contents a {
+  display: block;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.contents a:hover {
+  background: var(--surface-alt);
+}
+
+.contents a[aria-current] {
+  box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--surface-alt);
+  font-weight: 700;
+}
+
+/* On its own */
+.whole {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 760px);
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-6);
+}
+
+.side {
+  position: sticky;
+  top: var(--space-4);
+  align-self: start;
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow: auto;
+}
+
+.guides {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guides li {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.guides h2 {
+  margin: 0;
+  font: 700 16px/24px var(--font-sans);
+}
+
+.guides p {
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.guides a {
+  color: var(--accent);
+}
+
+/* Where a module has nothing yet */
+.start {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+}
+
+.start p {
+  margin: 0;
+}
+
+.start .example {
+  justify-items: center;
+}

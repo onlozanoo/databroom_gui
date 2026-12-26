@@ -1,4 +1,4 @@
-import { Blocks, FolderOpen, Settings } from "lucide-react";
+import { Blocks, BookOpen, FolderOpen, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet } from "react-router";
 
@@ -9,6 +9,7 @@ import styles from "./Home.module.css";
 const NAV = [
   { to: "/", key: "home.projects", icon: FolderOpen, end: true },
   { to: "/modules", key: "home.modules", icon: Blocks, end: false },
+  { to: "/guide", key: "guide.title", icon: BookOpen, end: false },
   { to: "/settings", key: "home.settings", icon: Settings, end: false },
 ];
 

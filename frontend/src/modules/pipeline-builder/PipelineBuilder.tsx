@@ -21,6 +21,7 @@ import { givenIn, useWorkflowRuns } from "../../api/workflowRuns";
 import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
+import { GuideStart } from "../../wiki/GuideStart";
 import type { WorkflowPlace } from "../../workspace/links";
 import { takesOf, type NodeValues } from "./Bindings";
 import { Canvas, type CanvasConnection, type CanvasHandle, type Selection } from "./Canvas";
@@ -752,6 +753,7 @@ function Builder({ project }: { project: ProjectState }) {
           {action("new", t("pipeline.new"), FilePlus2, true)}
           {action("import", t("pipeline.import"), FolderInput)}
         </div>
+        <GuideStart module="pipeline-builder" />
         {dialogs}
       </div>
     );

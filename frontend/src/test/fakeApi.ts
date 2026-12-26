@@ -101,6 +101,8 @@ interface FakeState {
   previews: Record<string, DatasetPreview>;
   recent: RecentProject[];
   recoverable: RecoverableProject[];
+  /** The example project of the guide of any module; null: there is none. */
+  example: ProjectState | null;
   folders: Record<string, FolderListing>;
   calls: { method: string; url: string; body: unknown }[];
   workflows: FakeWorkflows;
@@ -158,6 +160,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
     previews: {},
     recent: [],
     recoverable: [],
+    example: null,
     folders: {
       default: listing("C:\\Docs\\Databroom", [
         { name: "Ventas", path: "C:\\Docs\\Databroom\\Ventas", is_project: true },
@@ -1096,6 +1099,11 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
           const found = state.workflows.bundles.projects[body.path];
           return typeof found === "string" ? fail(found, 422) : json(receivedProject(found));
         }
+        case "POST /api/projects/example":
+          if (guard()) return fail("unsaved_changes", 409);
+          if (!state.example) return fail("example_not_found", 404);
+          state.project = state.example;
+          return json(state.project);
         case "POST /api/projects/import":
           if (guard()) return fail("unsaved_changes", 409);
           state.project = makeProject(body.name, { path: `${body.parent}\\${body.name}` });

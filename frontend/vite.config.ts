@@ -31,6 +31,8 @@ export default defineConfig({
     },
   },
   server: {
+    // the guides are in docs/wiki, outside this folder
+    fs: { allow: [".."] },
     proxy: { "/api": API_URL },
   },
   test: {
