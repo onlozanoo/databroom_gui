@@ -31,10 +31,12 @@ Databroom Core 1.0.2):
   receive is checked before it is opened, and its code does not run until you allow it.
 - **A guide in the app**, in English and Spanish: a quick start from nothing, and a detailed one with an example project
   that opens with a click.
-- **Fixed**: with Python 3.10 or 3.11 on Windows, a project with a file on a network computer that did not answer could not
-  export any data. On Windows, a setting or the list of recent projects could be lost if two parts of the app used it at
-  once. Several results that were wrong are corrected in Core, and so are some generated scripts: see [what changes in
-  Core 1.0.2](https://pypi.org/project/databroom/1.0.2/).
+- **Fixed**: after an update, the browser could go on showing the earlier version of the app. If you come from 1.0.1 and do
+  not see the new module or the **Guide**, reload the page once with F5; it will not be needed again.
+- **Also fixed**: with Python 3.10 or 3.11 on Windows, a project with a file on a network computer that did not answer
+  could not export any data. On Windows, a setting or the list of recent projects could be lost if two parts of the app
+  used it at once. Several results that were wrong are corrected in Core, and so are some generated scripts: see [what
+  changes in Core 1.0.2](https://pypi.org/project/databroom/1.0.2/).
 
 Projects of earlier versions open as they are. Once saved with workflows, version 1.0.1 still opens them and keeps the
 workflows without showing them.
