@@ -5,6 +5,7 @@ import os
 import threading
 import webbrowser
 from typing import List, Optional
+from urllib.parse import quote
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -26,13 +27,15 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     import uvicorn
 
+    from databroom_gui import __version__
     from databroom_gui.api.app import create_app
     from databroom_gui.api.security import LOOPBACK_HOSTS
     from databroom_gui.services.function_runner import functions
 
     url = f"http://{args.host}:{args.port}/"
     if not args.no_browser:
-        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+        # an address for each version: the page of 1.0.1 or earlier may still be kept by the browser under the plain one
+        threading.Timer(1.0, webbrowser.open, args=(f"{url}?v={quote(__version__)}",)).start()
     print(f"Databroom GUI running at {url} (Ctrl+C to stop)")
 
     class Server(uvicorn.Server):

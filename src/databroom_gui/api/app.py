@@ -22,6 +22,9 @@ from databroom_gui.services.script_runner import ScriptRunner
 from databroom_gui.services.tasks import TaskManager
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+# The page names the files of its version. A browser that is not told to ask for it again may keep it for days, and
+# after an update it goes on showing the earlier app. The files in assets/ have another name when they change.
+ASK_AGAIN = {"Cache-Control": "no-cache"}
 
 _NOT_BUILT = """<!doctype html><html><body style="font-family:sans-serif;padding:24px">
 <h1>databroom</h1><p>The frontend is not built. Run <code>npm run build</code> in
@@ -73,10 +76,10 @@ def create_app(static_dir: Optional[Path] = None, allowed_hosts: Iterable[str] =
             raise HTTPException(status_code=404)
         candidate = (static_dir / path).resolve()
         if path and candidate.is_file() and static_dir.resolve() in candidate.parents:
-            return FileResponse(candidate)
+            return FileResponse(candidate, headers=ASK_AGAIN)
         index = static_dir / "index.html"
         if index.is_file():
-            return FileResponse(index)
-        return HTMLResponse(_NOT_BUILT)
+            return FileResponse(index, headers=ASK_AGAIN)
+        return HTMLResponse(_NOT_BUILT, headers=ASK_AGAIN)
 
     return app

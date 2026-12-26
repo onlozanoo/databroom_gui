@@ -62,6 +62,35 @@ def test_spa_fallback_serves_index(client):
     assert client.get("/assets/app.js").status_code == 200
 
 
+def test_the_browser_asks_for_the_page_again(client, tmp_path):
+    """Without it, after an update the browser went on showing the page it kept, that is the earlier app."""
+    (tmp_path / "favicon.svg").write_text("<svg/>", encoding="utf-8")
+    for path in ("/", "/m/pipeline-builder", "/favicon.svg"):
+        assert client.get(path).headers["cache-control"] == "no-cache"
+
+
+def test_each_version_opens_an_address_of_its_own(monkeypatch):
+    """The page of a version that did not say so (1.0.1 and earlier) may still be kept under the plain address."""
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from databroom_gui import cli
+
+    opened = []
+
+    class Now:
+        def __init__(self, _seconds, action, args):
+            self.start = lambda: action(*args)
+
+    monkeypatch.setattr(threading, "Timer", Now)
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    monkeypatch.setattr(uvicorn.Server, "run", lambda server: setattr(server, "started", True))
+    assert cli.main(["--port", "9000"]) == 0
+    assert opened == [f"http://127.0.0.1:9000/?v={__version__}"]
+
+
 def test_unknown_api_route_is_404(client):
     assert client.get("/api/does-not-exist").status_code == 404
 
