@@ -319,6 +319,8 @@ export const publishRun = (id: string, run: string, targets: Record<string, Publ
 /** A complete run as it was written down: with what it read and wrote, and without the columns of each node. */
 export interface RunRecord {
   run_id: string;
+  /** It came with the workflow, from another project. */
+  imported?: boolean;
   scope: RunScope;
   targets: string[];
   status: RunStatus;

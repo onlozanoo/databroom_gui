@@ -161,6 +161,14 @@ app or the computer stops before you save, **Home** offers **Recover** or **Disc
 sessions. The copy also keeps the text you have not saved yet in the tabs of the Code module, and what you could undo
 and redo. After a normal close, **Continue** takes you back to the dataset and view you were in.
 
+**Export…**, in the card of the open project on the start page, writes the whole project to **one file** (`.broomflow`), to
+send it or to keep it. You see what goes and what it takes: your data, the snapshots, the record of the runs and the older
+versions go only if you tick them. **Import…** makes a new project from one of those files, in a new folder. It first shows
+what the file brings and lets you choose the data that did not come. Nothing in it is run.
+
+If a file was moved, its dataset says so in Data Cleaning, and **Choose a file…** makes it read another one with the same
+steps.
+
 ### Import data
 
 CSV, TXT, TSV, Excel, JSON, Parquet and pickle. The dialog shows the first 50 rows and updates as you change the options:
@@ -390,8 +398,11 @@ The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files,
     **Run**.
 
 **Export…** writes the workflow as a file that
-[runs from the command line](https://github.com/onlozanoo/databroom_core/blob/main/docs/workflows.md) without the app:
-`databroom workflow run`. More in [docs/reference.md](docs/reference.md#pipeline-builder).
+[runs from the command line](https://github.com/onlozanoo/databroom_core/blob/main/docs/workflows.md) without the app,
+with `databroom workflow run`: alone (`.json`), or as a **bundle** (`.broomflow`) with the data, the snapshots and the record of
+its runs that you tick. **Import…** shows what either one brings before it is added to the project, and what each source
+should read: the file that came, a dataset of the project or another file. More in
+[docs/reference.md](docs/reference.md#pipeline-builder).
 
 ### Export data
 
@@ -486,7 +497,14 @@ Language, theme, the engine selected when importing, the time limit of scripts, 
   your data, also when that folder is synchronized or shared. Set the disk to 0 in **Settings** to write none, which also
   deletes those of the open project.
 - The snapshots of a project and of its workflows are copies of your data too (`snapshots/`, `workflows/snapshots/`), and
-  so are the datasets made from a workflow (`datasets/`). Exporting a workflow takes its own along.
+  so are the datasets made from a workflow (`datasets/`). A workflow exported as `.json` takes its own along, in a folder
+  beside it, and has the paths of your source files.
+- A bundle (`.broomflow`) has your data, your snapshots and the record of your runs only if you tick them, and it is not
+  encrypted. The values of the project's parameters go too, unless you untick them. It never has the results kept in
+  `.databroom/cache/`, the unsaved text of your scripts or the permissions to run code. Scripts and operations go as you
+  wrote them, with whatever is in them.
+- A bundle you receive is checked before anything is written: one with files that would end out of its folder, or that are
+  not what it says, is refused. Importing it runs nothing and installs nothing.
 - Other web pages cannot drive the app: it checks the host of each request and requires its own header on every write.
 - A script runs only after you confirm that you trust it. So does an operation written in Python that did not come from
   the app's editor on your computer: the app shows its code and asks. That trust is stored on your computer, for that

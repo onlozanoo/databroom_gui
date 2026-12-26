@@ -11,6 +11,7 @@ import type { DatasetLink } from "../api/published";
 import type { DataSource, DatasetEntry, Engine, EngineChoice, OwnOperation, ProjectState } from "../api/types";
 import type { NewDataset } from "../api/published";
 import type { Parameter } from "../api/parameters";
+import { noBundles, receivedWorkflow, type FakeBundles } from "./fakeBundles";
 import { codeIn, noCode, orderIn, type CodeBody, type FakeCode } from "./fakeCode";
 import { checkedRun, DECISION_NODES, omissions, portsIn } from "./fakeDecisions";
 import {
@@ -169,6 +170,7 @@ export interface FakeWorkflows {
   components: Record<string, { name: string; gone?: boolean; versions: FakeVersion[] }>;
   /** What the code of the workflows is like. */
   code: FakeCode;
+  bundles: FakeBundles;
 }
 
 export interface FakeVersion {
@@ -189,7 +191,7 @@ export const fakeSnapshot = (taken: number): NodeSnapshot => ({
 export const noWorkflows = (): FakeWorkflows => ({
   documents: {}, refuse: null, exported: [], files: {}, columns: {}, engines: {}, subpipelines: {},
   rounds: {}, runs: {}, history: {}, failing: {}, chosen: {}, checks: {}, notices: [], dtypes: {}, lost: [], gone: [], holdRun: null, refuseRun: null, published: [], snapshots: {}, links: {},
-  refuseDatasets: null, issues: [], refuseSnapshot: null, components: {}, code: noCode(),
+  refuseDatasets: null, issues: [], refuseSnapshot: null, components: {}, code: noCode(), bundles: noBundles(),
 });
 
 interface Server {
@@ -613,6 +615,10 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
     }
     if (path === "/api/workflows/component") return change(body.document, body.node, body.mode, body.digest);
     if (path === "/api/workflows/collapse") return collapsed(body.document, body.nodes, body.label);
+    if (path === "/api/workflows/inspect") {
+      const file = state.files[body.path];
+      return file ? server.json(receivedWorkflow(file, state.bundles.received[body.path])) : server.fail("not_found", 404);
+    }
     if (path === "/api/workflows/import") {
       return state.files[body.path] ? add(state.files[body.path]) : server.fail("not_found", 404);
     }
@@ -652,13 +658,23 @@ export function workflowRoutes(state: FakeWorkflows, server: Server) {
       return set(id, document);
     }
     if (route[2]) {
-      const target = `${body.folder}\\${body.name}.json`;
+      const live = state.documents[id].definition.nodes.filter((node) => node.component?.mode === "live");
+      const names = [...new Set(live.map((node) => String(node.component!.name)))];
+      const outer = worthOf(state.documents[id], ...server.parameters())
+        .filter((item) => item.level === "project" || item.level === "global");
+      if (method === "GET") {
+        return server.json({
+          files: [], runs: state.history[id]?.length ?? 0, live: names,
+          inherited: outer.map((item) => ({ id: item.id, type: item.type, value: item.value, level: item.level })), ...state.bundles.contents,
+        });
+      }
+      const target = `${body.folder}\\${body.name}${body.format === "bundle" ? ".broomflow" : ".json"}`;
       if (state.exported.includes(target) && !body.overwrite) return server.fail("file_exists", 409);
       state.exported.push(target);
-      const followed = state.documents[id].definition.nodes.filter((node) => node.component?.mode === "live");
-      const inherited = worthOf(state.documents[id], ...server.parameters())
-        .filter((item) => item.level === "project" || item.level === "global").map((item) => item.id);
-      return server.json({ written: target, inherited, pinned: [...new Set(followed.map((node) => String(node.component!.name)))] });
+      return server.json({
+        written: target, bytes: 2048, inherited: body.parameters, pinned: body.follow ? [] : names,
+        requires: body.format === "bundle" ? state.bundles.requires : [],
+      });
     }
     if (method === "DELETE") {
       delete state.documents[id];

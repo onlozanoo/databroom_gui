@@ -35,6 +35,7 @@ from databroom_gui.config import config_dir, sessions_dir
 from databroom_gui.projects import manifest as mf
 from databroom_gui.projects import snapshots as sn
 from databroom_gui.projects.errors import ProjectError
+from databroom_gui.services.paths import real_path
 
 if os.name == "nt":
     import msvcrt
@@ -60,7 +61,7 @@ class Hold:
         if is_session(folder):
             self.file = folder.with_name(folder.name + ".lock")
         else:
-            key = os.path.normcase(str(folder.resolve()))
+            key = os.path.normcase(str(real_path(folder)))
             self.file = config_dir() / "open" / f"{hashlib.sha256(key.encode('utf-8')).hexdigest()[:24]}.lock"
         self.owned = False
         self._handle: Any = None
@@ -309,7 +310,7 @@ def discard(folder: Path) -> None:
 # -- quick sessions -----------------------------------------------------------------------------------
 def is_session(folder: Path) -> bool:
     """Only folders the app made for quick sessions are ever deleted whole."""
-    return folder.name.startswith(SESSION_PREFIX) and folder.resolve().parent == sessions_dir().resolve()
+    return folder.name.startswith(SESSION_PREFIX) and real_path(folder).parent == real_path(sessions_dir())
 
 
 def new_session_folder() -> Path:

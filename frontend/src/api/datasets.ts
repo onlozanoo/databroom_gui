@@ -349,6 +349,23 @@ export function useSaveParquetCopy() {
   };
 }
 
+/** Read another file in the place of a dataset's, with the same steps. If the one before is not there, every dataset
+ *  that read it reads this one; otherwise it can be undone. */
+export function useChangeSource() {
+  const queryClient = useQueryClient();
+  const mutation = useProjectMutation(({ datasetId, path }: { datasetId: string; path: string }) =>
+    runTask<ProjectState>("PUT", `/datasets/${encodeURIComponent(datasetId)}/source-file`, { path }),
+  );
+  return {
+    ...mutation,
+    run: async (variables: { datasetId: string; path: string }) => {
+      const state = await mutation.mutateAsync(variables);
+      await queryClient.invalidateQueries({ queryKey: datasetsKey });
+      return state;
+    },
+  };
+}
+
 /** Read a dataset's source with other options, rows or engine; its steps are kept and run again (undoable). */
 export function useSetRead() {
   const queryClient = useQueryClient();

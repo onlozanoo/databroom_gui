@@ -18,7 +18,7 @@ whose nodes are those of the loop, and nothing of it is written.
 import copy
 from functools import partial
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Collection, Dict, List, Optional, Sequence, Tuple
 
 from databroom_gui.projects.errors import ProjectError, check_name
 from databroom_gui.projects.manifest import now_iso
@@ -134,29 +134,36 @@ class WorkflowRunsMixin:
                       "steps": [{key: step[key] for key in keys if key in step} for step in full["steps"]]}
         return definition, self._full_key(dict(full, engine=dataset.get("engine")))
 
-    def _portable(self, document: Dict[str, Any]) -> Dict[str, Any]:
+    def _portable(self, document: Dict[str, Any], missing: bool = False, follow: bool = False,
+                  inherited: Optional[Collection[str]] = None) -> Dict[str, Any]:
         """``document`` as it is exported: each source that is a dataset of the project says which file it reads and
         with which history, so Core runs it without the project and gives the same data. A source that gives its
         snapshot says it when it can. The file of a linked dataset says its content, to go with the workflow. A node
-        that follows the latest version of something has the one there is now."""
-        exported = copy.deepcopy(self._resolved(document))
+        that follows the latest version of something has the one there is now, unless it has to ``follow`` it still.
+        ``missing``: a file that is not there does not stop it. ``inherited``: which of the parameters that take their
+        value from the project or the computer have it written (``None``: all)."""
+        followed = {} if follow else self._followed(document)
+        exported = core_adapter.resolve_components(document, followed) if followed else document
+        exported = copy.deepcopy(core_adapter.with_parameter_values(exported, self._outer_parameters(),
+                                                                    inherited=inherited))
         for loop, node in core_adapter.every_node(exported):
             component = node.get("component") or {}
-            if component.get("mode") == "live" and "snapshot" not in node:
+            if component.get("mode") == "live" and "snapshot" not in node and not follow:
                 name = component.get("name") or component["id"]
                 raise ProjectError("component_missing", f"The latest version of '{name}' cannot be read",
                                    status_code=409, details={"node_id": loop or node["id"], "name": name})
         for node in exported["definition"]["nodes"]:
             frozen = "snapshot" in node
             try:
-                read = self._source_read(node, missing=frozen)
+                read = self._source_read(node, missing=frozen or missing)
             except ProjectError:
                 if not frozen:
                     raise
                 read = None
             if read is not None:
-                node["config"]["definition"] = read[0]
-                source = self._require()["sources"][self._dataset_of(node["config"]["source"])["source"]]
+                dataset = self._dataset_of(node["config"]["source"])
+                node["config"].update(definition=read[0], source=dataset["name"])  # its id says nothing elsewhere
+                source = self._require()["sources"][dataset["source"]]
                 if is_managed(source) and source.get("sha256") and Path(read[0]["path"]).is_file():
                     read[0]["sha256"] = source["sha256"]
         return exported

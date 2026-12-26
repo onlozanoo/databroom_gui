@@ -26,7 +26,8 @@ import { takesOf, type NodeValues } from "./Bindings";
 import { Canvas, type CanvasConnection, type CanvasHandle, type Selection } from "./Canvas";
 import { copyItems, misplaced, pasteItems, type Clip } from "./clipboard";
 import { firstSettings, LOOKING, valuesFor, withPlaces, written, type Bindings, type Reconfigure } from "./decisions";
-import { DeleteWorkflowDialog, ExportWorkflowDialog, ImportWorkflowDialog, NewWorkflowDialog } from "./Dialogs";
+import { DeleteWorkflowDialog, NewWorkflowDialog } from "./Dialogs";
+import { ExportWorkflowDialog, ImportWorkflowDialog } from "./TransferDialogs";
 import {
   applyGraphEdit, groupOf, groupsOf, isFrozen, itemBoxes, newId, notesOf, portsOf, type Point,
 } from "./graphAdapter";

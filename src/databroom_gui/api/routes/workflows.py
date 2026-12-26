@@ -1,8 +1,9 @@
 import json
+from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from databroom_gui.api.routes.datasets import MAX_WINDOW_ROWS
 from databroom_gui.api.routes.tasks import as_task
@@ -133,14 +134,38 @@ class ProjectSnapshotBody(BaseModel):
     snapshot: str  # one of the project's, taken in Data Cleaning
 
 
-class ImportBody(BaseModel):
+class FileBody(BaseModel):
     path: str
+
+
+class SourceChoice(BaseModel):
+    """What a source of an imported workflow reads: a dataset of the project, another file or the one it says."""
+
+    dataset: Optional[str] = None
+    file: Optional[str] = None
+    own: bool = False
+
+    @model_validator(mode="after")
+    def _only_one(self) -> "SourceChoice":
+        if [bool(self.dataset), bool(self.file), self.own].count(True) != 1:
+            raise ValueError("choose 'dataset', 'file' or 'own'")
+        return self
+
+
+class ImportBody(FileBody):
+    sources: Dict[str, SourceChoice] = {}  # by the node that names each one in what was inspected
 
 
 class ExportBody(BaseModel):
     folder: str
     name: Optional[str] = None
     overwrite: bool = False
+    format: Literal["json", "bundle"] = "json"
+    data: bool = False  # in a bundle: the files its sources read,
+    snapshots: bool = False  # those of its frozen steps and of what it carries
+    runs: bool = False  # and the record of its runs, which names files of this computer
+    parameters: Optional[List[str]] = None  # those whose value, of the project or the computer, is written; null = all
+    follow: bool = False  # what it follows stays so, instead of being fixed at its version
 
 
 def _name(request: Request, workflow_id: str) -> str:
@@ -237,10 +262,22 @@ def create(body: CreateBody, request: Request) -> Dict[str, Any]:
     return _session(request).create_workflow(body.name)
 
 
+@router.post("/workflows/inspect")
+def inspect_file(body: FileBody, request: Request) -> Dict[str, Any]:
+    """What a workflow file or a bundle would bring: its ``sources`` and whether their files are there, what else is
+    ``missing``, the ``functions`` it has and whether they are trusted here, and the ``packages`` it was used with.
+    Nothing is written or run."""
+    return _session(request).inspect_workflow_file(body.path)
+
+
 @router.post("/workflows/import")
-def import_file(body: ImportBody, request: Request) -> Dict[str, Any]:
-    """Copy a workflow file into the project. Nothing in it is run."""
-    return _session(request).import_workflow(body.path)
+def import_file(body: ImportBody, request: Request):
+    """Copy a workflow file or what a bundle has into the project, or a task. Nothing in it is run. ``sources``: what
+    to read in the place of the files it names."""
+    session = _session(request)
+    return as_task(request, "import", Path(body.path).name, None,
+                   lambda: session.import_workflow(body.path, {key: choice.model_dump()
+                                                               for key, choice in body.sources.items()}))
 
 
 @router.get("/workflows/{workflow_id}")
@@ -271,9 +308,21 @@ def remove(workflow_id: str, request: Request) -> Dict[str, Any]:
     return _session(request).remove_workflow(workflow_id)
 
 
+@router.get("/workflows/{workflow_id}/export")
+def export_contents(workflow_id: str, request: Request) -> Dict[str, Any]:
+    """What can go with a workflow, to choose it before exporting: ``files`` and their size, how many ``runs``, the
+    parameters it takes from outside (``inherited``) and what it follows (``live``)."""
+    return _session(request).workflow_export(workflow_id)
+
+
 @router.post("/workflows/{workflow_id}/export")
-def export(workflow_id: str, body: ExportBody, request: Request) -> Dict[str, Any]:
-    return _session(request).export_workflow(workflow_id, body.folder, body.name, body.overwrite)
+def export(workflow_id: str, body: ExportBody, request: Request):
+    """Write a workflow to a file, alone or as a bundle, or a task."""
+    session = _session(request)
+    return as_task(request, "export", _name(request, workflow_id), None,
+                   lambda: session.export_workflow(workflow_id, body.folder, body.name, body.overwrite, body.format,
+                                                   body.data, body.snapshots, body.runs, body.parameters,
+                                                   body.follow))
 
 
 @router.post("/workflows/{workflow_id}/run")

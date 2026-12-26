@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import type { TaskSummary } from "../api/client";
 import type { Parameter } from "../api/parameters";
 import type { CacheUsage, Resources } from "../api/resources";
+import { filesIn, projectContents, receivedProject } from "./fakeBundles";
 import { ownRoutes, readSource, type FakeOwn } from "./fakeOwn";
 import { noWorkflows, workflowRoutes, type FakeWorkflows } from "./fakeWorkflows";
 import { OPERATIONS } from "./operations";
@@ -360,7 +361,7 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
       const guard = () => state.project?.dirty && !body?.discard;
       const manifest = state.project?.manifest;
       const datasetRoute = path.match(
-        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/remove-rows|\/source-rows|\/source|\/parquet-copy|\/sample|\/process-all|\/retry|\/steps\/[^/]+(?:\/move)?)?$/,
+        /^\/api\/datasets\/([^/]+)(\/preview|\/profile|\/code|\/notebook|\/steps|\/rows|\/preview-step|\/undo|\/redo|\/export|\/branch|\/copy|\/edit-cells|\/remove-rows|\/source-rows|\/source-file|\/source|\/parquet-copy|\/sample|\/process-all|\/retry|\/steps\/[^/]+(?:\/move)?)?$/,
       );
       if (datasetRoute && manifest && !["import", "import-preview", "count-rows", "separators"].includes(datasetRoute[1])) {
         const id = decodeURIComponent(datasetRoute[1]);
@@ -396,6 +397,12 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
             : others;
           state.previews[id] = { ...state.previews[id], total_rows: body.rows || 5_000_000 };
           state.project = { ...state.project!, dirty: true, samples };
+          return json(state.project);
+        }
+        if (route === "PUT /source-file") {
+          manifest.sources[dataset.source!] = { ...manifest.sources[dataset.source!], path: body.path };
+          state.previews[id] = makePreview(id);
+          state.project = { ...state.project!, dirty: true };
           return json(state.project);
         }
         if (route === "PUT /source") {
@@ -924,6 +931,13 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
               : [];
             return json({ ...found, files });
           }
+          if (params.get("files") === "true" && params.get("kind") === "workflow") {
+            const type = (file: string) => (file.endsWith(".json") ? "workflow" : "bundle");
+            return json({ ...found, files: filesIn(found.path, Object.keys(state.workflows.files), type) });
+          }
+          if (params.get("files") === "true" && params.get("kind") === "bundle") {
+            return json({ ...found, files: filesIn(found.path, Object.keys(state.workflows.bundles.projects), () => "bundle") });
+          }
           if (params.get("files") === "true" && params.get("kind") === "function") {
             const files = found.path === "C:\\Data"
               ? [{ name: "imported.py", path: "C:\\Data\\imported.py", file_type: "function", size: 300 }] : [];
@@ -1070,6 +1084,21 @@ export function installFakeApi(initial: Partial<FakeState> = {}) {
         case "POST /api/project/active-dataset":
           manifest!.ui.active_dataset = body.dataset_id;
           state.project = { ...state.project! };
+          return json(state.project);
+        case "GET /api/project/bundle":
+          return json(projectContents(state.workflows.bundles.project));
+        case "POST /api/project/bundle":
+          return json({
+            written: `${body.folder}\\${body.name}.broomflow`, bytes: 4096, requires: state.workflows.bundles.requires,
+            left_out: state.workflows.bundles.project.left_out ?? [],
+          });
+        case "POST /api/projects/bundle": {
+          const found = state.workflows.bundles.projects[body.path];
+          return typeof found === "string" ? fail(found, 422) : json(receivedProject(found));
+        }
+        case "POST /api/projects/import":
+          if (guard()) return fail("unsaved_changes", 409);
+          state.project = makeProject(body.name, { path: `${body.parent}\\${body.name}` });
           return json(state.project);
         case "POST /api/projects":
           if (guard()) return fail("unsaved_changes", 409);

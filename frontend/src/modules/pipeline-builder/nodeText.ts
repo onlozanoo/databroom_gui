@@ -85,6 +85,12 @@ const DECIDES: ReadonlySet<string> = new Set([IF, SWITCH, SELECT, ASSERT]);
 /** How many nodes a loop has inside. */
 export const insideText = (t: TFunction, node: WorkflowNode): string => t("loops.nodesInside", { count: bodyOf(node).nodes.length });
 
+/** The file that a source reads by itself, when the project has no dataset with its name. */
+export function ownFile(node: WorkflowNode): string | null {
+  const path = node.kind === "source" ? (node.config.definition as { path?: unknown } | undefined)?.path : null;
+  return typeof path === "string" ? path : null;
+}
+
 export function nodeText(
   t: TFunction, node: WorkflowNode, operations: Operation[], datasets: Pick<DatasetEntry, "name" | "steps">[],
   /** The nodes with code this computer has not confirmed. */
@@ -95,7 +101,8 @@ export function nodeText(
     const name = String(node.config.source ?? "");
     const dataset = datasets.find((item) => item.name === name);
     const step = stepOf(node);
-    const warning = !dataset ? t("pipeline.datasetMissing", { name })
+    const own = ownFile(node);
+    const warning = !dataset ? own ? undefined : t("pipeline.datasetMissing", { name })
       : step !== null && !dataset.steps.some((item) => item.id === step) ? t("pipeline.stepGone") : undefined;
     // one that gives its snapshot needs neither
     return { title, subtitle: kindText(t, node.kind), warning: isFrozen(node) ? undefined : warning };

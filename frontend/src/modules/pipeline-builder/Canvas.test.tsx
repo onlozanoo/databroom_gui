@@ -255,6 +255,8 @@ describe("Pipeline Builder", () => {
     await user.clear(path);
     await user.type(path, "C:\\Data{Enter}");
     await user.dblClick(await within(dialog).findByRole("button", { name: /limpieza\.json/ }));
+    dialog = await screen.findByRole("dialog", { name: "Import “Imported”" });
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Workflow" })).toHaveDisplayValue("Imported"));
 
     await user.click(screen.getByRole("button", { name: "Export…" }));

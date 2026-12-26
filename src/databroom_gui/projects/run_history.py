@@ -7,11 +7,13 @@ One file per workflow, apart from the project and from its undo history::
 
 Only complete runs are here (also failed and cancelled ones), not previews. A record holds no data of the tables,
 only paths, counts and messages. It is written when a run ends, without saving the project, and losing it loses
-nothing else: a file that cannot be read or written never stops a run.
+nothing else: a file that cannot be read or written never stops a run. A bundle can have the record of its workflow,
+and what comes in one is kept with ``imported``: those runs were of another project.
 
 :class:`RunHistoryMixin` is the part of ``ProjectSession`` that does it."""
 
 import json
+import math
 import os
 import uuid
 from pathlib import Path
@@ -23,6 +25,33 @@ FORMAT_NAME = "databroom-runs"
 FORMAT_VERSION = 1
 MAX_RUNS = 100  # of each workflow; the oldest go first
 MAX_ROUNDS = 20  # that failed, of each loop of a run
+
+# What is taken from a record that comes from somewhere else, and of which kind each thing has to be, so that it can be
+# shown: types, a set of values, [what a list has], {name: …} (with "?", it can be missing) or {ANY: …}
+ANY = "*"
+_NUMBER, _SCALAR = (int, float), (str, int, float, type(None))
+_CHECK = {"check": int, "name": str, "type": str, "columns": str, "limits": {ANY: _NUMBER}, "passed": bool,
+          "severity?": {"info", "warning", "critical"}, "n_rows?": int, "n_failed?": int, "pct_failed?": _NUMBER,
+          "reason?": str, "values": {ANY: _SCALAR}}
+_NODE = {
+    "node_id": str, "status": {"success", "failed", "blocked", "not_run", "cancelled", "skipped"}, "rows?": int,
+    "sample?": bool, "approximate?": bool, "cached?": bool, "engine?": str, "seconds": _NUMBER, "code?": str,
+    "message?": str, "failures": [{"message": str, "type": str, "seconds": _NUMBER}],
+    "fallback?": {"kind": {"input", "connection"}, "node": str},
+    "component?": {"id": str, "name?": str, "mode": {"pinned", "live"}, "digest": str},
+    "decision?": {"port": str, "also": [str]}, "omitted_by?": {"node": str, "port": str},
+    "branches?": {"used": [str], "missing": [str]}, "checks?": [_CHECK],
+    "rounds?": {"total": int, "failed": int, "done": int, "ran": [
+        {"number": int, "value?": _SCALAR, "status": {"failed"}, "message?": str, "node?": str}]},
+    "warnings?": [{"code": str, "message": str, "node?": str, "rounds?": {"count": int, "values": [_SCALAR]}}]}
+_RUN = {
+    "run_id": str, "mode": {"full"}, "scope": {"all", "until", "selection", "branch"}, "targets": [str],
+    "status": {"success", "partial", "failed", "cancelled"}, "seconds": _NUMBER, "started_at": str,
+    "automatic?": bool, "engine?": str, "nodes": [_NODE], "skipped_outputs?": {ANY: str},
+    "sources": {ANY: {"files": [{"path": str, "bytes?": int}]}},
+    "artifacts": [{"node_id?": str, "path?": str, "name?": str, "written_at?": str,
+                   "dataset?": {"id": str, "linked": bool}}],
+    "parameters?": [{"id": str, "type": str, "value?": _SCALAR, "level?": {"run", "workflow", "project", "global"}}]}
 
 
 def _file(folder: Path, workflow_id: str) -> Path:
@@ -41,6 +70,52 @@ def read(folder: Path, workflow_id: str) -> List[Dict[str, Any]]:
             and isinstance(run.get("nodes"), list)] if isinstance(runs, list) else []
 
 
+def document_of(runs: List[Dict[str, Any]]) -> Dict[str, Any]:
+    return {"format": FORMAT_NAME, "version": FORMAT_VERSION, "runs": runs[:MAX_RUNS]}
+
+
+def _taken(value: Any, shape: Any) -> Any:
+    """``value`` with only what ``shape`` says (see ``_RUN``). ``ValueError``: something in it is of another kind."""
+    if isinstance(shape, set):
+        right = isinstance(value, str) and value in shape
+    elif isinstance(shape, list):
+        right = isinstance(value, list)
+    elif isinstance(shape, dict):
+        right = isinstance(value, dict)
+    else:
+        right = isinstance(value, shape) and not (isinstance(value, float) and not math.isfinite(value))
+    if not right:
+        raise ValueError(f"{value!r:.80} is not of its kind")
+    if isinstance(shape, list):
+        return [_taken(item, shape[0]) for item in value]
+    if not isinstance(shape, dict):
+        return value
+    if ANY in shape:
+        return {key: _taken(item, shape[ANY]) for key, item in value.items()}
+    found = {}
+    for key, inner in shape.items():
+        name = key.rstrip("?")
+        if value.get(name) is not None:
+            found[name] = _taken(value[name], inner)
+        elif key == name:
+            raise ValueError(f"It has no '{name}'")
+        elif name in value:
+            found[name] = None
+    return found
+
+
+def from_outside(document: Any) -> List[Dict[str, Any]]:
+    """The runs of a record that comes in a bundle, without what the app does not know or could not show."""
+    runs = document.get("runs") if isinstance(document, dict) and document.get("format") == FORMAT_NAME else None
+    found = []
+    for run in runs[:MAX_RUNS] if isinstance(runs, list) else []:
+        try:
+            found.append({**_taken(run, _RUN), "imported": True})
+        except (ValueError, RecursionError):
+            continue
+    return found
+
+
 def keep(folder: Path, workflow_id: str, record: Dict[str, Any]) -> None:
     """Add a record, or put it in the place of the one of the same run."""
     runs = read(folder, workflow_id)
@@ -49,12 +124,15 @@ def keep(folder: Path, workflow_id: str, record: Dict[str, Any]) -> None:
         runs.insert(0, record)
     else:
         runs[known] = record
+    write(folder, workflow_id, runs)
+
+
+def write(folder: Path, workflow_id: str, runs: List[Dict[str, Any]]) -> None:
     target = _file(folder, workflow_id)
     temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary.write_text(json.dumps({"format": FORMAT_NAME, "version": FORMAT_VERSION, "runs": runs[:MAX_RUNS]},
-                                        ensure_ascii=False), encoding="utf-8")
+        temporary.write_text(json.dumps(document_of(runs), ensure_ascii=False), encoding="utf-8")
         os.replace(temporary, target)
     except OSError:
         pass

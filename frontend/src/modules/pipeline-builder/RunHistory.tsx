@@ -92,6 +92,7 @@ export function RunHistory({ project, workflow, document, describe }: {
                 <td>
                   {what(run)}
                   {run.automatic && <div>{t("pipeline.byItself")}</div>}
+                  {run.imported && <div>{t("pipeline.importedRun")}</div>}
                 </td>
                 <td>{t(`pipeline.state_${run.status === "success" && run.nodes.some(isWarned) ? "warned" : run.status}`)}</td>
                 <td>{seconds.format(run.seconds)}</td>

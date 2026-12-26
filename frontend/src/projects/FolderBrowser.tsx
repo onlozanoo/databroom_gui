@@ -18,11 +18,11 @@ const SHORTCUTS = {
 
 const LIST_TEXT = {
   data: "folders.listFiles", pipeline: "folders.listPipelines", function: "folders.listFunctions",
-  workflow: "folders.listWorkflows",
+  workflow: "folders.listWorkflows", bundle: "folders.listBundles",
 };
 const EMPTY_TEXT = {
   data: "folders.emptyFiles", pipeline: "folders.emptyPipelines", function: "folders.emptyFunctions",
-  workflow: "folders.emptyWorkflows",
+  workflow: "folders.emptyWorkflows", bundle: "folders.emptyBundles",
 };
 
 interface FolderBrowserProps {
@@ -44,7 +44,7 @@ interface FolderBrowserProps {
   selectedFile?: string | null;
   onSelectFile?: (file: DataFileEntry | null) => void;
   onActivateFile?: (file: DataFileEntry) => void;
-  /** "file" mode: data files (default), pipeline files (*.json) or Python files (*.py). */
+  /** "file" mode: which files are listed; data files if it is not said. */
   fileKind?: FileKind;
 }
 
