@@ -55,8 +55,8 @@ Issues = "https://github.com/onlozanoo/databroom_gui/issues"
 where = ["src"]
 
 [tool.setuptools.package-data]
-# Compiled frontend (npm run build writes it here)
-databroom_gui = ["static/*", "static/**/*", "projects/project.schema.json"]
+# Compiled frontend (npm run build writes it here), and the example projects of the guides (tools/wiki_examples)
+databroom_gui = ["static/*", "static/**/*", "projects/project.schema.json", "examples/*/*.broomflow"]
 
 [tool.pytest.ini_options]
 minversion = "7.0"

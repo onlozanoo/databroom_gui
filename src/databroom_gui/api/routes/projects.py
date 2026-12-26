@@ -4,7 +4,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from databroom_gui.api.routes.tasks import as_task
-from databroom_gui.projects import recent
+from databroom_gui.projects import examples, recent
 from databroom_gui.projects.session import ProjectSession
 
 router = APIRouter()
@@ -56,6 +56,11 @@ class ExportBody(BaseModel):
 class ImportBody(CreateBody):
     path: str
     files: Dict[str, str] = {}  # what to read in the place of the files that are not in the bundle, by their place
+
+
+class ExampleBody(DiscardBody):
+    module: str
+    language: str
 
 
 class EditorBody(BaseModel):
@@ -161,6 +166,15 @@ def import_bundle(body: ImportBody, request: Request):
     session = _session(request)
     return as_task(request, "import", body.name, None,
                    lambda: session.import_project(body.path, body.parent, body.name, body.discard, body.files))
+
+
+@router.post("/projects/example")
+def open_example(body: ExampleBody, request: Request):
+    """Make a new project with the example of a module's guide, in the folder of the projects, and open it, or a task.
+    Nothing in it is run."""
+    session = _session(request)
+    return as_task(request, "import", examples.name_of(body.module, body.language), None,
+                   lambda: examples.open_example(session, body.module, body.language, body.discard))
 
 
 @router.get("/projects/recovery")
