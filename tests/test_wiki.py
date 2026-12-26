@@ -124,7 +124,10 @@ def test_the_operations_are_called_as_in_core(page):
 
 
 def written(value):
-    return "" if value is None else str(value)
+    """A cell as the app shows it."""
+    if value is None or isinstance(value, bool):
+        return {None: "null", True: "true", False: "false"}[value]
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
 
 
 @pytest.mark.parametrize("page", [page for page in PAGES if RESULT.search(page.read_text(encoding="utf-8"))], ids=named)
@@ -132,6 +135,8 @@ def test_the_results_of_a_page_are_what_its_examples_give(api, page):
     module, language = page.parts[-3], page.parts[-2]
     known = json.loads((WIKI / module / "wiki.json").read_text(encoding="utf-8"))["examples"]
     ok(example(api, module, language))
+    reviewed = [item["sha256"] for item in ok(api.get("/api/custom"))["project"] if item["type"] == "function"]
+    ok(api.post("/api/custom/trust", json={"sha256": reviewed}))  # what the reader is told to do first
     for name, output, table in RESULT.findall(page.read_text(encoding="utf-8")):
         workflow = get(api, known[name]["id"])
         [node] = [item["id"] for item in workflow["document"]["definition"]["nodes"]
