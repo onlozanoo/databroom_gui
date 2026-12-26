@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
 import { useOpenExample } from "../api/bundles";
+import { useSelectDataset } from "../api/datasets";
 import { useProject } from "../api/projects";
 import { errorText } from "../i18n/errors";
 import { useProjectActions } from "../projects/actions";
@@ -21,6 +22,7 @@ export function ExampleButton({ module, name, page }: { module: string; name?: s
   const navigate = useNavigate();
   const project = useProject();
   const opening = useOpenExample();
+  const selecting = useSelectDataset();
   const { guarded } = useProjectActions();
   const show = useGuide((state) => state.show);
   const examples = wikiOf(module)?.examples ?? {};
@@ -28,27 +30,28 @@ export function ExampleButton({ module, name, page }: { module: string; name?: s
   const inProject = ({ section, id }: Wiki["examples"][string]) => project.data?.manifest[section]?.find((item) => item.id === id);
   const here = example && inProject(example);
 
-  const arrive = () => {
+  const arrive = async () => {
+    // the modules that work on a table show the one in use
+    if (example?.section === "datasets") await selecting.mutateAsync(example.id);
     if (page) show(module, { page });
     navigate(`/m/${module}`, { state: example?.state });
   };
-  const open = () => here ? arrive() : guarded(async (discard) => {
-    try {
-      await opening.mutateAsync({ module, language: i18n.language, discard });
-      arrive();
-    } catch {
-      // shown below
-    }
-  });
+  /** What goes wrong is shown below. */
+  const attempt = (work: () => Promise<void>) => work().catch(() => undefined);
+  const open = () => here ? attempt(arrive) : guarded((discard) => attempt(async () => {
+    await opening.mutateAsync({ module, language: i18n.language, discard });
+    await arrive();
+  }));
+  const error = opening.error ?? selecting.error;
   if (!name && Object.values(examples).some(inProject)) return <p className={styles.isOpen}>{t("guide.projectIsOpen")}</p>;
   return (
     <div className={styles.example}>
-      <button type="button" className={buttons.button} disabled={opening.isPending} onClick={() => void open()}>
+      <button type="button" className={buttons.button} disabled={opening.isPending || selecting.isPending} onClick={() => void open()}>
         <FlaskConical size={14} aria-hidden="true" />
         {here ? t("guide.openExample", { name: here.name }) : t(opening.isPending ? "guide.openingProject" : "guide.openProject")}
       </button>
       {!here && <p className={forms.hint}>{t("guide.openProjectHint")}</p>}
-      {opening.error && <p role="alert" className={forms.error}>{errorText(t, opening.error)}</p>}
+      {error && <p role="alert" className={forms.error}>{errorText(t, error)}</p>}
     </div>
   );
 }

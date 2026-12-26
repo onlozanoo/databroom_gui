@@ -43,9 +43,9 @@ CUSTOMERS = [
 
 def build(project: Project, language: str) -> None:
     t = TEXTS[language]
-    project.table(t["sales"], [t[key] for key in ("sale", "date", "customer", "product", "units", "amount")],
+    project.table("sales", t["sales"], [t[key] for key in ("sale", "date", "customer", "product", "units", "amount")],
                   [(*row[:3], t[row[3]], *row[4:]) for row in SALES])
-    project.table(t["customers"], [t[key] for key in ("customer", "name", "city", "segment")],
+    project.table("customers", t["customers"], [t[key] for key in ("customer", "name", "city", "segment")],
                   [(*row[:3], t[row[3]]) for row in CUSTOMERS])
     _by_city(project, t)
 

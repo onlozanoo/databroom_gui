@@ -82,11 +82,9 @@ def content(bundle: Path) -> Dict[str, Any]:
         files = {name: archive.read(name) for name in archive.namelist() if name != "manifest.json"}
     manifest = json.loads(files[mf.MANIFEST_NAME])
     names = {manifest["id"]: "project"}
-    for section in ("datasets", "pipelines", "operations", "scripts", "snapshots"):
+    for section in ("pipelines", "operations", "scripts", "snapshots"):
         for entry in manifest[section]:
             names[entry["id"]] = f"{section}:{entry.get('name')}"
-            if "source" in entry and section == "datasets":
-                names[entry["source"]] = f"sources:{entry['name']}"
     return {names.get(name, name): _plain(json.loads(data), names) if name.endswith(".json") else data
             for name, data in files.items()}
 

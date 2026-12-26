@@ -58,7 +58,7 @@ function faults(module: string, language: Language, id: string, pages: Record<st
     }
   }
   if (/!\[\s*\]/.test(text)) found.push("a picture without a description");
-  const blocks = text.split(/\r?\n\s*\r?\n/);
+  const blocks = text.trim().split(/\r?\n\s*\r?\n/);
   blocks.forEach((block, at) => {
     if (!/<[a-z!/]/i.test(prose(block))) return;
     if (/^<a id="[\w-]+"><\/a>$/.test(block)) {
@@ -127,6 +127,7 @@ describe("the rules of writing", () => {
   it("find what a page says wrong", () => {
     expect(check("Press **Run**, or **Input “left”**. See [it](other.md#part), [this](#x) and `**code**`.")).toEqual(["no such part: #x"]);
     expect(check("Press **Launch**.")).toEqual(["not in the interface: Launch"]);
+    expect(check("It ends with a button.\n\n<!-- example -->\n")).toEqual([]);
     expect(check("[a](missing.md) [b](../../x.md) [c](http://x.org) [d](https://x.org) [e](other.md)")).toEqual(
       ["a link to nowhere: missing.md", "a link to nowhere: ../../x.md", "a link to nowhere: http://x.org"]);
     expect(check("![](../images/es/x-light.webp)")).toEqual([

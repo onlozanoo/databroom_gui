@@ -2,7 +2,9 @@
 
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
+from unittest import mock
 
+from databroom_gui.projects import manifest as mf
 from databroom_gui.services import core_adapter
 
 COLUMN, ROW = 280, 140  # the distance between the nodes that are drawn
@@ -14,12 +16,14 @@ class Project:
     def __init__(self, session: Any, folder: Path):
         self.session, self.folder = session, folder
 
-    def table(self, name: str, columns: Sequence[str], rows: Sequence[Sequence[Any]]) -> None:
-        """A dataset made of these rows."""
+    def table(self, dataset_id: str, name: str, columns: Sequence[str], rows: Sequence[Sequence[Any]]) -> None:
+        """A dataset made of these rows. Its id is ``ds_`` and the one given, the same in every language and each time
+        that it is made: ``wiki.json`` names it by it."""
         file = self.folder / f"{name}.csv"
         lines = [",".join("" if value is None else str(value) for value in row) for row in (columns, *rows)]
         file.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-        self.session.import_dataset(str(file), copy=True, name=name)
+        with mock.patch.object(mf, "new_id", lambda prefix: f"{prefix}_{dataset_id}"):
+            self.session.import_dataset(str(file), copy=True, name=name)
 
     def workflow(self, workflow_id: str, name: str, nodes: Sequence[Dict[str, Any]],
                  edges: Sequence[Tuple[str, str]], notes: Sequence[Dict[str, Any]] = (),

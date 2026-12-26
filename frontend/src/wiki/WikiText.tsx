@@ -66,5 +66,5 @@ export default function WikiText({ text, linkOf, imageOf, Example }: WikiTextPro
     ),
     "guide-example": Example,
   }), [t, linkOf, imageOf, Example]);
-  return <ReactMarkdown remarkPlugins={[remarkGfm, remarkGuide]} components={components as Components}>{text}</ReactMarkdown>;
+  return <ReactMarkdown skipHtml remarkPlugins={[remarkGfm, remarkGuide]} components={components as Components}>{text}</ReactMarkdown>;
 }

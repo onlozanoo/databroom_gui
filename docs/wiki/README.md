@@ -39,7 +39,9 @@ The rest is common and names no module: the reader (`frontend/src/wiki/`), the r
 }
 ```
 
-`start` is the page for who starts from nothing. `state` is what the module is opened with to show the example.
+`start` is the page for who starts from nothing. An example is a workflow (`"section": "workflows"`), with the id that its recipe gives
+it, or a table (`"section": "datasets"`), whose id is `ds_` and the one of its recipe: the table is the one in use when the module
+opens. `state` is what the module is opened with to show the example (`useLocation().state`), when it needs something more.
 
 ## Rules of writing
 
