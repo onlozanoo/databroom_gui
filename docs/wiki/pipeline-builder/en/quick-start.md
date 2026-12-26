@@ -43,8 +43,8 @@ The first node appears. Below, in **Results**, are its 14 rows.
 
 A line joins the two nodes. 12 rows are left: the two repeated ones are gone.
 
-> You can also join them with the mouse: drag from the point under `sales` to the point over the other node. If a node is out of
-> sight, press **Fit the whole graph**.
+> You can also join them with the mouse: drag from the point under `sales` to the point over the other node. If you do
+> not see both at once, press **Fit the whole graph**.
 
 <a id="filter"></a>
 

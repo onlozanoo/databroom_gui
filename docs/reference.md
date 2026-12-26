@@ -665,13 +665,14 @@ requests are in [api.md](api.md), and what is inside one of a project in [projec
 
 The module `/m/pipeline-builder` (1.0.2) draws one of the project's workflows as a graph that flows from top to bottom.
 Each change is an edit of the workflow's document, sent at once with `PUT /api/workflows/{id}` and written to its file
-when the project is saved. Nothing is run from here yet.
+when the project is saved. The guide of the module, for whoever uses it, is in [its wiki](wiki/pipeline-builder/README.md).
 
 - **Workflows:** pick one in the toolbar; **New**, **Import…** (a workflow file), **Export…**, **Delete**.
 - **Adding nodes:** from the menus at the top of the canvas: **Sources** (the project's datasets), **Transform** and
   **Combine** (the operations Data Cleaning offers), **Validate** (quality rules, reconciliation), **My operations**
   (your functions and macros, of the project and the library), **Subpipelines**, **Output** and **Document**. Click or press Enter on one and it goes
-  under the selected node if there is one, or drag it to a place. Each menu explains itself under the pointer or the
+  under the selected node if there is one, or drag it to a place. What is added, pasted or duplicated is brought into view,
+  moving the canvas only as far as it takes. Each menu explains itself under the pointer or the
   keyboard focus, and in its panel. Escape, a click outside or adding a node closes it. **Search nodes** looks in all of
   them. When the canvas is narrow the buttons keep only their icon.
   The menus stay where they are when the selection panel opens: they go over it and the canvas.
@@ -718,7 +719,7 @@ when the project is saved. Nothing is run from here yet.
   takes the mark away. The steps of a dataset, and what was drawn, are copies of their own.
 - **Labels:** every step can have a name of its own, in the panel. It changes nothing that is computed.
 - **Room for the selection panel:** drag its left edge, or focus it and use the arrows, Home and End; the button at its
-  top collapses it. Both are remembered on this computer (`databroom.inspector`).
+  top collapses it. Both are remembered on this computer (`databroom.inspector`). It starts from its top for each selection.
 - **Selection:** click; Ctrl+click or Shift+drag for several; arrows move what is selected; Delete or Backspace,
   with the focus on the canvas, remove it.
 - **Documenting:** from **Document**, sticky notes, Markdown texts and groups; each node can carry a

@@ -43,8 +43,8 @@ Aparece el primer nodo. Debajo, en **Resultados**, están sus 14 filas.
 
 Una línea une los dos nodos. Quedan 12 filas: las dos repetidas ya no están.
 
-> También puedes unirlos con el ratón: arrastra desde el punto de debajo de `ventas` hasta el punto de encima del otro nodo. Si un
-> nodo queda fuera de la vista, pulsa **Ver todo el grafo**.
+> También puedes unirlos con el ratón: arrastra desde el punto de debajo de `ventas` hasta el punto de encima del otro nodo. Si no
+> ves los dos a la vez, pulsa **Ver todo el grafo**.
 
 <a id="filter"></a>
 

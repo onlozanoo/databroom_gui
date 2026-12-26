@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, Copy, CopyPlus, Group, ListOrdered, PanelRightClose, PanelRightOpen, Trash2, X } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { DatasetEntry, Operation } from "../../api/types";
@@ -78,6 +79,12 @@ interface NodePanelProps {
 export function NodePanel(props: NodePanelProps) {
   const { t } = useTranslation();
   const { width, collapsed, set } = useInspector();
+  const panel = useRef<HTMLElement>(null);
+  const selected = [...props.selection.nodes, ...props.selection.edges].join(" ");
+  // the settings of something else are read from their start
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [selected]);
   const { document, selection, describe, onEdit, onRemove, onGroup, onCollapse, onCopy, onDuplicate } = props;
   const { nodes, edges } = document.definition;
   const chosen = nodes.filter((node) => selection.nodes.includes(node.id));
@@ -140,7 +147,7 @@ export function NodePanel(props: NodePanelProps) {
   return (
     <div className={styles.dock}>
       <InspectorResizer />
-      <section className={styles.panel} style={{ width: rem(width) }} aria-label={t("pipeline.panel")}>
+      <section ref={panel} className={styles.panel} style={{ width: rem(width) }} aria-label={t("pipeline.panel")}>
         <div className={styles.panelHeader}>
           <h2 className={styles.panelTitle}><Breakable text={heading} /></h2>
           {toggle}

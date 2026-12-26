@@ -214,9 +214,11 @@ function Builder({ project }: { project: ProjectState }) {
     return point;
   };
 
-  const chosen = (id: string) => {
-    setSelection({ nodes: [id], edges: [] });
+  /** Select what was just added; where nobody pointed at a place, it may have to be brought into view. */
+  const chosen = (ids: string[], pointed = false) => {
+    setSelection({ nodes: ids, edges: [] });
     setNotice(null);
+    if (!pointed) canvas.current?.reveal(ids);
   };
 
   /** A group around the selected nodes and notes; without any, an empty one. */
@@ -231,7 +233,7 @@ function Builder({ project }: { project: ProjectState }) {
       type: "addGroup", id, label: t("pipeline.groupNumber", { number: groupsOf(doc).length + 1 }), members, position: at,
       heights: canvas.current?.heights(),
     }));
-    chosen(id);
+    chosen([id], Boolean(position));
   };
 
   const add = (item: PaletteItem, position?: Point) => {
@@ -245,14 +247,14 @@ function Builder({ project }: { project: ProjectState }) {
       const id = newId("a");
       const at = position ?? spot();
       edit((doc) => applyGraphEdit(doc, { type: "addAnnotation", id, annotationType: item.kind as "note" | "markdown", position: at }));
-      return chosen(id);
+      return chosen([id], Boolean(position));
     }
     const at = position ?? spot();
     const place: Place = (config, label, { snapshot, component, bindings } = {}) => {
       const id = newId("n");
       const kind = item.kind === "snapshot" ? "source" : item.kind;
       edit((doc) => applyGraphEdit(doc, { type: "addNode", id, kind, config, label, snapshot, component, bindings, position: at }));
-      chosen(id);
+      chosen([id], Boolean(position));
     };
     if (item.kind === "source") return place({ source: item.name });
     if (item.kind === "snapshot") {
@@ -355,7 +357,7 @@ function Builder({ project }: { project: ProjectState }) {
           && !item.annotations?.length && (item.nodes ?? []).every((id) => id === made.node_id));
         edit(() => (empty.length
           ? applyGraphEdit(now, { type: "remove", nodes: empty.map((item) => item.id), edges: [] }) : now));
-        return chosen(made.node_id);
+        return chosen([made.node_id]);
       }
     } catch (error) {
       if (shown.current !== workflow) return;
@@ -379,10 +381,7 @@ function Builder({ project }: { project: ProjectState }) {
       made = result.ids;
       return result.document;
     });
-    if (made.length) {
-      setSelection({ nodes: made, edges: [] });
-      setNotice(null);
-    }
+    if (made.length) chosen(made);
   };
   const copySelection = (): Clip | null => {
     const base = read();

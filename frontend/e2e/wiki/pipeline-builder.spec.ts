@@ -58,13 +58,20 @@ test("the quick start, as it is written: from an empty app to a saved result, wi
   const results = page.getByRole("region", { name: t("pipeline.resultsPanel"), exact: true });
   const boxes = page.locator(".react-flow__node-step");
   const node = (title: string) => boxes.filter({ hasText: title });
+  /** What is added is selected and all of it in sight, wherever the canvas was. */
+  const added = async () => {
+    await expect(page.locator(".react-flow__node-step.selected")).toBeInViewport({ ratio: 0.99 });
+    expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
+  };
   const pickFrom = async (family: string, entry: string) => {
     await palette.getByRole("button", { name: t(`pipeline.group${family}`), exact: true }).click();
     await palette.getByRole("group", { name: t(`pipeline.group${family}`) }).getByRole("button", { name: entry, exact: true }).click();
+    await added();
   };
   const find = async (name: keyof typeof words.find) => {
     await palette.getByRole("searchbox", { name: t("pipeline.search") }).fill(words.find[name]);
     await palette.getByRole("button", { name: await operation(name), exact: true }).click();
+    await added();
   };
   /** What goes into the node just added, in the panel. */
   const feed = (from: string, input = t("pipeline.input")) =>
