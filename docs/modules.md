@@ -46,6 +46,7 @@ A module builds on what the shell shares. It never imports another module.
 | Code | `src/code/` | The code the modules show and run: scripts and drafts (`store.ts`), generated code (`useCode`), running functions (`RunningFunctions`), reviewing code before trusting it |
 | Interface | `src/ui/`, `src/theme/` | Dialog, code editor, buttons, forms and menus; the theme tokens of both themes |
 | Text | `src/i18n/` | `useTranslation()` for every visible text (English and Spanish), `errorText` / `issueText` for errors from the server |
+| Guides | `src/wiki/` | The guide of each module: `GuideStart`, for a module that has nothing to show yet. The rest is of the shell |
 | Projects | `src/projects/` | Opening, saving, closing, exporting and importing a project (`useProjectActions`), and what the dialogs of the bundles share: writing a file (`ExportFileDialog`), and choosing one, what goes and what is missing (`bundleParts`) |
 
 The status bar and the workspace panel belong to the shell. They show what the shared state says (rows of the state
@@ -74,3 +75,5 @@ State that a module and the shell, or two modules, both need goes to a shared se
 3. Its texts in `en.ts` and `es.ts` (`i18n.test.ts` fails when the two languages do not have the same keys and
    placeholders).
 4. Tests next to it (`*.test.tsx`, with `test/fakeApi.ts` as the server). The contract test then checks its imports.
+5. Its guide, if it has one: a folder `docs/wiki/<id>/`. The **Guide** button of the top bar, the panel beside the module and its
+   page at `/guide/<id>` appear with it, and nothing else has to know. [wiki/README.md](wiki/README.md) says how to write it.

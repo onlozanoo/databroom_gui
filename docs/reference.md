@@ -798,6 +798,20 @@ The canvas is [React Flow](https://reactflow.dev) (MIT), loaded the first time t
 notes are written as Core's [workflow format](https://github.com/onlozanoo/databroom_core/blob/main/docs/workflows.md)
 says.
 
+## Guides
+
+A module can have a guide (1.0.2; the Pipeline Builder has one), with the same pages as `docs/wiki`, in the language of the
+interface and with the pictures of the theme in use.
+
+- **Beside the module:** **Guide**, in the top bar, opens and closes it. Whether it is open, its page (by module) and its width are
+  remembered on this computer (`databroom.guide`). Drag its edge, or focus it and use the arrows, Home and End; a double
+  click goes back to the original width. It is never wider than 40 % of the window. Escape, with the focus in it, closes it.
+- **On its own:** `/guide` lists the guides and `/guide/<module>/<page>#<part>` is a page, without a project. The button at the top
+  of the panel opens it in another tab.
+- **Example project:** a button of the guide makes a project with it in the folder of the projects (`… 2` when there is one with
+  its name) and opens it, after asking about unsaved changes. When the open project already has the example, the button
+  goes to it.
+
 ## Window
 
 How the window is laid out (since 1.0.1). These choices belong to this computer (`localStorage`), not to the project.

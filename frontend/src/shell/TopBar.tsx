@@ -3,13 +3,15 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
 import type { ProjectState } from "../api/types";
+import type { ModuleDefinition } from "../modules/types";
 import { useProjectActions } from "../projects/actions";
+import { GuideButton } from "../wiki/Guide";
 import { Logo } from "./Logo";
 import { ModuleMenu } from "./ModuleMenu";
 import { SettingsMenu } from "./SettingsMenu";
 import styles from "./TopBar.module.css";
 
-export function TopBar({ project }: { project: ProjectState }) {
+export function TopBar({ project, module }: { project: ProjectState; module: ModuleDefinition | undefined }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const actions = useProjectActions();
@@ -68,6 +70,7 @@ export function TopBar({ project }: { project: ProjectState }) {
       <ModuleMenu />
 
       <div className={styles.end}>
+        <GuideButton module={module} className={styles.button} />
         <SettingsMenu />
       </div>
     </header>

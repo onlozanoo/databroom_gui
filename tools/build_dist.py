@@ -6,7 +6,8 @@ Usage (from the repo root, with the dev venv active or via its python):
     python tools/build_dist.py --skip-npm    # reuse the existing src/databroom_gui/static/
 
 A wheel built without the compiled frontend would install a server with no UI, so the
-script fails when static/index.html or any asset it references is missing from the wheel.
+script fails when static/index.html or any asset it references is missing from the wheel, or an example
+project of the guides.
 """
 
 import argparse
@@ -20,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 STATIC = ROOT / "src" / "databroom_gui" / "static"
+EXAMPLES = ROOT / "src" / "databroom_gui" / "examples"
 DIST = ROOT / "dist"
 
 
@@ -44,6 +46,9 @@ def check_wheel(wheel: Path) -> None:
     missing = [a for a in referenced_assets(html) if f"databroom_gui/static/{a}" not in names]
     if missing:
         raise SystemExit(f"{wheel.name}: index.html references assets not in the wheel: {missing}")
+    examples = {path.relative_to(ROOT / "src").as_posix() for path in EXAMPLES.glob("*/*.broomflow")}
+    if not examples or not examples <= names:
+        raise SystemExit(f"{wheel.name}: missing example projects of the guides: {sorted(examples - names)}")
     static = sorted(n for n in names if n.startswith("databroom_gui/static/"))
     print(f"{wheel.name}: {len(static)} static files, index.html and its {len(referenced_assets(html))} assets present")
 

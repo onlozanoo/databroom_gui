@@ -195,3 +195,8 @@ export const inspectProject = (path: string) => sendJson<ReceivedProject>("POST"
 export const useImportProject = () =>
   useProjectMutation((v: { path: string; parent: string; name: string; discard: boolean; files: Record<string, string> }) =>
     runTask<ProjectState>("POST", "/projects/import", v), true);
+
+/** Make a project of the user's own with the example of a module's guide, and open it. */
+export const useOpenExample = () =>
+  useProjectMutation((v: { module: string; language: string; discard: boolean }) =>
+    runTask<ProjectState>("POST", "/projects/example", v), true);

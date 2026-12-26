@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 
 export type ThemePreference = "light" | "dark" | "system";
@@ -37,6 +38,20 @@ export const useTheme = create<ThemeState>((set) => ({
     set({ preference });
   },
 }));
+
+function onSystemChange(listener: () => void): () => void {
+  if (typeof window.matchMedia !== "function") return () => {};
+  const media = window.matchMedia(DARK_QUERY);
+  media.addEventListener("change", listener);
+  return () => media.removeEventListener("change", listener);
+}
+
+/** The theme on screen, for what CSS cannot choose (a picture). */
+export function useResolvedTheme(): ResolvedTheme {
+  const system = useSyncExternalStore(onSystemChange, systemPrefersDark) ? "dark" : "light";
+  const preference = useTheme((state) => state.preference);
+  return preference === "system" ? system : preference;
+}
 
 /** Applies the saved theme and follows the OS while the preference is "system". */
 export function initTheme(): () => void {
