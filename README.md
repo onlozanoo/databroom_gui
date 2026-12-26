@@ -527,7 +527,8 @@ From 1.0, Core keeps its public API through all of 1.x and the GUI uses only tha
 | databroom-gui | databroom (Core) |
 |---|---|
 | 1.0.2 | `>=1.0.2,<2.0` (Pipeline Builder needs it) |
-| 1.0.0, 1.0.1 | `>=1.0,<2.0` |
+| 1.0.1 | `>=1.0.1,<2.0` |
+| 1.0.0 | `>=1.0,<2.0` |
 | 0.4.3 | `>=0.9.2,<0.10` |
 | 0.4.2 | `>=0.9.2,<0.10` |
 | 0.4.1 | `>=0.9.1,<0.10` |
@@ -646,6 +647,10 @@ Contributions are welcome:
 ## 📄 License
 
 MIT. See [LICENSE](LICENSE).
+
+The compiled page includes libraries and fonts of others (React, React Flow, Radix, CodeMirror, Manrope…), each under its
+own licence. The build writes their notices in `static/third-party-notices.txt`, which goes in the package
+(`frontend/thirdPartyNotices.ts`); a library without a licence stops it.
 
 ---
 

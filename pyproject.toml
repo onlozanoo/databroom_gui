@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "databroom-gui"
-version = "1.0.1"
+version = "1.0.2"
 description = "Local, modular workspace to explore, clean and transform data with Databroom"
 readme = "README_PYPI.md"
 license = "MIT"
@@ -27,7 +27,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 dependencies = [
-    "databroom>=1.0.1,<2.0",
+    "databroom>=1.0.2,<2.0",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
 ]

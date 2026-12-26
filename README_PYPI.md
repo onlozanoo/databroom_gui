@@ -13,6 +13,32 @@ databroom-gui --port 9000 --no-browser
 
 Python 3.10 or newer. The package ships the compiled web app: Node.js is not needed.
 
+## What's new in 1.0.2
+
+A new module, **Pipeline Builder**, for work that takes several files and steps that do not go in a line (it needs
+Databroom Core 1.0.2):
+
+- **Draw a workflow on a canvas**: each file cleaned on its own, joined or concatenated with others, and as many results
+  as you need. Look at the rows of any step, see which results are old after a change, and run it all or a part.
+- **More than steps in a line**: quality checks, decisions (If, Switch), parts that are repeated for each group, value or
+  table, parameters with other values for one run, and pipelines, functions and macros that are used again, fixed at a
+  version or always the latest.
+- **What happens when a step fails**: stop, go on with the other branches, try again or use another table. The past runs
+  are listed, and large results are kept within the memory and the disk you allow.
+- **Its results**: save them as files or as datasets of the project, linked to the workflow or independent. Take away its
+  code in Python, R or SQL Server, as a script or a notebook.
+- **Send a workflow or a whole project in one file** (`.broomflow`), and choose whether its data goes in. One that you
+  receive is checked before it is opened, and its code does not run until you allow it.
+- **A guide in the app**, in English and Spanish: a quick start from nothing, and a detailed one with an example project
+  that opens with a click.
+- **Fixed**: with Python 3.10 or 3.11 on Windows, a project with a file on a network computer that did not answer could not
+  export any data. On Windows, a setting or the list of recent projects could be lost if two parts of the app used it at
+  once. Several results that were wrong are corrected in Core, and so are some generated scripts: see [what changes in
+  Core 1.0.2](https://pypi.org/project/databroom/1.0.2/).
+
+Projects of earlier versions open as they are. Once saved with workflows, version 1.0.1 still opens them and keeps the
+workflows without showing them.
+
 ## What's new in 1.0.1
 
 Whole folders, rows removed by hand, steps that explain themselves, and more room for the data (it needs Databroom
@@ -111,14 +137,16 @@ The first stable version, with Databroom Core 1.0.
 
 | databroom-gui | databroom (Core) |
 |---|---|
-| 1.0.x | `>=1.0,<2.0` |
+| 1.0.2 | `>=1.0.2,<2.0` |
+| 1.0.1 | `>=1.0.1,<2.0` |
+| 1.0.0 | `>=1.0,<2.0` |
 | 0.4.3 | `>=0.9.2,<0.10` |
 | 0.4.2 | `>=0.9.2,<0.10` |
 | 0.4.1 | `>=0.9.1,<0.10` |
 | 0.4.0 | `>=0.9,<0.10` |
 | 0.3.x | `>=0.8,<0.9` |
 
-GUI 1.x works with any Core 1.x. GUI 0.3 and later write projects in format v2 (projects from 0.1 / 0.2 open and are
+A GUI 1.x works with the Core it asks for and with every later 1.x. GUI 0.3 and later write projects in format v2 (projects from 0.1 / 0.2 open and are
 migrated).
 
 ## Privacy and security
@@ -136,4 +164,5 @@ after you confirm that you trust them.
 - Databroom Core, the parallel project this app is built on (engine, API, CLI, code generation):
   <https://github.com/onlozanoo/databroom_core>
 
-MIT license.
+MIT license. The page includes libraries and fonts of others, each under its own licence: their notices are in
+`databroom_gui/static/third-party-notices.txt`, inside the package.

@@ -16,5 +16,5 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "e2e", "pxToRem.ts", "vite.config.ts", "playwright.config.ts", "playwright.perf.config.ts", "playwright.wiki.config.ts"]
+  "include": ["src", "e2e", "pxToRem.ts", "thirdPartyNotices.ts", "vite.config.ts", "playwright.config.ts", "playwright.perf.config.ts", "playwright.wiki.config.ts"]
 }

@@ -36,9 +36,13 @@ same thing, and the tests check every project against it.
   layout, without snapshots.
 - **A newer version is refused.** An app that finds a version it does not know refuses to open the project
   (`unsupported_version`) and does not change it.
+- **Workflows and bundles.** The same holds for them since 1.0.2: every 1.x opens the workflows and the `.broomflow` files
+  of every earlier version, of a workflow or of a project (Core's `docs/compatibility.md`). A later version may refuse a
+  bundle that turns out to be unsafe.
 - **Tested.** `tests/test_old_projects.py` opens a project saved by every release since 0.1.0, each with the Core it
   came out with. The projects are in `tests/fixtures/projects/`, written by `tools/project_fixtures.py`. Each one is
-  checked against the schema, run, saved and opened again, and must give the data it gave in its own version.
+  checked against the schema, run, saved and opened again, and must give the data it gave in its own version, its
+  workflows too. The bundles that each version wrote are imported and must give the same.
 
 ## Saving
 

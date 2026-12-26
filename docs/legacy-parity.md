@@ -5,7 +5,7 @@ Inventory of what the Streamlit GUI shipped with Databroom Core (`databroom.gui`
 of Streamlit"), is kept up to date at each release and records the full parity check of v0.4.2, the last item of the
 v0.4 roadmap (0.4.0 and 0.4.1 were released before it by the user's decisions of 2026-12-19 and 2026-12-20).
 
-Last reviewed: 2026-12-22, for GUI 1.0.1 (Core 1.0.1); Core retired the Streamlit interface in 1.0.0 (see the
+Last reviewed: 2026-12-25, for GUI 1.0.2 (Core 1.0.2); Core retired the Streamlit interface in 1.0.0 (see the
 conclusion for v1.0.0). The two differences that the full check of 0.4.2 left without a version were closed in 0.4.3. The full check of 0.4.2 was made against the legacy code
 (`databroom/gui/app.py` and `components/`: import, controls, operations, catalog, additional datasets, tabs and the
 Learn tab).
@@ -14,7 +14,7 @@ Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on p
 
 ## Inventory
 
-| Legacy feature (Streamlit) | Databroom GUI 1.0.1 | Planned |
+| Legacy feature (Streamlit) | Databroom GUI 1.0.2 | Planned |
 |---|---|---|
 | Import CSV / TSV / TXT, Excel (sheet), JSON, Parquet | ✅ in-app file browser, linked or copied into the project | — |
 | Separator presets and custom separator; encoding (utf-8, latin-1, cp1252) | ✅ any single symbol or `\t`; same encodings; automatic = UTF-8 with Core's latin-1 fallback | — |
@@ -27,7 +27,7 @@ Legend: ✅ covered · ⚠️ partly covered · ❌ not yet · ⛔ left out on p
 | Metrics: missing %, memory usage | ✅ since 0.4.1: **Profile** tab, plus duplicate rows | — |
 | Operations: Clean All (with confirmation), promote headers, rename, reorder (drag), drop / keep columns, clean columns / rows, remove empty rows | ✅ all transform operations of the Core catalog through declarative modals with step preview (column order via an ordered list, no drag of columns) | — |
 | Join / concat with additional datasets (registered by alias, pickles with a confirmation) | ✅ **Combine** menu with the other datasets of the project (any imported file, pickles included since 0.4.2); the input is frozen as a Parquet snapshot (SHA-256 checked), *Snapshots* panel with outdated warning, update (undoable) and removal | — |
-| Validation (validate, reconcile) and its results tab | ❌ | Data Validation module, 1.4.0 |
+| Validation (validate, reconcile) and its results tab | ⚠️ since 1.0.2 as steps of the Pipeline Builder (*Checks*), with their table of results; not in Data Cleaning | Data Validation module |
 | Step back (undo) | ✅ undo plus redo and non-destructive history navigation; since 0.3 steps are edited, reordered (drag or keyboard), disabled, removed and inserted, and a change that breaks a later step keeps and marks it | — |
 | Reset to original | ✅ from the source (step 0): **Replace the next steps** with a new step (confirmed, undoable) or **New dataset from here** (keeps the original history); no one-click destructive reset, on purpose | — |
 | Reload Broom (developer helper) | ⛔ not needed (operations come from the Core registry at start) | — |
@@ -109,3 +109,10 @@ hand in the table and describing each step in Markdown. They need Core 1.0.1. Th
 adjustable workspace panel, modules in a menu, notices at the right edge; see *Window* in [reference.md](reference.md)).
 It departs from the design guide in one point, asked for by the user on 2026-12-22: the workspace panel can be wider
 than its 220 to 260 px.
+
+## Conclusion for v1.0.2
+
+One feature of the legacy GUI is partly here now: the `validate` and `reconcile` operations, and the table of results they
+leave, are steps of the Pipeline Builder (*Checks*). Data Cleaning still does not offer them, and comparing two datasets
+value by value is for the Data Validation module. Pipeline Builder itself, the bundles and the guides have no equivalent in
+the legacy GUI. They need Core 1.0.2.

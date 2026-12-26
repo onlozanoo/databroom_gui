@@ -7,10 +7,11 @@ Usage (from the repo root, with the dev venv active or via its python):
 
 A wheel built without the compiled frontend would install a server with no UI, so the
 script fails when static/index.html or any asset it references is missing from the wheel, or an example
-project of the guides.
+project of the guides, or the copyright notice of a library of the page (frontend/thirdPartyNotices.ts).
 """
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -43,9 +44,15 @@ def check_wheel(wheel: Path) -> None:
         if index not in names:
             raise SystemExit(f"{wheel.name}: missing {index} (frontend not built?)")
         html = archive.read(index).decode("utf-8")
+        notices = "databroom_gui/static/third-party-notices.txt"
+        noticed = archive.read(notices).decode("utf-8") if notices in names else ""
     missing = [a for a in referenced_assets(html) if f"databroom_gui/static/{a}" not in names]
     if missing:
         raise SystemExit(f"{wheel.name}: index.html references assets not in the wheel: {missing}")
+    libraries = json.loads((FRONTEND / "package.json").read_text(encoding="utf-8"))["dependencies"]
+    silent = [name for name in libraries if not re.search(rf"^{re.escape(name)} \d", noticed, re.MULTILINE)]
+    if silent:
+        raise SystemExit(f"{wheel.name}: no copyright notice of {silent} in {notices}")
     examples = {path.relative_to(ROOT / "src").as_posix() for path in EXAMPLES.glob("*/*.broomflow")}
     if not examples or not examples <= names:
         raise SystemExit(f"{wheel.name}: missing example projects of the guides: {sorted(examples - names)}")

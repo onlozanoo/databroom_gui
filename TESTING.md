@@ -266,6 +266,27 @@ Borra `databroom-dev` cuando termines para empezar desde cero.
     como comentario encima del código del paso y, en el notebook exportado, en una celda de texto entre el título y el
     código. Guarda y reabre el proyecto: sigue ahí.
 
+De aquí en adelante, el **Pipeline Builder** (1.0.2). Su guía ([docs/wiki/pipeline-builder/es](docs/wiki/pipeline-builder/es/README.md))
+dice paso a paso cómo se hace cada cosa y qué debe salir. Lo más rápido es seguirla en la app:
+
+39. Guía y ejemplo: abre el módulo sin ningún workflow. La pantalla vacía ofrece la guía y el proyecto de ejemplo. Sigue
+    [Empezar desde cero](docs/wiki/pipeline-builder/es/quick-start.md): Cali 6, Bogotá 3 y Medellín 2. El «?» de los menús, del panel y de
+    las ventanas abre la guía en su apartado. Cambia de idioma y de tema: cambian los textos y las capturas.
+40. Un caso completo: en el proyecto de ejemplo, ejecuta el workflow de
+    [Un caso completo](docs/wiki/pipeline-builder/es/full-case.md) y compara sus cifras. Congela un paso, cambia algo anterior y ejecuta: el
+    paso da lo mismo y dice que está desactualizado.
+41. Decisiones y bucles: en los ejemplos de [Decisiones](docs/wiki/pipeline-builder/es/decisions.md) y
+    [Bucles](docs/wiki/pipeline-builder/es/loops.md), cambia la condición de un If para que elija la otra rama (los pasos de la que no
+    se elige quedan en *Rama no elegida*) y abre el interior de un For Each para ver una vuelta.
+42. Datasets de un workflow: en **Guardar resultados…**, elige **Datasets del proyecto** y guarda uno **Vinculado** y otro
+    **Independiente**. Cambia el workflow y ejecútalo: en Data Cleaning, el vinculado avisa y se actualiza sin perder sus
+    pasos; el independiente no cambia.
+43. Código y versiones: en la pestaña *Código* de los resultados sale el script del workflow. Cambia un pipeline o una función que use:
+    el nodo sigue en su **Versión fijada** hasta que elijas otra en **Versiones…**.
+44. Compartir: exporta un workflow como paquete e impórtalo en otro proyecto; exporta un proyecto entero desde su tarjeta de
+    **Inicio** e impórtalo en otra carpeta. Los datos solo van si los marcas, y el código propio no se ejecuta hasta revisarlo.
+45. Un proyecto de la 1.0.1: ábrelo, guárdalo y compruébalo todo igual. Su carpeta sigue abriéndose con la 1.0.1.
+
 La documentación interactiva de la API está en `http://127.0.0.1:8765/api/docs`. Las llamadas que escriben
 (POST/PUT/PATCH/DELETE) necesitan la cabecera `X-Databroom-Client: 1`; sin ella el backend responde 403 a propósito.
 
@@ -306,7 +327,9 @@ proyecto, con límite, sin datos y sin detener nunca una ejecución).
 
 `tests/test_old_projects.py` abre los proyectos que guardó cada versión publicada (`tests/fixtures/projects/`). Al
 publicar una versión, añade su tag a `TAGS` en `tools/project_fixtures.py` y genera sus proyectos con un entorno
-desechable: `python tools/project_fixtures.py --python <entorno>\Scripts\python.exe --tags databroom-gui-vX.Y.Z`.
+desechable: `python tools/project_fixtures.py --python <entorno>\Scripts\python.exe --tags databroom-gui-vX.Y.Z`. Antes
+de crear el tag, `--rev HEAD` toma la versión del commit (y `--core-rev`, la de Core). Desde la 1.0.2 cada proyecto trae
+también un workflow, que tiene que dar lo mismo, y el proyecto en un solo archivo.
 
 ### Pruebas end-to-end (Playwright)
 
@@ -396,7 +419,7 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
   (tras `npm run e2e`, que compila). Si uno falla, `frontend/e2e/.results` guarda la captura y la traza
   (`npx playwright show-trace <traza.zip>`).
 
-Con 5 workers (`DATABROOM_E2E_WORKERS=5`) los 56 recorridos tardan unos 2 minutos.
+Con 5 workers (`DATABROOM_E2E_WORKERS=5`) los 188 recorridos tardan unos 5 minutos.
 
 ### Guías de los módulos
 
@@ -421,40 +444,41 @@ paso a todas las filas («Quitar duplicados»: quedan 990.000), el Perfil de tod
 por primera vez (con CodeMirror), guardar, y reabrir el proyecto desde Home después de reiniciar la app (se lee el
 archivo y se aplica el paso). Falla si algo pasa de los límites aceptados.
 
-Medido el 2026-12-22 con la 1.0.1 (mediana de 3 ejecuciones; AMD Ryzen 5 5600G, 16 GB, Windows 11, datos en un disco duro;
+Medido el 2026-12-25 con la 1.0.2 (mediana de 3 ejecuciones; AMD Ryzen 5 5600G, 16 GB, Windows 11, datos en un disco duro;
 Python 3.11, pandas 3.1.2, polars 2.2.0, pyarrow 26.0.1; Chromium de Playwright a 1280×800):
 
 | Segundos | pandas | polars | Límite aceptado |
 |---|---|---|---|
 | Abrir el archivo en el diálogo | 0,6 | 0,6 | 10 |
 | Importarlo | 0,2 | 0,2 | 10 |
-| Desplazar la tabla a la mitad / al final | 0,2 / 0,2 | 0,2 / 0,2 | 2 / 2 |
-| Aplicar un paso a todas las filas | 1,1 | 0,3 | 15 |
+| Desplazar la tabla a la mitad / al final | 0,2 / 0,1 | 0,2 / 0,1 | 2 / 2 |
+| Aplicar un paso a todas las filas | 1,0 | 0,3 | 15 |
 | Perfil de todos los datos | 0,9 | 0,4 | 15 |
 | Código, abierto por primera vez | 1,1 | 1,1 | 10 |
-| Guardar | 0,1 | 0,1 | 5 |
+| Guardar | 0,1 | menos de 0,1 | 5 |
 | Reabrir tras reiniciar la app | 1,0 | 0,5 | 15 |
 
 La primera vez que se abre el archivo después de tiempo sin leerlo puede tardar unos 3 segundos: lo que tarda el disco.
 
 Los límites son unas diez veces lo medido o más, para que un equipo más lento también pase. La memoria del servidor (MB,
-el proceso y los que cuelgan de él; arranca en 126):
+el proceso y los que cuelgan de él; arranca en 135):
 
 | MB | pandas | polars |
 |---|---|---|
-| Tras importar (pico hasta ahí) | 221 (326) | 276 (276) |
-| Tras el paso | 316 | 520 |
-| Tras el Perfil (pico de la sesión) | 311 (394) | 413 (609) |
-| Reabierto tras reiniciar | 307 | 524 |
+| Tras importar (pico hasta ahí) | 232 (335) | 276 (276) |
+| Tras el paso | 337 | 542 |
+| Tras el Perfil (pico de la sesión) | 321 (404) | 594 (635) |
+| Reabierto tras reiniciar | 316 | 528 |
 
 El límite aceptado es un pico de 1 GB por millón de filas. Con polars el servidor ocupa más memoria y los pasos y el
-Perfil son más rápidos. Como reabrir un proyecto así tarda un segundo, la caché en disco sigue fuera.
+Perfil son más rápidos. Como reabrir un proyecto así tarda un segundo, los datasets no van a la caché en disco:
+solo la usan los resultados de los workflows.
 
-**Lo que carga la página.** CodeMirror (429 kB), el módulo Código (34 kB) y el lector de Markdown de las descripciones
-(117 kB) se cargan la primera vez que hacen falta (`ui/CodeEditor.tsx`, `modules/code/index.ts`, `ui/Markdown.tsx`);
-mientras tanto el código y la descripción se ven como texto, en su sitio. Las librerías de la primera pantalla van en dos
-bloques propios (`react` y `libs`, en `vite.config.ts`). Al abrir la app se cargan 947 kB de JavaScript (287 kB
-comprimidos) en vez de unos 1.530 kB (480 kB), y ningún bloque pasa de 500 kB.
+**Lo que carga la página.** CodeMirror (429 kB), el Pipeline Builder (491 kB), el módulo Código (25 kB), el lector de Markdown de las
+descripciones (117 kB) y las guías (47 kB, y cada página al abrirla) se cargan la primera vez que hacen falta
+(`ui/CodeEditor.tsx`, `modules/*/index.ts`, `ui/Markdown.tsx`, `wiki/`); mientras tanto el código y la descripción se ven como texto, en su sitio. Las librerías de la primera pantalla van en dos
+bloques propios (`react` y `libs`, en `vite.config.ts`). Al abrir la app se cargan 1.169 kB de JavaScript (352 kB
+comprimidos) de unos 2.450 kB, y ningún bloque pasa de 500 kB.
 
 ### Integración continua
 
@@ -489,7 +513,8 @@ cd ..
 ## 8. Paquete instalable (como lo recibe un usuario)
 
 `tools/build_dist.py` compila el frontend (`npm ci` + `npm run build`), genera sdist y wheel en `dist/` y
-falla si el wheel no contiene `static/index.html` y los assets que referencia:
+falla si el wheel no contiene `static/index.html`, los assets que referencia, los proyectos de ejemplo y los avisos de copyright
+de las librerías que lleva la página (`static/third-party-notices.txt`, que escribe `frontend/thirdPartyNotices.ts` al compilar):
 
 ```powershell
 .\.venv\Scripts\python tools\build_dist.py
@@ -503,6 +528,6 @@ locales, también para el extra `databroom[gui]` de Core, que instala la GUI:
 .\.venv\Scripts\python -m build --wheel --outdir $env:TEMP\databroom-wheels ..\databroom_core
 copy dist\*.whl $env:TEMP\databroom-wheels\
 python -m venv $env:TEMP\databroom-clean
-& "$env:TEMP\databroom-clean\Scripts\python" -m pip install --find-links $env:TEMP\databroom-wheels "databroom[gui]==1.0.0"
+& "$env:TEMP\databroom-clean\Scripts\python" -m pip install --find-links $env:TEMP\databroom-wheels "databroom[gui]==1.0.2"
 & "$env:TEMP\databroom-clean\Scripts\databroom" gui    # abre la GUI en http://127.0.0.1:8765/ (o databroom-gui)
 ```

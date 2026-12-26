@@ -6,13 +6,19 @@ Each pair of tags is installed in turn, without dependencies, into a Python envi
 small script runs there with that version: it creates a project, imports tests/fixtures/projects/data/*.csv (copied
 into the project, so it can be moved) and applies steps with the features that version has (snapshots of a join from
 0.3, a sample from 0.4.1, an engine, a macro step and an own operation from 0.4.2, rows removed in the table and a
-described step from 1.0.1), saves it and writes each dataset's data as Parquet.
+described step from 1.0.1, a workflow, datasets made from it and the project in one file from 1.0.2), saves it and
+writes each dataset's data, and what the workflow gave, as Parquet.
 
     python tools/project_fixtures.py --python <throwaway env>/python [--tags databroom-gui-v0.4.3]
                                      [--core ../databroom_core]
 
 Use a throwaway environment: its ``databroom`` and ``databroom_gui`` are replaced by each tag. The fixtures are written
 once per tag; a later run only adds tags that are missing, unless --force.
+
+The fixtures of a release go in its own tag, so they are written before it exists, from the commit that has the version
+(--core-rev, if Core's tag does not exist yet either):
+
+    python tools/project_fixtures.py --python <env>/python --tags databroom-gui-v1.0.2 --rev HEAD
 """
 
 import argparse
@@ -37,6 +43,7 @@ TAGS = {
     "databroom-gui-v0.4.3": "databroom-v0.9.3",
     "databroom-gui-v1.0.0": "databroom-v1.0.0",
     "databroom-gui-v1.0.1": "databroom-v1.0.1",
+    "databroom-gui-v1.0.2": "databroom-v1.0.2",
 }
 
 # Runs inside the environment with the old versions installed. Uses what every version since 0.1 has
@@ -152,6 +159,62 @@ if hasattr(session, "remove_rows"):  # 1.0.1: rows removed in the table and step
         session.comment_step(last(), step, "Checked with the **shop**:\n\n- the refund\n- the empty row")
     attempt("description", described)
 
+outputs = {}  # what the workflow gave, by the name of the output
+if hasattr(session, "create_workflow"):  # 1.0.2
+    named = lambda name: next(item["id"] for item in session.manifest["datasets"] if item["name"] == name)
+    node = lambda node_id, kind, config, **more: {"id": node_id, "kind": kind, "config": config, **more}
+    link = lambda one, other, takes="input", gives="result": {
+        "id": f"{one}-{other}.{takes}", "from": {"node": one, "port": gives}, "to": {"node": other, "port": takes}}
+
+    def workflow():
+        """Two datasets, a pipeline and a function kept in the project, one of its parameters and a frozen step."""
+        session.set_parameters([{"id": "least", "type": "float", "default": 50.0}])
+        session.save_pipeline(named("orders by hand"), "by hand")
+        kept = session.workflow_subpipeline(session.manifest["pipelines"][-1]["id"])
+        own = session.workflow_operation("add_tax", "function", "project")
+        kwargs = {**own["config"]["kwargs"], "params": {"column": "amount", "rate": 0.1}}
+        session.create_workflow("Monthly")
+        made = next(item for item in session.workflows() if item["name"] == "Monthly")
+        read = lambda: json.loads(json.dumps(session.workflow(made["id"])))  # a copy, as the page gets it
+        found = read()
+        document = found["document"]
+        document["definition"] = {
+            "parameters": [{"id": "least", "type": "float"}],
+            "nodes": [
+                node("orders", "source", {"source": named("orders polars")}),
+                node("clients", "source", {"source": named("clients")}),
+                node("raw", "source", {"source": named("orders by hand"), "state": "original"}),
+                node("large", "operation", {"operation": "filter_rows", "kwargs": {"where": "amount > least"}},
+                     bindings={"least": {"parameter": "least"}}),
+                node("taxed", "custom", {**own["config"], "kwargs": kwargs}, component=own["component"]),
+                node("joined", "combine", {"operation": "join", "kwargs": {"on": ["customer_id"], "how": "left"}}),
+                node("by_segment", "operation", {"operation": "aggregate", "kwargs": {
+                    "group_by": ["segment"], "sort_by": ["segment"],
+                    "aggs": [{"column": "amount_with_tax", "func": "sum", "alias": "total"}]}}),
+                node("by_hand", "subpipeline", {"pipeline": kept["pipeline"]}, component=kept["component"]),
+                node("detail", "output", {"name": "detail"}), node("totals", "output", {"name": "totals"}),
+                node("checked", "output", {"name": "checked"})],
+            "edges": [link("orders", "large", gives="dataset"), link("large", "taxed"), link("taxed", "joined", "left"),
+                      link("clients", "joined", "right", "dataset"), link("joined", "detail"),
+                      link("joined", "by_segment"), link("by_segment", "totals"),
+                      link("raw", "by_hand", gives="dataset"), link("by_hand", "checked")]}
+        document["presentation"]["annotations"] = [{"id": "a1", "type": "note", "text": "Of the **month**"}]
+        session.update_workflow(made["id"], document, found["revision"])
+        found = read()
+        frozen = session.take_node_snapshot(made["id"], "by_segment", found["revision"])["snapshot"]
+        document = found["document"]
+        next(item for item in document["definition"]["nodes"] if item["id"] == "by_segment")["snapshot"] = frozen
+        session.update_workflow(made["id"], document, found["revision"])
+        run = session.run_workflow(made["id"], read()["revision"])
+        if run["status"] != "success":
+            raise RuntimeError(json.dumps(run["nodes"])[:2000])
+        for name in ("detail", "totals", "checked"):
+            outputs[name] = session._run(made["id"], run["run_id"])["result"].data(name)
+        session.publish_datasets(made["id"], run["run_id"], [
+            {"node": "detail", "name": "month linked", "linked": True},
+            {"node": "totals", "name": "month totals", "linked": False}])
+    attempt("workflow", workflow)
+
 session.save()
 for dataset in session.manifest["datasets"]:
     frame = session._frames.get(dataset["id"]) or session._frame(dataset)
@@ -159,6 +222,20 @@ for dataset in session.manifest["datasets"]:
     df = df if isinstance(df, pd.DataFrame) else df.to_pandas()
     df.reset_index(drop=True).to_parquet(os.path.join(out_dir, "expected", dataset["name"] + ".parquet"), index=False)
 report["datasets"] = [dataset["name"] for dataset in session.manifest["datasets"]]
+for name, df in outputs.items():
+    df = df if isinstance(df, pd.DataFrame) else df.to_pandas()
+    df.reset_index(drop=True).to_parquet(os.path.join(out_dir, "expected", f"Monthly.{name}.parquet"), index=False)
+if hasattr(session, "export_project"):  # 1.0.2: with its data and all the rest
+    def bundle():
+        """The record of the runs says where the files were in the computer: here, a folder that is of nobody."""
+        records = os.path.join(out_dir, "project", ".databroom", "runs")
+        for name in os.listdir(records):
+            with open(os.path.join(records, name), encoding="utf-8") as f:
+                text = f.read()
+            with open(os.path.join(records, name), "w", encoding="utf-8") as f:
+                f.write(text.replace(json.dumps(out_dir)[1:-1], "/projects"))
+        session.export_project(out_dir, "project", include=["data", "snapshot", "runs", "script", "version"])
+    attempt("bundle", bundle)
 session.close()
 shutil.rmtree(os.path.join(out_dir, "project", ".databroom"), ignore_errors=True)  # cache and recovery copies
 shutil.rmtree(config, ignore_errors=True)
@@ -184,9 +261,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--python", required=True, help="python of a throwaway environment with the dependencies")
     parser.add_argument("--tags", nargs="*", default=list(TAGS), help="Databroom GUI tags")
+    parser.add_argument("--rev", help="with one tag that does not exist yet: the commit to take that version from")
+    parser.add_argument("--core-rev", help="the same, for the version of Core that goes with it")
     parser.add_argument("--core", default=str(ROOT.parent / "databroom_core"), help="the Databroom Core repository")
     parser.add_argument("--force", action="store_true", help="write again the tags that already have fixtures")
     args = parser.parse_args()
+    if (args.rev or args.core_rev) and len(args.tags) != 1:
+        parser.error("--rev and --core-rev are for a single tag")
     with tempfile.TemporaryDirectory(prefix="databroom-gui-fixtures-") as tmp:
         tmp = Path(tmp)
         (tmp / "writer.py").write_text(WRITER, encoding="utf-8")
@@ -195,8 +276,8 @@ def main() -> None:
             if (out / "info.json").exists() and not args.force:  # written in full by an earlier run
                 print(f"{tag}: already written ({out.relative_to(ROOT)})")
                 continue
-            for repo, name in ((Path(args.core), TAGS[tag]), (ROOT, tag)):
-                extract(repo, name, tmp / name)
+            for repo, name, rev in ((Path(args.core), TAGS[tag], args.core_rev), (ROOT, tag, args.rev)):
+                extract(repo, rev or name, tmp / name)
                 subprocess.run([args.python, "-m", "pip", "install", "-q", "--no-deps", "--force-reinstall",
                                 str(tmp / name)], check=True)
             if out.exists():
