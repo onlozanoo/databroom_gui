@@ -1,0 +1,29 @@
+{
+ "databroom": "1.0.2",
+ "databroom_gui": "1.0.2",
+ "pandas": "2.3.3",
+ "python": "3.11.1",
+ "features": [
+  "steps",
+  "disabled step",
+  "snapshot",
+  "sample",
+  "engine",
+  "operation",
+  "macro step",
+  "removed rows",
+  "description",
+  "workflow",
+  "bundle"
+ ],
+ "left_out": [],
+ "datasets": [
+  "orders",
+  "clients",
+  "orders sample",
+  "orders polars",
+  "orders by hand",
+  "month linked",
+  "month totals"
+ ]
+}

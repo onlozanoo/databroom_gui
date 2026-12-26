@@ -1,0 +1,363 @@
+{
+  "format": "databroom-project",
+  "version": 2,
+  "id": "37288323-7eb4-4a28-ba24-ad6ef654ef46",
+  "name": "project",
+  "created_at": "2026-12-26T04:42:30Z",
+  "updated_at": "2026-12-26T04:42:33Z",
+  "written_by": {
+    "databroom_gui": "1.0.2",
+    "databroom": "1.0.2"
+  },
+  "settings": {
+    "parameters": [
+      {
+        "id": "least",
+        "type": "float",
+        "default": 50.0
+      }
+    ]
+  },
+  "sources": {
+    "orders": {
+      "path": "datasets/orders.csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    },
+    "clients": {
+      "path": "datasets/clients.csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    },
+    "orders_sample": {
+      "path": "datasets/orders (2).csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    },
+    "orders_polars": {
+      "path": "datasets/orders (3).csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    },
+    "orders_by_hand": {
+      "path": "datasets/orders (4).csv",
+      "storage": "copied",
+      "file_type": "csv",
+      "read_options": {}
+    },
+    "month_linked": {
+      "path": "datasets/published/month_linked_66ff41b7c610.parquet",
+      "storage": "copied",
+      "file_type": "parquet",
+      "read_options": {},
+      "sha256": "66ff41b7c6106d2bc7ac9bfd774d05f8cf7b8508f94b2b17b7b0ce50e8e69248",
+      "published": {
+        "workflow": "wf_49d912619db1",
+        "node": "detail",
+        "fingerprint": "cd10a5935667700526808a296f416f0857ba68c9e4cba3deb04ccfbf453877da",
+        "run_id": "run_e21d5246b90e",
+        "revision": "1d4e7c23d14669e7",
+        "published_at": "2026-12-26T04:42:33Z"
+      }
+    },
+    "month_totals": {
+      "path": "datasets/month_totals.parquet",
+      "storage": "copied",
+      "file_type": "parquet",
+      "read_options": {}
+    }
+  },
+  "datasets": [
+    {
+      "id": "ds_52e25ec7d60b",
+      "name": "orders",
+      "source": "orders",
+      "created_at": "2026-12-26T04:42:30Z",
+      "steps": [
+        {
+          "id": "st_a0de1f7fa92c",
+          "enabled": true,
+          "function": "clean_columns",
+          "args": [],
+          "kwargs": {
+            "remove_empty": false
+          }
+        },
+        {
+          "id": "st_37bc0c76a1ae",
+          "enabled": true,
+          "function": "filter_rows",
+          "args": [],
+          "kwargs": {
+            "where": "amount > 0"
+          }
+        },
+        {
+          "id": "st_631b1869ce6c",
+          "enabled": true,
+          "function": "handle_missing",
+          "args": [],
+          "kwargs": {
+            "strategy": "value",
+            "columns": [
+              "qty"
+            ],
+            "value": 0
+          }
+        },
+        {
+          "id": "st_aabf0ba61f13",
+          "enabled": true,
+          "function": "derive",
+          "args": [],
+          "kwargs": {
+            "expressions": {
+              "total": "amount * qty"
+            }
+          }
+        },
+        {
+          "id": "st_1bd40cd21a36",
+          "enabled": true,
+          "function": "transform_text",
+          "args": [],
+          "kwargs": {
+            "columns": [
+              "city"
+            ],
+            "steps": [
+              "strip",
+              "upper"
+            ]
+          }
+        },
+        {
+          "id": "st_958abb88d803",
+          "enabled": true,
+          "function": "sort_rows",
+          "args": [],
+          "kwargs": {
+            "by": [
+              "total"
+            ],
+            "descending": true
+          }
+        },
+        {
+          "id": "st_340470062690",
+          "enabled": false,
+          "function": "drop_columns",
+          "args": [],
+          "kwargs": {
+            "columns": [
+              "status"
+            ]
+          }
+        },
+        {
+          "id": "st_1de2950f0d68",
+          "enabled": true,
+          "function": "join",
+          "args": [],
+          "kwargs": {
+            "other": "clients",
+            "on": [
+              "customer_id"
+            ],
+            "how": "left"
+          }
+        },
+        {
+          "id": "st_f6060e3e687b",
+          "enabled": true,
+          "function": "macro",
+          "args": [],
+          "kwargs": {
+            "definition": {
+              "format": "databroom-macro",
+              "version": 1,
+              "name": "tidy_city",
+              "title": "Tidy the city",
+              "description": "",
+              "steps": [
+                {
+                  "function": "transform_text",
+                  "kwargs": {
+                    "columns": [
+                      "city"
+                    ],
+                    "steps": [
+                      "strip",
+                      "upper"
+                    ]
+                  }
+                },
+                {
+                  "function": "filter_rows",
+                  "kwargs": {
+                    "where": "amount > 0"
+                  }
+                }
+              ],
+              "fields": [
+                {
+                  "name": "column",
+                  "label": "column",
+                  "targets": [
+                    {
+                      "step": 0,
+                      "param": "columns"
+                    }
+                  ]
+                }
+              ]
+            },
+            "params": {
+              "column": [
+                "city"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "ds_7d1181875d92",
+      "name": "clients",
+      "source": "clients",
+      "created_at": "2026-12-26T04:42:30Z",
+      "steps": []
+    },
+    {
+      "id": "ds_28574951276e",
+      "name": "orders sample",
+      "source": "orders_sample",
+      "created_at": "2026-12-26T04:42:31Z",
+      "steps": [],
+      "sample": {
+        "rows": 4,
+        "take": "random",
+        "seed": 7
+      }
+    },
+    {
+      "id": "ds_e20b7e1142bf",
+      "name": "orders polars",
+      "source": "orders_polars",
+      "created_at": "2026-12-26T04:42:31Z",
+      "steps": [
+        {
+          "id": "st_f72b50ff031a",
+          "enabled": true,
+          "function": "clean_columns",
+          "args": [],
+          "kwargs": {
+            "remove_empty": false
+          }
+        }
+      ],
+      "engine": "polars"
+    },
+    {
+      "id": "ds_fc9c7a0ed30d",
+      "name": "orders by hand",
+      "source": "orders_by_hand",
+      "created_at": "2026-12-26T04:42:31Z",
+      "steps": [
+        {
+          "id": "st_fe587f84b173",
+          "enabled": true,
+          "function": "remove_rows",
+          "args": [],
+          "kwargs": {
+            "rows": [
+              1,
+              3,
+              5
+            ]
+          },
+          "source": "grid",
+          "rows_state": "36edd91f636801ad",
+          "comment": "Checked with the **shop**:\n\n- the refund\n- the empty row"
+        }
+      ]
+    },
+    {
+      "id": "ds_a5144a4ad0f4",
+      "name": "month linked",
+      "source": "month_linked",
+      "created_at": "2026-12-26T04:42:33Z",
+      "steps": []
+    },
+    {
+      "id": "ds_a274546aae36",
+      "name": "month totals",
+      "source": "month_totals",
+      "created_at": "2026-12-26T04:42:33Z",
+      "steps": []
+    }
+  ],
+  "pipelines": [
+    {
+      "id": "pl_a122a87fab88",
+      "name": "by hand",
+      "path": "pipelines/by hand.json",
+      "steps": 1,
+      "updated_at": "2026-12-26T04:42:31Z"
+    }
+  ],
+  "scripts": [],
+  "snapshots": [
+    {
+      "id": "sn_2cc338107c25",
+      "alias": "clients",
+      "name": "clients",
+      "path": "snapshots/clients_008b57da.parquet",
+      "sha256": "5982a093b56a55c76982cff98054d74254fc80ecbd46523e309d34319a2fbc04",
+      "rows": 4,
+      "columns": 2,
+      "schema": [
+        {
+          "name": "customer_id",
+          "dtype": "int64"
+        },
+        {
+          "name": "segment",
+          "dtype": "object"
+        }
+      ],
+      "origin": {
+        "dataset": "ds_7d1181875d92",
+        "name": "clients",
+        "state": "c3b55e35b985175d"
+      },
+      "created_at": "2026-12-26T04:42:30Z",
+      "updated_at": "2026-12-26T04:42:30Z"
+    }
+  ],
+  "operations": [
+    {
+      "id": "op_dc862f3943c3",
+      "name": "add_tax",
+      "kind": "function",
+      "path": "operations/add_tax.py",
+      "updated_at": "2026-12-26T04:42:31Z"
+    }
+  ],
+  "workflows": [
+    {
+      "id": "wf_49d912619db1",
+      "name": "Monthly",
+      "path": "workflows/wf_49d912619db1.json",
+      "updated_at": "2026-12-26T04:42:32Z"
+    }
+  ],
+  "ui": {
+    "active_dataset": "ds_fc9c7a0ed30d",
+    "active_module": "data-cleaning"
+  }
+}

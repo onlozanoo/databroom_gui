@@ -1,0 +1,305 @@
+{
+  "format": "databroom-workflow",
+  "version": 1,
+  "id": "wf_49d912619db1",
+  "name": "Monthly",
+  "definition": {
+    "parameters": [
+      {
+        "id": "least",
+        "type": "float"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "orders",
+        "kind": "source",
+        "config": {
+          "source": "ds_e20b7e1142bf"
+        }
+      },
+      {
+        "id": "clients",
+        "kind": "source",
+        "config": {
+          "source": "ds_7d1181875d92"
+        }
+      },
+      {
+        "id": "raw",
+        "kind": "source",
+        "config": {
+          "source": "ds_fc9c7a0ed30d",
+          "state": "original"
+        }
+      },
+      {
+        "id": "large",
+        "kind": "operation",
+        "config": {
+          "operation": "filter_rows",
+          "kwargs": {
+            "where": "amount > least"
+          }
+        },
+        "bindings": {
+          "least": {
+            "parameter": "least"
+          }
+        }
+      },
+      {
+        "id": "taxed",
+        "kind": "custom",
+        "config": {
+          "operation": "custom_function",
+          "kwargs": {
+            "name": "add_tax",
+            "source": "import pandas as pd\nfrom databroom.custom import Column\n\n\ndef add_tax(df: pd.DataFrame, column: Column, rate: float = 0.19) -> pd.DataFrame:\n    \"\"\"Add a column with the tax included.\"\"\"\n    df[column + \"_with_tax\"] = df[column] * (1 + rate)\n    return df\n",
+            "params": {
+              "column": "amount",
+              "rate": 0.1
+            }
+          }
+        },
+        "component": {
+          "id": "op_dc862f3943c3",
+          "mode": "pinned",
+          "digest": "24b5b676eecbd6c70fccd1c2aaec03a7a623f0ead388793954ddd7a2e41a9027",
+          "name": "Add a column with the tax included"
+        }
+      },
+      {
+        "id": "joined",
+        "kind": "combine",
+        "config": {
+          "operation": "join",
+          "kwargs": {
+            "on": [
+              "customer_id"
+            ],
+            "how": "left"
+          }
+        }
+      },
+      {
+        "id": "by_segment",
+        "kind": "operation",
+        "config": {
+          "operation": "aggregate",
+          "kwargs": {
+            "group_by": [
+              "segment"
+            ],
+            "sort_by": [
+              "segment"
+            ],
+            "aggs": [
+              {
+                "column": "amount_with_tax",
+                "func": "sum",
+                "alias": "total"
+              }
+            ]
+          }
+        },
+        "snapshot": {
+          "path": "snapshots/f2d6aaaa67fa23b6bf7f5240c52c9078a44a729b9782c234c2ac4b75758fea41.parquet",
+          "file_type": "parquet",
+          "sha256": "f2d6aaaa67fa23b6bf7f5240c52c9078a44a729b9782c234c2ac4b75758fea41",
+          "rows": 2,
+          "columns": 2,
+          "engine": "polars",
+          "taken_at": "2026-12-26T04:42:32.976+00:00",
+          "origin": {
+            "fingerprint": "07659318179148355d5620846f7d88a642ab8af6f9750adb58b035191164a2b9",
+            "run_id": "run_b4894d813607"
+          }
+        }
+      },
+      {
+        "id": "by_hand",
+        "kind": "subpipeline",
+        "config": {
+          "pipeline": {
+            "format": "databroom-pipeline",
+            "version": 2,
+            "databroom_version": "1.0.2",
+            "datasets": {},
+            "steps": [
+              {
+                "function": "remove_rows",
+                "args": [],
+                "kwargs": {
+                  "rows": [
+                    1,
+                    3,
+                    5
+                  ]
+                },
+                "comment": "Checked with the **shop**:\n\n- the refund\n- the empty row"
+              }
+            ]
+          }
+        },
+        "component": {
+          "id": "pl_a122a87fab88",
+          "mode": "pinned",
+          "digest": "cb48b30a5c2199b40de09036893619f16fda9379a679b9148e2c4e4a5b9d2151",
+          "name": "by hand"
+        }
+      },
+      {
+        "id": "detail",
+        "kind": "output",
+        "config": {
+          "name": "detail"
+        }
+      },
+      {
+        "id": "totals",
+        "kind": "output",
+        "config": {
+          "name": "totals"
+        }
+      },
+      {
+        "id": "checked",
+        "kind": "output",
+        "config": {
+          "name": "checked"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "orders-large.input",
+        "from": {
+          "node": "orders",
+          "port": "dataset"
+        },
+        "to": {
+          "node": "large",
+          "port": "input"
+        }
+      },
+      {
+        "id": "large-taxed.input",
+        "from": {
+          "node": "large",
+          "port": "result"
+        },
+        "to": {
+          "node": "taxed",
+          "port": "input"
+        }
+      },
+      {
+        "id": "taxed-joined.left",
+        "from": {
+          "node": "taxed",
+          "port": "result"
+        },
+        "to": {
+          "node": "joined",
+          "port": "left"
+        }
+      },
+      {
+        "id": "clients-joined.right",
+        "from": {
+          "node": "clients",
+          "port": "dataset"
+        },
+        "to": {
+          "node": "joined",
+          "port": "right"
+        }
+      },
+      {
+        "id": "joined-detail.input",
+        "from": {
+          "node": "joined",
+          "port": "result"
+        },
+        "to": {
+          "node": "detail",
+          "port": "input"
+        }
+      },
+      {
+        "id": "joined-by_segment.input",
+        "from": {
+          "node": "joined",
+          "port": "result"
+        },
+        "to": {
+          "node": "by_segment",
+          "port": "input"
+        }
+      },
+      {
+        "id": "by_segment-totals.input",
+        "from": {
+          "node": "by_segment",
+          "port": "result"
+        },
+        "to": {
+          "node": "totals",
+          "port": "input"
+        }
+      },
+      {
+        "id": "raw-by_hand.input",
+        "from": {
+          "node": "raw",
+          "port": "dataset"
+        },
+        "to": {
+          "node": "by_hand",
+          "port": "input"
+        }
+      },
+      {
+        "id": "by_hand-checked.input",
+        "from": {
+          "node": "by_hand",
+          "port": "result"
+        },
+        "to": {
+          "node": "checked",
+          "port": "input"
+        }
+      }
+    ]
+  },
+  "execution": {
+    "mode": "hybrid",
+    "error_policy": "fail_fast",
+    "engine": "inherit",
+    "cache_policy": "auto"
+  },
+  "presentation": {
+    "positions": {},
+    "groups": [],
+    "annotations": [
+      {
+        "id": "a1",
+        "type": "note",
+        "text": "Of the **month**"
+      }
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 0,
+      "zoom": 1
+    }
+  },
+  "export_preferences": {
+    "order_mode": "automatic",
+    "preferred_order": []
+  },
+  "metadata": {
+    "description": ""
+  }
+}
