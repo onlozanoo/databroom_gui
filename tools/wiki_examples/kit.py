@@ -51,7 +51,8 @@ class Project:
         """A node that runs a saved pipeline, at the version it has."""
         found = next(item for item in self.session.manifest["pipelines"] if item["name"] == name)
         made = self.session.workflow_subpipeline(found["id"])
-        return node(node_id, "subpipeline", where, made["label"], pipeline=made["pipeline"], component=made["component"])
+        return node(node_id, "subpipeline", where, made["label"], pipeline=made["pipeline"],
+            component=made["component"])
 
     def of_function(self, node_id: str, name: str, where: Tuple[float, float], **params: Any) -> Dict[str, Any]:
         """A node that runs a function of the project, at the version it has."""
@@ -87,7 +88,8 @@ def node(node_id: str, kind: str, where: Tuple[float, float], label: Optional[st
          **config: Any) -> Dict[str, Any]:
     """A node at that column and row. What is in ``BESIDE`` goes beside ``config``, as in the file."""
     beside = {key: config.pop(key) for key in BESIDE if key in config}
-    return {"id": node_id, "kind": kind, "at": at(*where), "config": config, **({"label": label} if label else {}), **beside}
+    return {"id": node_id, "kind": kind, "at": at(*where), "config": config, **({"label": label} if label else {}),
+        **beside}
 
 
 def source(name: str, where: Tuple[float, float]) -> Dict[str, Any]:
@@ -117,7 +119,7 @@ def note(note_id: str, text: str, where: Tuple[float, float], kind: str = "note"
 
 
 def graph(nodes: Sequence[Dict[str, Any]], edges: Sequence[Edge]) -> Dict[str, Any]:
-    """The nodes and the connections as the file has them. Those that go into the same port of several, in their order."""
+    """The nodes and the connections as the file has them. Those of a port that takes several, in their order."""
     made = [_edge(nodes, *edge) for edge in edges]
     for link in made:
         if link["to"]["port"] == "inputs":

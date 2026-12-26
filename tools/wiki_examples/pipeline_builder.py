@@ -12,10 +12,12 @@ TEXTS = {
         "sales": "sales", "customers": "customers", "goals": "goals", "payments": "payments", "march": "march",
         "april": "april",
         "sale": "sale", "date": "date", "customer": "customer", "product": "product", "units": "units",
-        "amount": "amount", "name": "name", "city": "city", "segment": "segment", "goal": "goal", "discount": "discount",
+        "amount": "amount", "name": "name", "city": "city", "segment": "segment", "goal": "goal",
+        "discount": "discount",
         "coffee": "Coffee", "tea": "Tea", "mug": "Mug", "person": "Person", "company": "Company",
         # what the workflows make
-        "total": "total", "price": "price", "month": "month", "n_sales": "n_sales", "group": "group", "percent": "percent",
+        "total": "total", "price": "price", "month": "month", "n_sales": "n_sales", "group": "group",
+        "percent": "percent",
         "minimum": "minimum", "average": "average", "top": "top", "by": "by", "taxed": "with_tax", "rate": "rate",
         "sales_by_city": "sales_by_city", "city_totals": "city_totals", "spring": "spring", "rules": "rules",
         "differences": "differences", "checked": "checked", "big": "big_sales", "above": "above_average",
@@ -23,14 +25,19 @@ TEXTS = {
         "records": "records", "counts": "sales_from", "months": "months", "clean": "clean_sales",
         "last_month": "last_full_month", "closing": "closing", "behind": "behind", "to_check": "to_check",
         # names of nodes and cases
-        "l_valid": "Valid sales", "l_unique": "No repeated sales", "l_price": "Price of each unit", "l_city": "Add the city", "l_name": "Add the name",
-        "l_total": "Total by city", "l_sort": "From most to least", "l_both": "March and April", "l_product": "Total by product",
-        "l_rules": "Rules of the sales", "l_short": "What matters of each one", "l_against": "Against the payments", "l_ready": "Is it ready?",
+        "l_valid": "Valid sales", "l_unique": "No repeated sales", "l_price": "Price of each unit",
+        "l_city": "Add the city", "l_name": "Add the name",
+        "l_total": "Total by city", "l_sort": "From most to least", "l_both": "March and April",
+        "l_product": "Total by product",
+        "l_rules": "Rules of the sales", "l_short": "What matters of each one", "l_against": "Against the payments",
+        "l_ready": "Is it ready?",
         "l_minimum": "From the minimum", "l_average": "Average amount", "l_above": "Above the average",
         "l_twice": "From twice the minimum", "l_customer": "Total by customer", "l_reached": "Was the goal met?",
         "l_thank": "Those who bought most", "l_call": "Those who bought least", "l_which": "Which report?",
-        "l_by_city": "By city", "l_by_product": "By product", "l_name_city": "City as group", "l_name_product": "Product as group",
-        "l_chosen": "The one that ran", "l_each_city": "Each city", "l_top": "Highest amount", "l_best": "Its best sale",
+        "l_by_city": "By city", "l_by_product": "By product", "l_name_city": "City as group",
+        "l_name_product": "Product as group",
+        "l_chosen": "The one that ran", "l_each_city": "Each city", "l_top": "Highest amount",
+        "l_best": "Its best sale",
         "l_say": "Say how it went", "l_each_from": "Each minimum", "l_from": "From that amount", "l_count": "How many",
         "l_each_month": "Each month", "l_sum": "Sum of the month", "l_enough": "Is April complete?",
         "l_goal": "Add the goal", "l_percent": "How much of the goal", "l_lowest": "Lowest percentage",
@@ -38,7 +45,8 @@ TEXTS = {
         "p_clean": "Clean sales",
         "r_rows": "It has rows", "r_unique": "No sale is repeated", "r_positive": "Every amount is above zero",
         "r_enough": "At least 4 sales",
-        "says_city": "{city}: {n} sales, {total:,} in all", "says_goal": "{city}: {total:,} of {goal:,} ({percent:.0f} %)",
+        "says_city": "{city}: {n} sales, {total:,} in all",
+        "says_goal": "{city}: {total:,} of {goal:,} ({percent:.0f} %)",
         "v_city": "city", "v_minimum": "amount_from", "v_month": "month", "month_3": "March", "month_4": "April",
         "d_minimum": "Sales below it do not count as big", "d_goal": "What the shop wants to sell",
         "d_by": "What the report is about", "d_needed": "Percentage of the goal that is enough",
@@ -50,8 +58,9 @@ TEXTS = {
         "w_combine": "Clean and combine", "w_checks": "Check the data", "w_values": "Parameters and values",
         "w_if": "If: the goal", "w_switch": "Switch: the report", "w_loops": "Loops", "w_reuse": "Reuse steps",
         "w_backup": "If a step fails", "w_closing": "Close the month",
-        "n_combine": "On the left, a clean table and its totals.\nOn the right, two files of the same kind, one under the other.",
-        "n_checks": "Three ways of checking the same sales. Only the last one can stop the workflow.",
+        "n_combine": "On the left, a clean table and its totals.\n"
+        "On the right, two files of the same kind, one under the other.",
+        "n_checks": "Three ways of checking the same sales. Only the Assert can stop the workflow.",
         "n_values": "The same filter three times. Each one takes its limit from another place.",
         "n_if": "Change the parameter “target” to 400 and run it: the other branch runs.",
         "n_switch": "Change the parameter “by” to “product” and run it: the report is another one.",
@@ -78,16 +87,19 @@ TEXTS = {
         "total": "total", "price": "precio", "month": "mes", "n_sales": "n_ventas", "group": "grupo",
         "percent": "porcentaje",
         "minimum": "minimo", "average": "media", "top": "mayor", "by": "por", "taxed": "con_iva", "rate": "tasa",
-        "sales_by_city": "ventas_por_ciudad", "city_totals": "total_por_ciudad", "spring": "primavera", "rules": "reglas",
+        "sales_by_city": "ventas_por_ciudad", "city_totals": "total_por_ciudad", "spring": "primavera",
+        "rules": "reglas",
         "differences": "diferencias", "checked": "revisadas", "big": "ventas_grandes", "above": "sobre_la_media",
         "twice": "el_doble_del_minimo", "thank": "para_agradecer", "call": "para_llamar", "report": "informe",
         "best": "mejores_ventas", "records": "records", "counts": "ventas_desde", "months": "meses",
         "clean": "ventas_limpias", "last_month": "ultimo_mes_completo", "closing": "cierre", "behind": "por_debajo",
         "to_check": "por_revisar",
         "l_valid": "Ventas válidas", "l_unique": "Sin ventas repetidas", "l_price": "Precio de cada unidad",
-        "l_city": "Añadir la ciudad", "l_name": "Añadir el nombre", "l_total": "Total por ciudad", "l_sort": "De más a menos",
+        "l_city": "Añadir la ciudad", "l_name": "Añadir el nombre", "l_total": "Total por ciudad",
+        "l_sort": "De más a menos",
         "l_both": "Marzo y abril", "l_product": "Total por producto",
-        "l_rules": "Reglas de las ventas", "l_short": "Lo que importa de cada una", "l_against": "Contra los cobros", "l_ready": "¿Está lista?",
+        "l_rules": "Reglas de las ventas", "l_short": "Lo que importa de cada una", "l_against": "Contra los cobros",
+        "l_ready": "¿Está lista?",
         "l_minimum": "Desde el mínimo", "l_average": "Importe medio", "l_above": "Por encima de la media",
         "l_twice": "Desde el doble del mínimo", "l_customer": "Total por cliente", "l_reached": "¿Se llegó a la meta?",
         "l_thank": "Quienes más compraron", "l_call": "Quienes menos compraron", "l_which": "¿Qué informe?",
@@ -114,8 +126,9 @@ TEXTS = {
         "w_combine": "Limpiar y combinar", "w_checks": "Comprobar los datos", "w_values": "Parámetros y valores",
         "w_if": "If: la meta", "w_switch": "Switch: el informe", "w_loops": "Bucles", "w_reuse": "Reutilizar pasos",
         "w_backup": "Si un paso falla", "w_closing": "Cierre del mes",
-        "n_combine": "A la izquierda, una tabla limpia y sus totales.\nA la derecha, dos archivos iguales, uno debajo del otro.",
-        "n_checks": "Tres formas de comprobar las mismas ventas. Solo la última puede detener el workflow.",
+        "n_combine": "A la izquierda, una tabla limpia y sus totales.\n"
+        "A la derecha, dos archivos iguales, uno debajo del otro.",
+        "n_checks": "Tres formas de comprobar las mismas ventas. Solo el Assert puede detener el workflow.",
         "n_values": "El mismo filtro tres veces. Cada uno toma su límite de un sitio distinto.",
         "n_if": "Cambia el parámetro «objetivo» a 400 y ejecútalo: va por la otra rama.",
         "n_switch": "Cambia el parámetro «por» a «producto» y ejecútalo: el informe es otro.",
@@ -154,7 +167,8 @@ PAYMENTS = [(1, 30), (2, 12), (3, 75), (4, 20), (5, 15), (6, 36), (8, 24), (10, 
 #: Two loose files. In March sale 14 is twice, and Data Cleaning takes it out; April has one column more.
 MARCH = [(13, "2026-03-03", "coffee", 2, 30), (14, "2026-03-10", "mug", 1, 12), (14, "2026-03-10", "mug", 1, 12),
          (15, "2026-03-17", "tea", 4, 48), (16, "2026-03-26", "coffee", 3, 45)]
-APRIL = [(17, "2026-04-02", "tea", 1, 12, 0), (18, "2026-04-15", "coffee", 6, 81, 9), (19, "2026-04-28", "mug", 2, 24, 0)]
+APRIL = [(17, "2026-04-02", "tea", 1, 12, 0), (18, "2026-04-15", "coffee", 6, 81, 9),
+    (19, "2026-04-28", "mug", 2, 24, 0)]
 
 
 def build(project: Project, language: str) -> None:
@@ -224,7 +238,8 @@ def _combine(project: Project, t: dict) -> None:
     ], [
         (sales["id"], "unique"), ("unique", "valid"), ("valid", "price"), ("price", "with_city:left"),
         (customers["id"], "with_city:right"), ("with_city", "total"), ("total", "sorted"), ("sorted", "out_city"),
-        (march["id"], "both:inputs"), (april["id"], "both:inputs"), ("both", "by_product"), ("by_product", "out_spring"),
+        (march["id"], "both:inputs"), (april["id"], "both:inputs"), ("both", "by_product"),
+        ("by_product", "out_spring"),
     ], notes=[note("about", t["n_combine"], (1.25, 0), size=(260, 130))])
 
 
@@ -235,11 +250,12 @@ def _checks(project: Project, t: dict) -> None:
     positive = {"type": "rule", "expr": f"{t['amount']} > 0", "name": t["r_positive"]}
     project.workflow("checks", t["w_checks"], [
         sales, payments,
-        step("rules", "validate", (-0.5, 2), t["l_rules"], checks=[unique, positive], mode="summary"),
-        step("short", "keep_columns", (-0.5, 3), t["l_short"], columns=["check", "n_rows", "n_failed", "passed"]),
-        node("out_rules", "output", (-0.5, 4), name=t["rules"]),
+        step("rules", "validate", (-0.5, 1), t["l_rules"], checks=[unique, positive], mode="summary"),
+        step("short", "keep_columns", (-0.5, 2), t["l_short"], columns=["check", "n_rows", "n_failed", "passed"]),
+        node("out_rules", "output", (-0.5, 3), name=t["rules"]),
         project.of_pipeline("clean", t["p_clean"], (0.5, 1)),
-        step("against", "reconcile", (1.5, 2), t["l_against"], keys=[t["sale"]], compare=[t["amount"]], mode="mismatches"),
+        step("against", "reconcile", (1.5, 2), t["l_against"], keys=[t["sale"]], compare=[t["amount"]],
+            mode="mismatches"),
         node("out_differences", "output", (1.5, 3), name=t["differences"]),
         node("ready", "assert", (0.5, 2), t["l_ready"], checks=[
             {"type": "table", "name": t["r_rows"], "expr": "n_rows > 0", "severity": "critical"},
@@ -247,9 +263,10 @@ def _checks(project: Project, t: dict) -> None:
         ], bindings={"n_rows": _measure("size")}),
         node("out_checked", "output", (0.5, 3), name=t["checked"]),
     ], [
-        (sales["id"], "rules"), ("rules", "short"), ("short", "out_rules"), (sales["id"], "clean"), ("clean", "against:left"),
+        (sales["id"], "rules"), ("rules", "short"), ("short", "out_rules"), (sales["id"], "clean"),
+        ("clean", "against:left"),
         (payments["id"], "against:right"), ("against", "out_differences"), ("clean", "ready"), ("ready", "out_checked"),
-    ], notes=[note("about", t["n_checks"], (-0.75, 0))])
+    ], notes=[note("about", t["n_checks"], (1.5, -0.2))])
 
 
 def _values(project: Project, t: dict) -> None:
@@ -265,11 +282,12 @@ def _values(project: Project, t: dict) -> None:
         filtered("from_expression", (1, 3), t["l_twice"], t["minimum"], {"expression": f"{t['minimum']} * 2"}),
         node("average", "value", (2.5, 2), t["l_average"], **_measure("mean", t["amount"], "float")),
         filtered("from_step", (2, 3), t["l_above"], t["average"], {"node": "average"}),
-        node("out_big", "output", (0, 4), name=t["big"]), node("out_twice", "output", (1, 4), name=t["twice"]),
-        node("out_above", "output", (2, 4), name=t["above"]),
+        node("out_big", "output", (0, 4.6), name=t["big"]), node("out_twice", "output", (1, 4.6), name=t["twice"]),
+        node("out_above", "output", (2, 4.6), name=t["above"]),
     ], [
         (sales["id"], "clean"), ("clean", "from_parameter"), ("clean", "from_expression"), ("clean", "average"),
-        ("clean", "from_step"), ("from_parameter", "out_big"), ("from_expression", "out_twice"), ("from_step", "out_above"),
+        ("clean", "from_step"), ("from_parameter", "out_big"), ("from_expression", "out_twice"),
+        ("from_step", "out_above"),
     ], notes=[note("about", t["n_values"], (-0.25, 0))], parameters=[
         {"id": t["minimum"], "type": "float", "default": 30, "min": 0, "description": t["d_minimum"]}])
 
@@ -287,7 +305,8 @@ def _if(project: Project, t: dict) -> None:
         step("least", "filter_rows", (1, 5.25), t["l_call"], where=f"{t['total']} < 60"),
         node("out_thank", "output", (0, 6.25), name=t["thank"]), node("out_call", "output", (1, 6.25), name=t["call"]),
     ], [
-        (sales["id"], "clean"), ("clean", "with_name:left"), (customers["id"], "with_name:right"), ("with_name", "total"),
+        (sales["id"], "clean"), ("clean", "with_name:left"), (customers["id"], "with_name:right"),
+        ("with_name", "total"),
         ("total", "reached"), ("reached:true", "most"), ("reached:false", "least"), ("most", "out_thank"),
         ("least", "out_call"),
     ], notes=[note("about", t["n_if"], (1.5, 3))], parameters=[
@@ -309,7 +328,8 @@ def _switch(project: Project, t: dict) -> None:
           for at, way in enumerate(ways)),
         node("chosen", "select", (0.5, 6.25), t["l_chosen"]), node("out", "output", (0.5, 7.25), name=t["report"]),
     ], [
-        (sales["id"], "clean"), ("clean", "with_city:left"), (customers["id"], "with_city:right"), ("with_city", "which"),
+        (sales["id"], "clean"), ("clean", "with_city:left"), (customers["id"], "with_city:right"),
+        ("with_city", "which"),
         *((f"which:case:{way}", f"by_{way}") for way in ways), *((f"by_{way}", f"name_{way}") for way in ways),
         *((f"name_{way}", "chosen:inputs") for way in ways), ("chosen", "out"),
     ], notes=[note("about", t["n_switch"], (1.5, 2))], parameters=[
@@ -324,15 +344,17 @@ def _loops(project: Project, t: dict) -> None:
     amount, rows = t["amount"], node("round", "loop_input", (0, 0))
     each_city = loop("each_city", (0, 3), t["l_each_city"], {"kind": "groups", "column": t["city"], "type": "string"},
                      t["v_city"], [
-        rows, node("top", "value", (1, 1), t["l_top"], **_measure("max", amount)),
-        step("best", "filter_rows", (0, 2), t["l_best"], where=f"{amount} == {t['top']}", bindings={t["top"]: {"node": "top"}}),
+        rows, node("top", "value", (2, 1), t["l_top"], **_measure("max", amount)),
+        step("best", "filter_rows", (0, 2), t["l_best"], where=f"{amount} == {t['top']}",
+            bindings={t["top"]: {"node": "top"}}),
         node("best_out", "output", (0, 3), name=t["best"]),
-        node("records", "collection", (1, 2), **{"name": t["records"], "as": "dict", "type": "integer"},
+        node("records", "collection", (1, 2.8), **{"name": t["records"], "as": "dict", "type": "integer"},
              bindings={"value": {"node": "top"}}),
         node("say", "show", (-1, 1), t["l_say"], text=t["says_city"], bindings={
             t["v_city"]: {"parameter": t["v_city"]}, "n": _measure("size"), "total": _measure("sum", amount)}),
     ], [("round", "top"), ("round", "best"), ("best", "best_out"), ("round", "say")])
-    each_from = loop("each_from", (1, 3), t["l_each_from"], {"kind": "values", "type": "integer", "values": [20, 40, 60]},
+    each_from = loop("each_from", (1, 3), t["l_each_from"],
+        {"kind": "values", "type": "integer", "values": [20, 40, 60]},
                      t["v_minimum"], [
         rows, step("from", "filter_rows", (0, 1), t["l_from"], where=f"{amount} >= {t['v_minimum']}",
                    bindings={t["v_minimum"]: {"parameter": t["v_minimum"]}}),
@@ -354,7 +376,8 @@ def _loops(project: Project, t: dict) -> None:
     ], [
         (sales["id"], "clean"), ("clean", "with_city:left"), (customers["id"], "with_city:right"),
         ("with_city", "each_city"), ("with_city", "each_from"), ("each_city:out:best_out", "out_best"),
-        ("each_from:out:count_out", "out_counts"), (march["id"], "each_month:inputs"), (april["id"], "each_month:inputs"),
+        ("each_from:out:count_out", "out_counts"), (march["id"], "each_month:inputs"),
+        (april["id"], "each_month:inputs"),
         ("each_month:out:sum_out", "out_months"),
     ], notes=[note("about", t["n_loops"], (1.5, 0))])
 
@@ -367,8 +390,11 @@ def _reuse(project: Project, t: dict) -> None:
         node("out_clean", "output", (-0.5, 2), name=t["clean"]),
         step("by_product", "aggregate", (0.5, 2), t["l_product"], **_sum(t, "product")),
         project.of_function("tax", t["f_name"], (0.5, 3), **{t["f_column"]: t["total"], t["f_rate"]: 0.1}),
-        node("out_tax", "output", (0.5, 4), name=t["taxed"]),
-    ], [(sales["id"], "clean"), ("clean", "out_clean"), ("clean", "by_product"), ("by_product", "tax"), ("tax", "out_tax")],
+        node("out_tax", "output", (0.5, 4.8), name=t["taxed"]),
+    ], [
+        (sales["id"], "clean"), ("clean", "out_clean"), ("clean", "by_product"), ("by_product", "tax"),
+        ("tax", "out_tax"),
+    ],
         notes=[note("about", t["n_reuse"], (1, 0))], error_policy="fail_branch")
 
 
@@ -383,7 +409,7 @@ def _backup(project: Project, t: dict) -> None:
         step("by_product", "aggregate", (0.5, 2.4), t["l_product"], **_sum(t, "product")),
         node("out", "output", (0.5, 3.4), name=t["last_month"]),
     ], [(april["id"], "enough"), (march["id"], "enough:fallback"), ("enough", "by_product"), ("by_product", "out")],
-        notes=[note("about", t["n_backup"], (2, 0))])
+        notes=[note("about", t["n_backup"], (1.5, 1.2))])
 
 
 def _closing(project: Project, t: dict) -> None:
@@ -403,7 +429,8 @@ def _closing(project: Project, t: dict) -> None:
             {"type": "table", "name": t["r_rows"], "expr": "n_rows > 0", "severity": "critical"},
             {"type": "unique", "columns": [t["sale"]], "name": t["r_unique"], "limits": {"critical": 0}},
         ], bindings={"n_rows": _measure("size")}),
-        step("against", "reconcile", (-1.25, 3.25), t["l_against"], keys=[t["sale"]], compare=[t["amount"]], mode="mismatches"),
+        step("against", "reconcile", (-1.25, 3.25), t["l_against"], keys=[t["sale"]], compare=[t["amount"]],
+            mode="mismatches"),
         node("out_check", "output", (-1.25, 4.25), name=t["to_check"]),
         step("with_city", "join", (0, 3.25), t["l_city"], on=[t["customer"]], validate="m:1"),
         step("total", "aggregate", (0, 4.25), t["l_total"], group_by=[t["city"]], aggs=[
@@ -420,8 +447,10 @@ def _closing(project: Project, t: dict) -> None:
         each_city,
     ], [
         (sales["id"], "clean"), ("clean", "ready"), ("ready", "against:left"), (payments["id"], "against:right"),
-        ("against", "out_check"), ("ready", "with_city:left"), (customers["id"], "with_city:right"), ("with_city", "total"),
-        ("total", "with_goal:left"), (goals["id"], "with_goal:right"), ("with_goal", "percent"), ("percent", "out_closing"),
+        ("against", "out_check"), ("ready", "with_city:left"), (customers["id"], "with_city:right"),
+        ("with_city", "total"),
+        ("total", "with_goal:left"), (goals["id"], "with_goal:right"), ("with_goal", "percent"),
+        ("percent", "out_closing"),
         ("percent", "all_met"), ("all_met:false", "behind"), ("behind", "out_behind"), ("percent", "each_city"),
     ], notes=[note("about", t["n_closing"], (1, 0), "markdown", (300, 150))], parameters=[
         {"id": t["needed"], "type": "float", "default": 100, "min": 0, "description": t["d_needed"]}])

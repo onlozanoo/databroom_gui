@@ -7,8 +7,14 @@ import type { Locator } from "@playwright/test";
 import { expect, test as base } from "../fixtures";
 
 const WIKI = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "docs", "wiki");
-/** What a letter still reads well with. */
-const QUALITY = 0.8;
+/** At twice the size a letter reads the same with it as with 0.8, and the pictures weigh a fifth less. */
+const QUALITY = 0.6;
+
+/** What a picture says of where files are: never where they are on the computer that takes it. */
+const FOLDER = {
+  path: "D:\\Shop\\Reports", parent: "D:\\Shop", is_project: false, files: [], truncated: false, roots: ["C:\\", "D:\\"], shortcuts: [],
+  entries: ["2025", "2026"].map((name) => ({ name, path: `D:\\Shop\\Reports\\${name}`, is_project: false })), default_projects_dir: "D:\\Shop",
+};
 
 interface Fixtures {
   /** The module of the guide: the name of the file, ``<module id>.shots.ts``. */
@@ -24,6 +30,7 @@ export const test = base.extend<Fixtures>({
   example: async ({ api, page, module, t }, use) =>
     use(async () => {
       await api("POST", "/projects/example", { module, language: t.language, discard: true });
+      await page.route("**/api/fs/folders*", (route) => route.fulfill({ json: FOLDER }));
       await page.goto(`/m/${module}`);
     }),
   picture: async ({ page, context, module, t, colorScheme }, use) =>
