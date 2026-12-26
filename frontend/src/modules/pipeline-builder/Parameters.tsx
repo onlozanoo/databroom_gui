@@ -15,6 +15,7 @@ import { RulesEditor } from "../../operations/rules/RulesEditor";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
+import { HelpLink } from "../../wiki/HelpLink";
 import { BindingDialog, BoundValue, canTake, TakeValue, type NodeValues } from "./Bindings";
 import {
   fieldChange, nodeValues, offeredColumns, parametersOf, quickParams, withParameters, type ConfigChange, type Parameters,
@@ -138,7 +139,7 @@ function summary(value: FieldValue): string {
 }
 
 /** Every parameter of the node in the panel; mappings and lists are edited in the dialog. */
-export function PanelParameters({ form, title }: { form: NodeForm; title: string }) {
+export function PanelParameters({ form, title, topic }: { form: NodeForm; title: string; topic: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   /** The parameter whose value is being taken from somewhere else. */
@@ -179,7 +180,7 @@ export function PanelParameters({ form, title }: { form: NodeForm; title: string
         {t("pipeline.configure")}
       </button>
       {taking && <BindingDialog values={form.values} target={taking} onClose={() => setTaking(null)} />}
-      {open && <ParametersDialog form={form} title={title} onClose={() => setOpen(false)} />}
+      {open && <ParametersDialog form={form} title={title} topic={topic} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -202,7 +203,9 @@ function NodeRules({ form }: { form: NodeForm }) {
 }
 
 /** The whole form of the operation: it asks for what is required and keeps nothing until it is saved. */
-function ParametersDialog({ form: whole, title, onClose }: { form: NodeForm; title: string; onClose: () => void }) {
+function ParametersDialog({ form: whole, title, topic, onClose }: {
+  form: NodeForm; title: string; topic: string; onClose: () => void;
+}) {
   const { t } = useTranslation();
   const [form] = useState(() => ({ ...whole, operation: written(whole) }));
   const [initial] = useState(() => nodeValues(form.operation, form.parameters));
@@ -236,6 +239,7 @@ function ParametersDialog({ form: whole, title, onClose }: { form: NodeForm; tit
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("pipeline.configureTitle", { name: title })}
+      help={<HelpLink topic={topic} about={title} apart />}
       description={form.operation.description}
       width={640}
       footer={(

@@ -56,6 +56,15 @@ def test_an_example_is_what_its_recipe_makes(builder, tmp_path, path):
     assert builder.content(path) == builder.content(made)
 
 
+def test_the_guide_of_the_pipeline_builder_explains_every_kind_of_node():
+    """Where the «?» of its panel goes (``frontend/src/modules/pipeline-builder/topics.ts``)."""
+    topics = json.loads((WIKI / "pipeline-builder" / "wiki.json").read_text(encoding="utf-8"))["topics"]
+    by_operation = {"combine", "validation"}
+    names = {name for node in core_adapter.workflow_catalog()["nodes"] for name in (
+        [operation["name"] for operation in node["operations"]] if node["kind"] in by_operation else [node["kind"]])}
+    assert {name for name in names if f"node.{name}" not in topics} == set()
+
+
 def test_the_recipes_and_the_examples_are_the_same_ones(builder):
     assert sorted(builder.examples()) == [(path.parent.name, path.stem) for path in EXAMPLES]
 
@@ -124,7 +133,10 @@ def test_the_operations_are_called_as_in_core(page):
 
 
 def written(value):
-    return "" if value is None else str(value)
+    """A cell as the app shows it."""
+    if value is None or isinstance(value, bool):
+        return {None: "null", True: "true", False: "false"}[value]
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
 
 
 @pytest.mark.parametrize("page", [page for page in PAGES if RESULT.search(page.read_text(encoding="utf-8"))], ids=named)
@@ -132,6 +144,8 @@ def test_the_results_of_a_page_are_what_its_examples_give(api, page):
     module, language = page.parts[-3], page.parts[-2]
     known = json.loads((WIKI / module / "wiki.json").read_text(encoding="utf-8"))["examples"]
     ok(example(api, module, language))
+    reviewed = [item["sha256"] for item in ok(api.get("/api/custom"))["project"] if item["type"] == "function"]
+    ok(api.post("/api/custom/trust", json={"sha256": reviewed}))  # what the reader is told to do first
     for name, output, table in RESULT.findall(page.read_text(encoding="utf-8")):
         workflow = get(api, known[name]["id"])
         [node] = [item["id"] for item in workflow["document"]["definition"]["nodes"]

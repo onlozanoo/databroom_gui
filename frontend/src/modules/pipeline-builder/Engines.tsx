@@ -9,6 +9,7 @@ import { errorText } from "../../i18n/errors";
 import { Dialog } from "../../ui/Dialog";
 import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
+import { HelpLink } from "../../wiki/HelpLink";
 import { ENGINES, useWorkspaceDialogs } from "../../workspace/store";
 import styles from "./PipelineBuilder.module.css";
 
@@ -61,6 +62,7 @@ export function EngineDialog({ levels, onWorkflow, onClose }: {
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("pipeline.engineTitle")}
+      help={<HelpLink topic="dialog.engine" about={t("pipeline.engineTitle")} apart />}
       footer={<button type="button" className={buttons.primary} onClick={onClose}>{t("common.close")}</button>}
     >
       <p className={forms.hint}>{t("pipeline.engineIntro")}</p>

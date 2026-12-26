@@ -11,13 +11,12 @@ not asked about again in another project."""
 import hashlib
 import json
 import os
-import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
-from databroom_gui.config import config_dir
+from databroom_gui.config import read_config, write_config
 
 FILE_NAME = "trusted_scripts.json"
 FUNCTIONS_FILE = "trusted_functions.json"
@@ -39,7 +38,7 @@ def _key(path: Path) -> str:
 
 def _read(file_name: str, section: str) -> Dict[str, Any]:
     try:
-        data = json.loads((config_dir() / file_name).read_text(encoding="utf-8"))
+        data = json.loads(read_config(file_name))
     except (OSError, ValueError):
         return {}
     found = data.get(section) if isinstance(data, dict) else None
@@ -47,12 +46,8 @@ def _read(file_name: str, section: str) -> Dict[str, Any]:
 
 
 def _write(file_name: str, section: str, entries: Dict[str, Any]) -> None:
-    folder = config_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".trusted.", suffix=".tmp", dir=folder)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump({"version": 1, section: entries}, handle, indent=2, ensure_ascii=False)
-    os.replace(tmp, folder / file_name)
+    text = json.dumps({"version": 1, section: entries}, indent=2, ensure_ascii=False)
+    write_config(file_name, text.encode("utf-8"))
 
 
 def _load() -> Dict[str, str]:

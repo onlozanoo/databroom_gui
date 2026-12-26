@@ -206,6 +206,39 @@ describe("Pipeline Builder", () => {
     expect(screen.getByRole("img", { name: "Map of the graph" })).toBeInTheDocument();
   });
 
+  it("brings what was added into view, moving the canvas only when it is needed and as little as it takes", async () => {
+    const flow = chain();
+    flow.presentation!.viewport = { x: 30, y: 30, zoom: 1 };
+    const { api, user } = open(flow);
+    await ready(3);
+    // jsdom lays nothing out: the canvas is given a size, and its nodes are 200 x 60
+    const canvas = document.querySelector(".react-flow")!.parentElement!;
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 600, 500);
+    const viewport = () => saved(api).presentation!.viewport;
+    select("f");
+    await add(user, "Output", "Output"); // under the selected one, beside the one already there: at 260, 280
+    await ready(4);
+    expect(viewport()).toEqual({ x: 30, y: 30, zoom: 1 });
+
+    await add(user, "Output", "Output"); // 140 under it, at 260, 420: its end at 480 + 30 is out of the 500
+    await waitFor(() => expect(viewport()).toEqual({ x: 30, y: 500 - 24 - 480, zoom: 1 }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await ready(4); // looking at it was not a change to undo
+  });
+
+  it("starts the panel from its top for another node, and leaves it where it is for the same one", async () => {
+    const { user } = open(chain());
+    await ready(3);
+    select("f");
+    panel().scrollTop = 120;
+    await user.type(within(panel()).getByRole("textbox", { name: "Label" }), "Valid{Tab}");
+    await waitFor(() => expect(node("f")).toHaveTextContent("Valid"));
+    expect(panel().scrollTop).toBe(120);
+    select("o");
+    await waitFor(() => expect(within(panel()).getByRole("heading", { level: 2 })).toHaveTextContent("result"));
+    expect(panel().scrollTop).toBe(0);
+  });
+
   it("keeps a change the project refuses on screen, to try again or discard", async () => {
     const { api, user } = open(chain());
     await ready(3);

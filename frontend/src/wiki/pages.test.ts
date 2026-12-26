@@ -14,6 +14,7 @@ const inDocs = <T>(files: Record<string, T>) =>
 const WIKIS = inDocs(import.meta.glob<Wiki>("../../../docs/wiki/*/wiki.json", { eager: true, import: "default" }));
 const PAGES = inDocs(import.meta.glob<string>("../../../docs/wiki/*/*/*.md", { eager: true, query: "?raw", import: "default" }));
 const IMAGES = Object.keys(inDocs(import.meta.glob("../../../docs/wiki/*/images/**/*")));
+const SOURCES = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx"], { eager: true, query: "?raw", import: "default" });
 const modules = Object.keys(WIKIS).map((path) => path.split("/")[0]);
 
 const pagesOf = (module: string, language: string) =>
@@ -113,12 +114,28 @@ describe.each(modules)("the guide of %s", (module) => {
     expect(IMAGES.filter((image) => image.startsWith(`${module}/`)).sort()).toEqual([...new Set(shown)].sort());
   });
 
+  it.each(Object.keys(LANGUAGES))("has where each of its topics says (%s)", (language) => {
+    const pages = pagesOf(module, language);
+    const lost = Object.entries(wiki.topics ?? {}).filter(([, href]) => {
+      const place = placeOf(href, INDEX);
+      return !place || !(place.page in pages) || (place.anchor && !anchorsOf(pages[place.page]).includes(place.anchor));
+    });
+    expect(lost).toEqual([]);
+  });
+
   it("gives the picture of the theme in use", () => {
     for (const image of Object.values(pagesOf(module, "en")).flatMap(imagesOf)) {
       expect(imageOf(module, image, "light")).toContain("-light");
       expect(imageOf(module, image, "dark")).toContain("-dark");
     }
   });
+});
+
+it("every «?» of the app is of some guide", () => {
+  const asked = Object.values(SOURCES).flatMap((source) => all(source, /<HelpLink topic="([^"]+)"/g));
+  const explained = Object.values(WIKIS).flatMap((wiki) => Object.keys(wiki.topics ?? {}));
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.filter((topic) => !explained.includes(topic))).toEqual([]);
 });
 
 describe("the rules of writing", () => {

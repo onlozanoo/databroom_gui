@@ -7,6 +7,7 @@ import { errorText } from "../../i18n/errors";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
+import { HelpLink } from "../../wiki/HelpLink";
 import { useDatasets } from "./PublishDatasets";
 import { useFiles } from "./PublishFiles";
 import { publishableNodes, type Publishable } from "./publishable";
@@ -42,6 +43,7 @@ export function PublishDialog({ project, workflow, run, selected, onClose }: {
         open
         onOpenChange={(isOpen) => !isOpen && onClose()}
         title={t("pipeline.publishTitle")}
+        help={<HelpLink topic="dialog.save-results" about={t("pipeline.publishTitle")} apart />}
         footer={<button type="button" className={buttons.primary} onClick={onClose}>{t("common.close")}</button>}
       >
         {done}
@@ -54,6 +56,7 @@ export function PublishDialog({ project, workflow, run, selected, onClose }: {
       open
       onOpenChange={(isOpen) => !isOpen && onClose()}
       title={t("pipeline.publishTitle")}
+      help={<HelpLink topic="dialog.save-results" about={t("pipeline.publishTitle")} apart />}
       description={hint}
       width={760}
       footer={

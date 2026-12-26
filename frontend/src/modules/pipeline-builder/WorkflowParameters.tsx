@@ -14,6 +14,7 @@ import { ValueField } from "../../parameters/ValueField";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
+import { HelpLink } from "../../wiki/HelpLink";
 import type { Asked } from "./execution";
 import { applyGraphEdit, usesParameter } from "./graphAdapter";
 import type { NodeText } from "./nodeText";
@@ -75,6 +76,7 @@ export function ParametersOfWorkflow({ document, worth, project, describe, attem
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("parameters.title")}
+      help={<HelpLink topic="dialog.parameters" about={t("parameters.title")} apart />}
       width={640}
       footer={<button type="button" className={buttons.primary} onClick={onClose}>{t("common.close")}</button>}
     >
@@ -139,6 +141,7 @@ export function RunValuesDialog({ parameters, worth, needed, last, asked, onRun,
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("parameters.runTitle")}
+      help={<HelpLink topic="dialog.run-with" about={t("parameters.runTitle")} apart />}
       footer={(
         <>
           <button type="button" className={buttons.button} onClick={onClose}>{t("common.cancel")}</button>

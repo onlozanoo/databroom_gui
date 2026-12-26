@@ -11,14 +11,14 @@ that **Guide** opens beside the module, and at `/guide/<module>`.
 
 | Of each module (`<id>` is its id in `frontend/src/modules/registry.ts`) | |
 |---|---|
-| `docs/wiki/<id>/wiki.json` | The order of the pages, and the examples |
+| `docs/wiki/<id>/wiki.json` | The order of the pages, the examples, and where each «?» goes |
 | `docs/wiki/<id>/{en,es}/*.md` | The pages; `README.md` is the index |
 | `docs/wiki/<id>/images/{en,es}/*-{light,dark}.webp` | The pictures |
 | `tools/wiki_examples/<id>.py`, with `_` for `-` | Builds the example project |
 | `src/databroom_gui/examples/<id>/{en,es}.broomflow` | The example project, as built |
 | `frontend/e2e/wiki/<id>.shots.ts` | Takes the pictures |
 
-The rest is common and names no module: the reader (`frontend/src/wiki/`), the request that opens an example
+The rest is common and names no module: the reader and its search (`frontend/src/wiki/`), the request that opens an example
 (`POST /api/projects/example`), the builder of examples (`tools/wiki_examples/`) and the tests.
 
 ## Adding the guide of a module
@@ -27,7 +27,9 @@ The rest is common and names no module: the reader (`frontend/src/wiki/`), the r
 2. Write `tools/wiki_examples/<id>.py` and run `python tools/wiki_examples` from the root of the repository.
 3. Write `frontend/e2e/wiki/<id>.shots.ts` and run `npm run wiki:shots -- <id>` from `frontend`.
 4. Put `<GuideStart module="<id>" />` where the module has nothing to show yet.
-5. Run the tests. They find the guide by themselves and check the rules below.
+5. Put `<HelpLink topic="<name>" about={title} />` beside what needs explaining, and its name in `topics`. In a dialog, with `apart`, in
+   the `help` of `Dialog`: it opens another tab.
+6. Run the tests. They find the guide by themselves and check the rules below.
 
 `wiki.json`:
 
@@ -35,13 +37,16 @@ The rest is common and names no module: the reader (`frontend/src/wiki/`), the r
 {
   "start": "quick-start",
   "sections": [{"title": {"en": "First steps", "es": "Primeros pasos"}, "pages": ["quick-start"]}],
-  "examples": {"<name>": {"section": "workflows", "id": "<id in the manifest>", "state": {}}}
+  "examples": {"<name>": {"section": "workflows", "id": "<id in the manifest>", "state": {}}},
+  "topics": {"<name>": "quick-start.md#<part>"}
 }
 ```
 
 `start` is the page for who starts from nothing. An example is a workflow (`"section": "workflows"`), with the id that its recipe gives
 it, or a table (`"section": "datasets"`), whose id is `ds_` and the one of its recipe: the table is the one in use when the module
 opens. `state` is what the module is opened with to show the example (`useLocation().state`), when it needs something more.
+`topics` says where the guide explains what has a «?». What several modules share, such as the dialog of a rule, asks for the
+same topic in all of them: it has its «?» only in the ones whose guide has it.
 
 ## Rules of writing
 

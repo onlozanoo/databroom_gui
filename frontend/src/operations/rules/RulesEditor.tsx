@@ -11,6 +11,7 @@ import type { Severity } from "../../api/workflowRuns";
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
+import { HelpLink } from "../../wiki/HelpLink";
 import type { FieldValue } from "../form";
 import { ParamField } from "../ParamField";
 import {
@@ -326,6 +327,7 @@ function RuleDialog({ rule, use, types, columns, onSave, onClose }: {
       open
       onOpenChange={(open) => !open && onClose()}
       title={t(rule ? "rules.editTitle" : "rules.addTitle")}
+      help={<HelpLink topic="dialog.rule" about={t(rule ? "rules.editTitle" : "rules.addTitle")} apart />}
       width={560}
       footer={(
         <>

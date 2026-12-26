@@ -9,6 +9,7 @@ import buttons from "../../ui/buttons.module.css";
 import forms from "../../ui/forms.module.css";
 import { numberWithin } from "../../ui/numbers";
 import { TextField } from "../../ui/TextField";
+import { HelpLink } from "../../wiki/HelpLink";
 import styles from "./PipelineBuilder.module.css";
 
 export const CACHE_POLICIES = ["auto", "memory", "disk", "off"] as const;
@@ -48,6 +49,7 @@ export function ResourcesDialog({ document, onChange, onClose }: {
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("pipeline.resourcesTitle")}
+      help={<HelpLink topic="dialog.resources" about={t("pipeline.resourcesTitle")} apart />}
       footer={<button type="button" className={buttons.primary} onClick={onClose}>{t("common.close")}</button>}
     >
       <p className={`${forms.hint} ${styles.explained}`}>{t("pipeline.resourcesIntro")}</p>

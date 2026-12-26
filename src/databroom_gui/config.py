@@ -3,12 +3,18 @@
 import os
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
+from typing import Callable, TypeVar
 
 APP_DIR_NAME = "databroom"
 STATE_MEMORY_MB = 512  # default of state_memory_mb()
 SAMPLE_THRESHOLD = 1_000_000  # a file with more rows opens as a sample unless the user chooses otherwise
 SAMPLE_ROWS = 100_000  # its size then (the first rows)
+WAITS = (0.01, 0.03, 0.1, 0.3)  # seconds before each new try at a file of the configuration that is in use
+_files = threading.Lock()
+T = TypeVar("T")
 
 
 def config_dir() -> Path:
@@ -25,14 +31,35 @@ def config_dir() -> Path:
     return base / APP_DIR_NAME
 
 
+def _insist(action: Callable[[], T]) -> T:
+    """Windows does not replace a file that is being read, nor read one that is being replaced. It is a matter of
+    moments: another request (they take turns, ``_files``), another copy of the app or the antivirus."""
+    with _files:
+        for wait in WAITS:
+            try:
+                return action()
+            except PermissionError:
+                time.sleep(wait)
+        return action()
+
+
+def read_config(name: str) -> bytes:
+    """A file of the user's configuration folder (OSError when it is not there)."""
+    return _insist((config_dir() / name).read_bytes)
+
+
 def write_config(name: str, content: bytes) -> None:
     """Write a file of the user's configuration folder in one step."""
     folder = config_dir()
     folder.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=folder)
-    with os.fdopen(handle, "wb") as file:
-        file.write(content)
-    os.replace(temporary, folder / name)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(content)
+        _insist(lambda: os.replace(temporary, folder / name))
+    except BaseException:
+        os.unlink(temporary)
+        raise
 
 
 def sessions_dir() -> Path:

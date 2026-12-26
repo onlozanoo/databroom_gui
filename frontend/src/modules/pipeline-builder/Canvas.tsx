@@ -51,6 +51,8 @@ export interface CanvasHandle {
   heights(): Record<string, number>;
   /** The middle of what the canvas shows, in the coordinates of the document. */
   center(): Point;
+  /** Bring what was just added into view, once it is drawn, moving the canvas as little as it takes. */
+  reveal(ids: string[]): void;
   focus(): void;
 }
 
@@ -81,6 +83,11 @@ interface CanvasProps {
 const NODE_TYPES = { step: StepView, group: GroupView, note: NoteView };
 const FIT = { maxZoom: 1 };
 const MINIMAP = { width: 140, height: 96 };
+/** What is left between something brought into view and the edge of the canvas, in pixels of the screen. */
+const EDGE = 24;
+/** How far to move what goes from ``start`` to ``end`` for it to be between ``EDGE`` and ``size``; what does not fit, from its start. */
+const shift = (start: number, end: number, size: number) =>
+  start < EDGE || end - start > size - 2 * EDGE ? EDGE - start : Math.min(0, size - EDGE - end);
 const miniColor = (node: AnyNode) => (node.type === "group" ? "var(--line)" : "var(--muted)");
 const notToItself = (connection: Connection | Edge) => connection.source !== connection.target;
 
@@ -99,6 +106,8 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
   const { t } = useTranslation();
   const flow = useReactFlow<AnyNode, Edge>();
   const box = useRef<HTMLDivElement>(null);
+  /** What was added and is still to be brought into view. */
+  const added = useRef<string[]>([]);
   const derived = useMemo(() => {
     const { nodes, edges, viewport } = toFlow(document, graph, catalog);
     const described = nodes.map((node): AnyNode => {
@@ -164,6 +173,9 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
       if (!area) return { x: 0, y: 0 };
       return flow.screenToFlowPosition({ x: area.x + area.width / 2, y: area.y + area.height / 2 });
     },
+    reveal(ids) {
+      added.current = ids;
+    },
     focus() {
       box.current?.focus({ preventScroll: true });
     },
@@ -215,6 +227,20 @@ const Flow = forwardRef<CanvasHandle, CanvasProps>(function Flow(
   const keepViewport = () => onEdit({ type: "viewport", viewport: flow.getViewport() });
   /** Zoom and fit from the buttons: the viewport they leave is kept, as the one of the pointer is. */
   const view = (action: () => Promise<boolean>) => () => void action().then(keepViewport);
+
+  const bringIntoView = useStable(() => {
+    const area = box.current?.getBoundingClientRect();
+    if (!added.current.length || !area?.width) return;
+    if (!added.current.every((id) => flow.getInternalNode(id)?.measured.height)) return; // not drawn yet
+    const bounds = flow.getNodesBounds(added.current);
+    added.current = [];
+    const { x, y, zoom } = flow.getViewport();
+    const [left, top] = [bounds.x * zoom + x, bounds.y * zoom + y];
+    const right = shift(left, left + bounds.width * zoom, area.width);
+    const down = shift(top, top + bounds.height * zoom, area.height);
+    if (right || down) view(() => flow.setViewport({ x: x + right, y: y + down, zoom }))();
+  });
+  useEffect(bringIntoView, [nodes, bringIntoView]);
 
   const connected = useStable(({ source, sourceHandle, target, targetHandle }: Connection) =>
     onConnect({ source, sourcePort: sourceHandle ?? "", target, targetPort: targetHandle ?? "" }));

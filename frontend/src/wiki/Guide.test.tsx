@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "../i18n";
@@ -8,7 +9,8 @@ import { useProjectDialogs } from "../projects/actions";
 import { installFakeApi, makeProject } from "../test/fakeApi";
 import { renderAt } from "../test/render";
 import { useTheme } from "../theme/theme";
-import { INDEX, orderOf, readPages, wikiOf } from "./pages";
+import { INDEX, orderOf, placeOf, readPages, wikiOf } from "./pages";
+import { HelpLink } from "./HelpLink";
 import { DEFAULT_GUIDE_WIDTH, GUIDE_STORAGE_KEY, MAX_GUIDE_WIDTH, MIN_GUIDE_WIDTH, useGuide } from "./store";
 
 /** Any module with a guide does: the tests read its pages, and say nothing of what is in them. */
@@ -137,6 +139,32 @@ describe("the guide beside a module", () => {
     sources().forEach((source) => expect(source).toMatch(/\/en\/[\w-]+-light\.webp/));
   });
 
+  it("finds what is looked for, and is still looking when the contents are opened again", async () => {
+    useGuide.setState({ open: { [module.id]: true } });
+    installFakeApi({ project: makeProject("Ventas") });
+    const user = userEvent.setup();
+    renderAt(`/m/${module.id}`);
+    await article(INDEX);
+    const contents = async () => within(await panel()).getByRole("button", { name: "Índice" });
+    const box = async () => within(await panel()).findByRole("searchbox", { name: "Buscar en la guía" });
+    await user.click(await contents());
+    await user.type(await box(), "zzzz");
+    expect(within(await panel()).getByRole("status")).toHaveTextContent("No está en la guía. Prueba con otra palabra.");
+    await user.keyboard("{Escape}"); // empties the box: the guide is still there
+    expect(await box()).toHaveValue("");
+    expect(within(await panel()).queryByRole("status")).not.toBeInTheDocument();
+
+    const [, part, heading] = /<a id="([\w-]+)"><\/a>\s+## (.+)/.exec((await readPages(module.id, "es"))[start].text)!;
+    await user.type(await box(), heading.toUpperCase());
+    const found = within(await panel()).getAllByRole("link").find((link) => link.getAttribute("href") === `/guide/${module.id}/${start}#${part}`)!;
+    expect(within(await panel()).getByRole("status")).toHaveTextContent(/^\d+ apartados?$/);
+    await user.click(found);
+    await article(start);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: heading })));
+    await user.click(await contents());
+    expect(await box()).toHaveValue(heading.toUpperCase());
+  });
+
   it("is as wide as it is made, with the pointer or the keyboard", async () => {
     useGuide.setState({ open: { [module.id]: true } });
     installFakeApi({ project: makeProject("Ventas") });
@@ -159,6 +187,42 @@ describe("the guide beside a module", () => {
     expect(kept().width).toBe(MIN_GUIDE_WIDTH);
     fireEvent.doubleClick(edge);
     expect(kept().width).toBe(DEFAULT_GUIDE_WIDTH);
+  });
+});
+
+describe("the «?» beside something", () => {
+  const [topic, href] = Object.entries(wiki.topics!).find(([, place]) => place.includes("#"))!;
+  const place = placeOf(href, INDEX)!;
+  const at = (path: string, apart?: boolean) => {
+    renderAt(path);
+    return render(<MemoryRouter initialEntries={[path]}><HelpLink topic={topic} about="eso" apart={apart} /></MemoryRouter>);
+  };
+
+  it("opens the guide where that is explained, also over its contents", async () => {
+    useGuide.setState({ open: { [module.id]: true } });
+    installFakeApi({ project: makeProject("Ventas") });
+    const user = userEvent.setup();
+    at(`/m/${module.id}`);
+    await article(INDEX);
+    const link = screen.getByRole("link", { name: "Ayuda sobre eso" });
+    for (const again of [false, true]) {
+      if (again) await user.click(within(await panel()).getByRole("button", { name: "Índice" }));
+      await user.click(link);
+      await article(place.page);
+      await waitFor(() => expect(document.activeElement).toHaveAttribute("id", place.anchor));
+    }
+    expect(kept().pages).toEqual({ [module.id]: place.page });
+  });
+
+  it("is another tab from a dialog, and nothing in a module without a guide", async () => {
+    installFakeApi({ project: makeProject("Ventas") });
+    const { unmount } = at(`/m/${module.id}`, true);
+    const link = screen.getByRole("link", { name: "Ayuda sobre eso (en otra pestaña)" });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("href", `/guide/${module.id}/${place.page}#${place.anchor}`);
+    unmount();
+    render(<MemoryRouter initialEntries={["/m/unknown"]}><HelpLink topic={topic} about="eso" /></MemoryRouter>);
+    expect(screen.queryByRole("link", { name: /Ayuda sobre eso/ })).not.toBeInTheDocument();
   });
 });
 

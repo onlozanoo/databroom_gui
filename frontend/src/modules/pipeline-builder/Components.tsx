@@ -14,6 +14,7 @@ import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import { formatMoment } from "../../ui/format";
 import forms from "../../ui/forms.module.css";
+import { HelpLink } from "../../wiki/HelpLink";
 import styles from "./Components.module.css";
 import { issueText, type NodeText } from "./nodeText";
 import panel from "./PipelineBuilder.module.css";
@@ -146,6 +147,7 @@ function VersionsDialog({
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("pipeline.versionsTitle", { name })}
+      help={<HelpLink topic="dialog.versions" about={t("pipeline.versionsTitle", { name })} apart />}
       description={t(following ? "pipeline.followIntro" : "pipeline.versionsIntro")}
       width={760}
       footer={

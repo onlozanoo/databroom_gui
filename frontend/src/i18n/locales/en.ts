@@ -173,6 +173,12 @@ const en: Messages = {
     openProjectHint: "It makes a copy of your own in the folder of your projects.",
     projectIsOpen: "The example project is already open.",
     openExample: "Open “{{name}}”",
+    help: "Help about {{about}}",
+    helpApart: "Help about {{about}} (in another tab)",
+    search: "Search the guide",
+    found_zero: "It is not in the guide. Try another word.",
+    found_one: "{{count}} part",
+    found_other: "{{count}} parts",
   },
   recovery: {
     heading: "Unsaved changes",

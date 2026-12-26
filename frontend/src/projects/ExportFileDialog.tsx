@@ -25,8 +25,10 @@ interface Written {
  * Write something to a file, in three parts: what goes in it (``children``), its name and its folder. A file that is
  * already there is replaced only after saying so, and another name, folder or type asks again.
  */
-export function ExportFileDialog<R extends Written>({ title, description, name: initial, suffix, ready, write, done, children, onClose }: {
+export function ExportFileDialog<R extends Written>({ title, help, description, name: initial, suffix, ready, write, done, children, onClose }: {
   title: string;
+  /** As in ``Dialog``. */
+  help?: ReactNode;
   description?: ReactNode;
   name: string;
   /** What the server ends the name with. */
@@ -69,6 +71,7 @@ export function ExportFileDialog<R extends Written>({ title, description, name: 
         width={600}
         onOpenChange={(open) => !open && onClose()}
         title={title}
+        help={help}
         footer={<button type="button" className={buttons.primary} onClick={onClose}>{t("common.close")}</button>}
       >
         <p role="status">{t("bundles.written", { size: formatSize(result.bytes, i18n.language) })}</p>
@@ -82,6 +85,7 @@ export function ExportFileDialog<R extends Written>({ title, description, name: 
       open
       onOpenChange={(open) => !open && onClose()}
       title={title}
+      help={help}
       description={description}
       width={760}
       footer={

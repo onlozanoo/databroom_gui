@@ -8,7 +8,7 @@ import json
 import threading
 from typing import Any, Dict, List
 
-from databroom_gui.config import config_dir, write_config
+from databroom_gui.config import read_config, write_config
 from databroom_gui.services import core_adapter
 
 FILE_NAME = "parameters.json"
@@ -18,7 +18,7 @@ _lock = threading.RLock()
 def read() -> List[Dict[str, Any]]:
     """The declarations. One that is wrong is left out."""
     try:
-        found = json.loads((config_dir() / FILE_NAME).read_text(encoding="utf-8"))
+        found = json.loads(read_config(FILE_NAME))
     except (OSError, ValueError):
         return []
     return core_adapter.usable_parameters(found.get("parameters") if isinstance(found, dict) else None)

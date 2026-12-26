@@ -355,7 +355,10 @@ works [on the command line](#-from-the-gui-to-the-command-line).
 
 ### Build workflows
 
-The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files, branches and results as a graph:
+The **Pipeline Builder** module (1.0.2) draws a cleaning that has several files, branches and results as a graph. Its guide
+goes from a first workflow to a full case, with an example project that opens with one click. Read it in the app, with
+**Guide** or the **?** of its menus, panel and dialogs, or here: [English](docs/wiki/pipeline-builder/en/README.md) ·
+[Español](docs/wiki/pipeline-builder/es/README.md).
 
 <p align="center">
   <picture>

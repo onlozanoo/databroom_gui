@@ -12,6 +12,8 @@ export interface Wiki {
   /** By the name that the pages give them. ``section`` and ``id``: what the example project has in its manifest;
    *  ``state``: what its module is opened with, to show it. */
   examples: Record<string, { section: "workflows" | "datasets"; id: string; state?: unknown }>;
+  /** Where each thing on screen is explained (``page.md#part``), by the name its «?» has (``HelpLink``). */
+  topics?: Record<string, string>;
 }
 
 export interface Page {
@@ -62,6 +64,12 @@ export function imageOf(module: string, name: string, theme: "light" | "dark"): 
 export function placeOf(href: string, from: string): Place | null {
   const match = /^(?:([\w-]+)\.md)?(?:#([\w-]+))?$/.exec(href);
   return match && href ? { page: match[1] ?? from, anchor: match[2] } : null;
+}
+
+/** Where the guide of a module explains one of its topics. */
+export function topicOf(module: string | undefined, topic: string): Place | null {
+  const href = wikiOf(module)?.topics?.[topic];
+  return href ? placeOf(href, INDEX) : null;
 }
 
 /** The address of a page on its own. */
