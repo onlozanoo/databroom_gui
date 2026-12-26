@@ -50,7 +50,7 @@ test("a workflow goes to another project in one file, with its data or without i
   const data = join(server.dir, `bundles-${name}`);
   const out = join(data, "out");
   mkdirSync(out, { recursive: true });
-  await newProject(page, api, server, `Origen ${name}`, "pipeline-builder");
+  await newProject(page, api, server, `Origen de paquetes ${name}`, "pipeline-builder");
   await prepare(api, data);
   await page.reload();
   const exporting = page.getByRole("dialog", { name: t("pipeline.exportTitle") });

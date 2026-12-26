@@ -13,7 +13,7 @@ import secrets
 import threading
 from typing import Any, Dict
 
-from databroom_gui.config import config_dir, write_config
+from databroom_gui.config import read_config, write_config
 
 FILE_NAME = "resources.json"
 KEY_FILE = "cache.key"
@@ -34,7 +34,7 @@ def _valid(name: str, value: Any) -> bool:
 def read() -> Dict[str, Any]:
     """The limits; the default in place of one that is not there or is wrong."""
     try:
-        found = json.loads((config_dir() / FILE_NAME).read_text(encoding="utf-8"))
+        found = json.loads(read_config(FILE_NAME))
     except (OSError, ValueError):
         found = None
     known = found if isinstance(found, dict) else {}
@@ -53,9 +53,8 @@ def cache_key() -> bytes:
     """The key of this computer, made the first time. Without a place to keep it, it lasts what the app does."""
     global _unkept
     with _lock:
-        path = config_dir() / KEY_FILE
         try:
-            key = path.read_bytes()
+            key = read_config(KEY_FILE)
             if len(key) >= 32:
                 return key
         except OSError:
