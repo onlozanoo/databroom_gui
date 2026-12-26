@@ -245,7 +245,7 @@ test("an assert: rules with a form or as JSON, and the rows that do not meet the
   await shot(page, "rules-json");
   await json.fill(kept.replace('"range",', '"range",\n    "name": "Venta mínima",'));
   await panel.getByRole("button", { name: t("rules.apply") }).click();
-  await expect(panel.getByText("Venta mínima")).toBeVisible();
+  await expect(panel.getByText("Venta mínima", { exact: true })).toBeVisible(); // in the list, not in the text just written
   await panel.getByText(t("rules.advanced")).click();
 
   // 5 of 12 are under 100: more than 30 %, so the table does not go on
