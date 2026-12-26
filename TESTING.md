@@ -398,6 +398,19 @@ La primera vez hay que descargar el navegador; basta el de sin ventana: `npx pla
 
 Con 5 workers (`DATABROOM_E2E_WORKERS=5`) los 56 recorridos tardan unos 2 minutos.
 
+### Guías de los módulos
+
+Las páginas de `docs/wiki` se comprueban solas, también las de un módulo nuevo (reglas en `docs/wiki/README.md`):
+
+- `frontend/src/wiki/pages.test.ts`: mismas páginas y apartados en los dos idiomas, textos en negrita que existen en la interfaz,
+  enlaces e imágenes.
+- `tests/test_wiki.py`: los proyectos de ejemplo se abren, son lo que construye `tools/wiki_examples` y dan las cifras que dicen
+  las páginas; las operaciones se llaman como en Core.
+- `frontend/e2e/wiki/`: `guide.spec.ts` lee cualquier guía, y `<módulo>.spec.ts` sigue su primera página tal como está escrita.
+
+Si cambias un ejemplo, `python tools/wiki_examples` lo vuelve a escribir. Las capturas se hacen con `npm run wiki:shots`, o con
+`npm run wiki:shots -- pipeline-builder` las de un solo módulo.
+
 ### Rendimiento con un millón de filas
 
 `npm run perf` compila la app y mide (`frontend/e2e/million.perf.ts`, fuera de `npm run e2e`) lo que cuesta un CSV de

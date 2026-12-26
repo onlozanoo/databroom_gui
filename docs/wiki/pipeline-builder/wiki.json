@@ -1,0 +1,10 @@
+{
+  "start": "quick-start",
+  "sections": [
+    {"title": {"en": "First steps", "es": "Primeros pasos"}, "pages": ["quick-start"]},
+    {"title": {"en": "The guide", "es": "La guía"}, "pages": ["canvas"]}
+  ],
+  "examples": {
+    "sales-by-city": {"section": "workflows", "id": "sales-by-city", "state": {"workflow": "sales-by-city"}}
+  }
+}
