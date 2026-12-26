@@ -171,6 +171,12 @@ const es = {
     openProjectHint: "Crea una copia tuya en la carpeta de tus proyectos.",
     projectIsOpen: "Ya tienes abierto el proyecto de ejemplo.",
     openExample: "Abrir «{{name}}»",
+    help: "Ayuda sobre {{about}}",
+    helpApart: "Ayuda sobre {{about}} (en otra pestaña)",
+    search: "Buscar en la guía",
+    found_zero: "No está en la guía. Prueba con otra palabra.",
+    found_one: "{{count}} apartado",
+    found_other: "{{count}} apartados",
   },
   recovery: {
     heading: "Cambios sin guardar",

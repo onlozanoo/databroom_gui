@@ -14,6 +14,8 @@ interface DialogProps {
   description?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
+  /** Beside the title: where it is explained (``HelpLink``). */
+  help?: ReactNode;
   /** In px at 100 % (it follows the size of the interface). */
   width?: number;
   /** What had the focus before a dialog that this one replaces (``currentOpener`` when that one opened). */
@@ -35,7 +37,7 @@ export function currentOpener(): HTMLElement | null {
  * it is open: Radix gives the focus back to its own Trigger alone, which these dialogs do not have.
  */
 export function Dialog({
-  open, onOpenChange, title, description, children, footer, width = 520, opener: given, initialFocus,
+  open, onOpenChange, title, description, children, footer, help, width = 520, opener: given, initialFocus,
 }: DialogProps) {
   const { t } = useTranslation();
   const [opener] = useState(() => (given === undefined ? currentOpener() : given));
@@ -60,6 +62,7 @@ export function Dialog({
         >
           <div className={styles.header}>
             <RadixDialog.Title className={styles.title}>{title}</RadixDialog.Title>
+            {help && <span className={styles.help}>{help}</span>}
             <RadixDialog.Close className={buttons.icon} aria-label={t("common.close")}>
               <X size={16} aria-hidden="true" />
             </RadixDialog.Close>

@@ -7,7 +7,7 @@ import { rem } from "../theme/scale";
 import buttons from "../ui/buttons.module.css";
 import { BUTTON, PANEL } from "./Guide";
 import { GuideResizer } from "./GuideResizer";
-import { addressOf, INDEX, wikiOf } from "./pages";
+import { addressOf, INDEX, wikiOf, type Place } from "./pages";
 import { Article, Contents } from "./Reader";
 import { useGuide } from "./store";
 import styles from "./Wiki.module.css";
@@ -16,7 +16,10 @@ import styles from "./Wiki.module.css";
 export function GuidePanel({ module }: { module: ModuleDefinition }) {
   const { t } = useTranslation();
   const { width, pages, anchor, visit, show, hide } = useGuide();
-  const [listing, setListing] = useState(false);
+  /** The visit in which the contents were opened: what is asked for next, also from outside, is seen. */
+  const [listedAt, setListedAt] = useState<number | null>(null);
+  const listing = listedAt === visit;
+  const [search, setSearch] = useState("");
   const place = { page: pages[module.id] ?? INDEX, anchor };
   const close = () => {
     hide(module.id);
@@ -24,10 +27,7 @@ export function GuidePanel({ module }: { module: ModuleDefinition }) {
   };
   const reader = {
     module: module.id, wiki: wikiOf(module.id)!, place,
-    onGo: (to: typeof place | { page: string }) => {
-      setListing(false);
-      show(module.id, to);
-    },
+    onGo: (to: Place) => show(module.id, to),
   };
   return (
     <div className={styles.dock}>
@@ -43,7 +43,7 @@ export function GuidePanel({ module }: { module: ModuleDefinition }) {
         }}
       >
         <header className={styles.header}>
-          <button type="button" className={buttons.button} aria-expanded={listing} onClick={() => setListing((now) => !now)}>
+          <button type="button" className={buttons.button} aria-expanded={listing} onClick={() => setListedAt(listing ? null : visit)}>
             <ListTree size={14} aria-hidden="true" />
             {t("guide.contents")}
           </button>
@@ -62,7 +62,7 @@ export function GuidePanel({ module }: { module: ModuleDefinition }) {
           </button>
         </header>
         <div className={styles.body}>
-          {listing ? <Contents {...reader} /> : <Article {...reader} visit={visit} />}
+          {listing ? <Contents {...reader} search={search} onSearch={setSearch} /> : <Article {...reader} visit={visit} />}
         </div>
       </section>
       <GuideResizer />

@@ -56,6 +56,15 @@ def test_an_example_is_what_its_recipe_makes(builder, tmp_path, path):
     assert builder.content(path) == builder.content(made)
 
 
+def test_the_guide_of_the_pipeline_builder_explains_every_kind_of_node():
+    """Where the «?» of its panel goes (``frontend/src/modules/pipeline-builder/topics.ts``)."""
+    topics = json.loads((WIKI / "pipeline-builder" / "wiki.json").read_text(encoding="utf-8"))["topics"]
+    by_operation = {"combine", "validation"}
+    names = {name for node in core_adapter.workflow_catalog()["nodes"] for name in (
+        [operation["name"] for operation in node["operations"]] if node["kind"] in by_operation else [node["kind"]])}
+    assert {name for name in names if f"node.{name}" not in topics} == set()
+
+
 def test_the_recipes_and_the_examples_are_the_same_ones(builder):
     assert sorted(builder.examples()) == [(path.parent.name, path.stem) for path in EXAMPLES]
 

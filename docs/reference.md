@@ -809,6 +809,10 @@ interface and with the pictures of the theme in use.
   click goes back to the original width. It is never wider than 40 % of the window. Escape, with the focus in it, closes it.
 - **On its own:** `/guide` lists the guides and `/guide/<module>/<page>#<part>` is a page, without a project. The button at the top
   of the panel opens it in another tab.
+- **Search:** at the top of **Contents**. It finds the parts of the pages that have every word, without minding capitals or
+  accents, first the ones with it in their heading. Escape empties it.
+- **?:** beside each menu of nodes, in the panel of what is selected and in the dialogs, it opens the guide where that is
+  explained. From a dialog it is in another tab, so what is written in the dialog stays.
 - **Example project:** a button of the guide makes a project with it in the folder of the projects (`… 2` when there is one with
   its name) and opens it, after asking about unsaved changes. When the open project already has the example, the button
   goes to it.

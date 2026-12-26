@@ -46,7 +46,7 @@ A module builds on what the shell shares. It never imports another module.
 | Code | `src/code/` | The code the modules show and run: scripts and drafts (`store.ts`), generated code (`useCode`), running functions (`RunningFunctions`), reviewing code before trusting it |
 | Interface | `src/ui/`, `src/theme/` | Dialog, code editor, buttons, forms and menus; the theme tokens of both themes |
 | Text | `src/i18n/` | `useTranslation()` for every visible text (English and Spanish), `errorText` / `issueText` for errors from the server |
-| Guides | `src/wiki/` | The guide of each module: `GuideStart`, for a module that has nothing to show yet. The rest is of the shell |
+| Guides | `src/wiki/` | The guide of each module: `GuideStart`, for a module that has nothing to show yet, and `HelpLink`, the «?» that opens the guide where something is explained (nothing in a module without a guide). The rest is of the shell |
 | Projects | `src/projects/` | Opening, saving, closing, exporting and importing a project (`useProjectActions`), and what the dialogs of the bundles share: writing a file (`ExportFileDialog`), and choosing one, what goes and what is missing (`bundleParts`) |
 
 The status bar and the workspace panel belong to the shell. They show what the shared state says (rows of the state

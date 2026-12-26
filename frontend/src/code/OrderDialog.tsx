@@ -8,6 +8,7 @@ import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ORDER_MODES, orderOf, useExportOrder, type OrderMode, type OrderPreference } from "../api/workflowCode";
+import { HelpLink } from "../wiki/HelpLink";
 import type { WorkflowDocument } from "../api/workflows";
 import { errorText } from "../i18n/errors";
 import buttons from "../ui/buttons.module.css";
@@ -126,6 +127,7 @@ export function OrderDialog({ document, titles, onSave, onClose }: OrderDialogPr
       open
       onOpenChange={(open) => !open && !dragging.current && onClose()} // Escape drops first what is being dragged
       title={t("flowCode.orderTitle")}
+      help={<HelpLink topic="dialog.order" about={t("flowCode.orderTitle")} apart />}
       description={t("flowCode.orderIntro")}
       width={560}
       footer={(

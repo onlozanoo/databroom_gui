@@ -22,6 +22,7 @@ import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import { formatSize } from "../../ui/format";
 import forms from "../../ui/forms.module.css";
+import { HelpLink } from "../../wiki/HelpLink";
 
 /** The answer of creating or importing a workflow. */
 export type Added = ProjectState & { workflow: Workflow };
@@ -48,6 +49,7 @@ export function ExportWorkflowDialog({ id, name, onClose }: { id: string; name: 
   return (
     <ExportFileDialog
       title={t("pipeline.exportTitle")}
+      help={<HelpLink topic="dialog.export" about={t("pipeline.exportTitle")} apart />}
       name={name}
       suffix={bundle ? ".broomflow" : ".json"}
       ready={contents.isSuccess}
@@ -153,6 +155,7 @@ function WorkflowFileDialog({ onFound, onClose }: {
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("pipeline.importTitle")}
+      help={<HelpLink topic="dialog.import" about={t("pipeline.importTitle")} apart />}
       description={t("pipeline.importIntro")}
       width={760}
       footer={
@@ -246,6 +249,7 @@ function ReceivedWorkflowDialog({ path, workflow, onAdded, onBack, onClose }: {
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("bundles.importOf", { name: workflow.name })}
+      help={<HelpLink topic="dialog.import" about={t("bundles.importOf", { name: workflow.name })} apart />}
       description={t("bundles.nothingRuns")}
       width={760}
       footer={

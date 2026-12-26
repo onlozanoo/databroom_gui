@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { useTranslation } from "react-i18next";
 
 import forms from "../../ui/forms.module.css";
+import { HelpLink } from "../../wiki/HelpLink";
 import { Breakable } from "./Breakable";
 import { DRAG_TYPE } from "./Canvas";
 import type { Entry, Family, PaletteItem } from "./families";
@@ -213,7 +214,10 @@ export function Palette({ families, onAdd }: PaletteProps) {
             </>
           ) : family ? (
             <>
-              <p className={styles.help}>{family.help}</p>
+              <div className={styles.about}>
+                <p className={styles.help}>{family.help}</p>
+                <HelpLink topic={`menu.${family.id}`} about={family.title} />
+              </div>
               {!family.entries.length && family.empty && <p className={forms.hint}>{family.empty.long}</p>}
               {items(family.entries)}
             </>

@@ -51,6 +51,17 @@ for (const { module, start, pages } of guides) {
     await panel.getByRole("link", { name: titleOf(text), exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(panel.getByRole("article", { name: titleOf(text) })).toBeFocused();
+
+    // looking for the last part of that page, by its words
+    const [, part, heading] = [.../<a id="([\w-]+)"><\/a>\s+## ([^\r\n]+)(?![\s\S]*<a id=)/.exec(text)!];
+    await panel.getByRole("button", { name: t("guide.contents") }).click();
+    await panel.getByRole("searchbox", { name: t("guide.search") }).fill(heading.toUpperCase());
+    await expectAccessible(page, `${module}: what was found`);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${test.info().project.name}-search.png` });
+    await panel.locator(`a[href="/guide/${module}/${start}#${part}"]`).focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByRole("heading", { name: heading, exact: true })).toBeFocused();
+    await expect(panel.getByRole("heading", { name: heading, exact: true })).toBeInViewport();
     await expectAccessible(page, `${module}: the guide beside`);
 
     const main = page.getByRole("main");
@@ -67,7 +78,6 @@ for (const { module, start, pages } of guides) {
     await expect(tab.getByRole("article", { name: titleOf(text) })).toBeVisible();
     expect(new URL(tab.url()).pathname).toBe(`/guide/${module}/${start}`);
     // a part of the page, by its address
-    const [, part, heading] = [.../<a id="([\w-]+)"><\/a>\s+## ([^\r\n]+)(?![\s\S]*<a id=)/.exec(text)!];
     await tab.goto(`${server.url}/guide/${module}/${start}#${part}`);
     await expect(tab.getByRole("heading", { name: heading, exact: true })).toBeInViewport();
     await tab.close();

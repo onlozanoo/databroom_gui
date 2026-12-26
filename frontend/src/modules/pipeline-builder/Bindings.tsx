@@ -11,6 +11,7 @@ import { fits, toDraft, typeOf, valueText, withParameter } from "../../parameter
 import buttons from "../../ui/buttons.module.css";
 import { Dialog } from "../../ui/Dialog";
 import forms from "../../ui/forms.module.css";
+import { HelpLink } from "../../wiki/HelpLink";
 import { Constant } from "./Constant";
 import { bindingType, LOOKING, type Reconfigure } from "./decisions";
 import { applyGraphEdit, bindingsOf, type GraphEdit } from "./graphAdapter";
@@ -322,11 +323,13 @@ export function BindingDialog({ values, target: given, names = [], label, onClos
     else onClose();
   };
 
+  const title = given === null ? t("pipeline.giveNameTitle") : t("pipeline.valueOf", { name: label ?? target });
   return (
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
-      title={given === null ? t("pipeline.giveNameTitle") : t("pipeline.valueOf", { name: label ?? target })}
+      title={title}
+      help={<HelpLink topic="dialog.value" about={title} apart />}
       footer={(
         <>
           <button type="button" className={buttons.button} onClick={onClose}>{t("common.cancel")}</button>

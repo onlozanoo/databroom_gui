@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useTrustFunctions } from "../api/custom";
+import { HelpLink } from "../wiki/HelpLink";
 import { untrustedIn, useReview, type UntrustedFunction } from "../api/review";
 import { errorText } from "../i18n/errors";
 import buttons from "../ui/buttons.module.css";
@@ -26,6 +27,7 @@ function Review({ functions }: { functions: UntrustedFunction[] }) {
   const answer = useReview((state) => state.answer);
   const trust = useTrustFunctions();
   const [checked, setChecked] = useState(false);
+  const title = t("own.reviewTitle", { count: functions.length, name: functions[0].name });
   const allow = async () => {
     try {
       await trust.mutateAsync(functions.map((item) => item.sha256));
@@ -38,7 +40,8 @@ function Review({ functions }: { functions: UntrustedFunction[] }) {
     <Dialog
       open
       onOpenChange={(open) => !open && answer(false)}
-      title={t("own.reviewTitle", { count: functions.length, name: functions[0].name })}
+      title={title}
+      help={<HelpLink topic="dialog.review" about={title} apart />}
       description={t("own.reviewBody")}
       width={760}
       footer={

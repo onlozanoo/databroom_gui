@@ -168,3 +168,40 @@ test("the quick start, as it is written: from an empty app to a saved result, wi
   }));
   expect(mine).toEqual(example);
 });
+
+test("the «?» of a menu, of what is selected and of a dialog go to where the guide explains it", async ({ page, t, api, context }) => {
+  const topics = JSON.parse(readFileSync(new URL("../../../docs/wiki/pipeline-builder/wiki.json", import.meta.url), "utf-8")).topics as Record<string, string>;
+  const partOf = (topic: string) => topics[topic].split("#")[1];
+  await api("POST", "/projects/example", { module: "pipeline-builder", language: t.language, discard: true });
+  await page.goto("/m/pipeline-builder");
+  await page.getByRole("combobox", { name: t("pipeline.workflow") }).selectOption("checks");
+  const guide = page.locator("#guide-panel");
+  const help = (about: string) => page.getByRole("link", { name: t("guide.help", { about }), exact: true });
+  const explained = async (topic: string) => {
+    await expect(guide.locator(`[id="${partOf(topic)}"]`)).toBeFocused();
+    await expect(guide.locator(`[id="${partOf(topic)}"]`)).toBeInViewport();
+  };
+
+  const checks = t("pipeline.groupValidate");
+  await page.getByRole("button", { name: checks, exact: true }).click();
+  await expectAccessible(page, "a menu with its «?»");
+  await shot(page, "help-menu");
+  await help(checks).click();
+  await explained("menu.validation");
+
+  await page.locator('.react-flow__node[data-id="ready"]').click();
+  const panel = page.getByRole("region", { name: t("pipeline.panel") });
+  await expectAccessible(page, "the panel with its «?»");
+  await panel.getByRole("link", { name: new RegExp(`^${t("guide.help", { about: "" })}`) }).click();
+  await explained("node.assert");
+  await shot(page, "help-node");
+
+  await page.getByRole("button", { name: new RegExp(`^${t("parameters.title")}`) }).click();
+  const dialog = page.getByRole("dialog", { name: t("parameters.title") });
+  await expectAccessible(page, "a dialog with its «?»");
+  await shot(page, "help-dialog");
+  const [tab] = await Promise.all([context.waitForEvent("page"),
+    dialog.getByRole("link", { name: t("guide.helpApart", { about: t("parameters.title") }), exact: true }).click()]);
+  await expect(tab.locator(`[id="${partOf("dialog.parameters")}"]`)).toBeInViewport();
+  await expect(dialog).toBeVisible(); // as it was
+});

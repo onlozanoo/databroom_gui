@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 
@@ -38,6 +39,7 @@ export function GuidePage() {
   const { moduleId, page = INDEX } = useParams();
   const { hash, key } = useLocation();
   const navigate = useNavigate();
+  const [search, setSearch] = useState("");
   const module = MODULES.find((item) => item.id === moduleId);
   const wiki = wikiOf(moduleId);
   if (!module || !wiki || !orderOf(wiki).includes(page)) return <Navigate to="/guide" replace />;
@@ -48,7 +50,7 @@ export function GuidePage() {
   return (
     <div className={styles.whole}>
       <aside className={styles.side}>
-        <Contents {...reader} />
+        <Contents {...reader} search={search} onSearch={setSearch} />
       </aside>
       {/* the first one is "default": it was not asked for from here, unless it names a part of the page */}
       <Article {...reader} visit={key === "default" && !hash ? 0 : key} />

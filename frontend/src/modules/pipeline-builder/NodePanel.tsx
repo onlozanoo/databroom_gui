@@ -36,6 +36,8 @@ import { NodeSnapshotField, SourceState, type Freezing } from "./Snapshots";
 import { SourceFile } from "./SourceFile";
 import { StepList } from "./StepList";
 import { TextField } from "../../ui/TextField";
+import { HelpLink } from "../../wiki/HelpLink";
+import { nodeTopic } from "./topics";
 import { ValueSettings } from "./ValueSettings";
 
 interface NodePanelProps {
@@ -121,6 +123,7 @@ export function NodePanel(props: NodePanelProps) {
         : notes.length
           ? itemName(notes[0].id)
           : t("pipeline.connectionOf", { from: giverOf(links[0].from), to: titleOf(links[0].to.node) });
+  const topic = chosen.length ? nodeTopic(chosen[0]) : groups.length ? "node.group" : notes.length ? `node.${notes[0].type}` : "connection";
   const inside = new Set([...selection.nodes, ...groups.flatMap((group) => group.nodes ?? [])]);
   const steps = nodes.filter((node) => inside.has(node.id) && node.kind !== "source" && node.kind !== FOR_EACH && !PLAIN.has(node.kind));
   const button = (label: string, Icon: typeof Copy, onClick: () => void) => (
@@ -150,6 +153,7 @@ export function NodePanel(props: NodePanelProps) {
       <section ref={panel} className={styles.panel} style={{ width: rem(width) }} aria-label={t("pipeline.panel")}>
         <div className={styles.panelHeader}>
           <h2 className={styles.panelTitle}><Breakable text={heading} /></h2>
+          {total === 1 && <HelpLink topic={topic} about={heading} />}
           {toggle}
         </div>
         {total === 1 && chosen.length === 1 && <Node {...props} node={chosen[0]} titleOf={titleOf} giverOf={giverOf} />}
@@ -338,7 +342,7 @@ function Node({
           onChange={(config) => onEdit({ type: "config", node: node.id, config })}
         />
       )}
-      {form && <PanelParameters form={form} title={text.title} />}
+      {form && <PanelParameters form={form} title={text.title} topic={nodeTopic(node)} />}
       {values && node.kind === IF && <IfSettings values={values} />}
       {values && node.kind === SWITCH && <SwitchSettings values={values} notices={graph.notices} />}
       {values && (node.kind === SELECT || (node.kind === "combine" && node.config.operation === "concat")) && (
